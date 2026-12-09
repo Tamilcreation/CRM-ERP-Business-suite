@@ -1,0 +1,21 @@
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+
+import { Providers } from "@/components/providers";
+import "@/styles/globals.css";
+
+export const metadata: Metadata = {
+  title: "Business Suite | Enterprise ERP + CRM",
+  description:
+    "Multi-tenant Enterprise Resource Planning and Customer Relationship Management platform.",
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <Providers>{children}</Providers>
+      </body>
+    </html>
+  );
+}

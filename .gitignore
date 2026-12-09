@@ -54,6 +54,8 @@ htmlcov/
 .nox/
 coverage.xml
 *.cover
+coverage/
+celerybeat-schedule*
 
 # ==============================================================================
 # Node.js / Next.js / TypeScript / Flutter

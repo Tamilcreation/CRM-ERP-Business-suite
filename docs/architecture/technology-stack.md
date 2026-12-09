@@ -20,15 +20,16 @@ This document defines the planned technology stack for **Business-Suite**, selec
 | :--- | :--- | :--- |
 | **Python** | Primary backend language | Strong ecosystem for enterprise APIs, data processing, and AI/LLM workflows. |
 | **FastAPI** | Web & API framework | High-performance async support, automatic OpenAPI generation, dependency injection. |
-| **SQLAlchemy 2.0** | ORM & query layer | Modern typed async/sync ORM with explicit session and transaction control. |
-| **Pydantic v2** | Data validation & serialization | High-speed schema validation, settings management, and strict API contracts. |
-| **Alembic** | Database migrations | Deterministic, version-controlled schema migrations across SaaS and on-premise releases. |
+| **SQLAlchemy 2.0 (`psycopg` v3)** | ORM & async query layer | Modern typed async/sync ORM (`postgresql+psycopg://`) with explicit session and transaction control. |
+| **Pydantic v2 & pydantic-settings** | Data validation & config | High-speed schema validation, strict API contracts, and fail-fast environment settings. |
+| **Alembic** | Database migrations | Deterministic, version-controlled schema migrations managed in `backend/migrations/`. |
+| **Celery + Redis** | Background workers & broker | Distributed async job execution for reports, notifications, OCR, and AI workflows. |
 
 ## 3. Database & Storage
 
 | Technology | Purpose | Rationale |
 | :--- | :--- | :--- |
-| **PostgreSQL** | Primary relational database | ACID compliance, JSONB for extensible fields, Row-Level Security (RLS) for multi-tenancy. |
+| **PostgreSQL + pgvector** | Primary relational & vector DB | ACID compliance, JSONB for extensible fields, Row-Level Security (RLS), and tenant-isolated embeddings via `pgvector`. |
 | **Redis** | Caching, sessions, task queues | Low-latency tenant config caching, rate limiting, distributed locks, and worker brokering. |
 | **S3-compatible storage / MinIO** | Object & document storage | Unified S3 API for invoices, attachments, exports, and backups across AWS S3 and on-premise MinIO. |
 

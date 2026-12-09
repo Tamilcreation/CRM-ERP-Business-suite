@@ -1,0 +1,96 @@
+"""SQLAlchemy 2.x async engine, session management, and PostgreSQL RLS tenant context."""
+
+from collections.abc import AsyncGenerator
+from functools import lru_cache
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from app.core.config import get_settings
+
+
+@lru_cache
+def get_async_engine() -> AsyncEngine:
+    """Create and cache the primary SQLAlchemy async engine."""
+    settings = get_settings()
+    engine_kwargs: dict[str, object] = {
+        "echo": settings.DB_ECHO_SQL,
+        "pool_pre_ping": True,
+    }
+    if not settings.sqlalchemy_database_url.startswith("sqlite"):
+        engine_kwargs.update(
+            {
+                "pool_size": settings.DB_POOL_SIZE,
+                "max_overflow": settings.DB_MAX_OVERFLOW,
+                "pool_timeout": settings.DB_POOL_TIMEOUT_SECONDS,
+            }
+        )
+    return create_async_engine(settings.sqlalchemy_database_url, **engine_kwargs)
+
+
+@lru_cache
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    """Create and cache the async SQLAlchemy session factory."""
+    return async_sessionmaker(
+        bind=get_async_engine(),
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+
+
+async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
+    """Yield an async database session scoped to a single request."""
+    session_factory = get_session_factory()
+    async with session_factory() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+
+
+async def set_tenant_context(session: AsyncSession, tenant_id: UUID) -> None:
+    """Bind PostgreSQL transaction-local tenant_id for Row-Level Security policies.
+
+    SECURITY REQUIREMENTS:
+    1. Only call this with a tenant_id derived from the authenticated session and
+       verified against organization membership—never from an unverified request header.
+    2. Uses `set_config(..., is_local=true)` so the binding is strictly transaction-scoped
+       (safe under PgBouncer transaction pooling).
+    3. Combined with `app_runtime` (`NOBYPASSRLS`) and `FORCE ROW LEVEL SECURITY`,
+       an absent or empty `app.current_tenant_id` fails closed (returns 0 rows).
+    """
+    await session.execute(
+        text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+        {"tenant_id": str(tenant_id)},
+    )
+
+
+async def check_database_connectivity(session: AsyncSession | None = None) -> tuple[bool, str]:
+    """Verify relational database connectivity with a lightweight SELECT 1 probe."""
+    try:
+        if session is not None:
+            await session.execute(text("SELECT 1"))
+            return True, "ok"
+
+        engine = get_async_engine()
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        return True, "ok"
+    except Exception as exc:
+        return False, f"unavailable: {exc.__class__.__name__}"
+
+
+async def dispose_database_engine() -> None:
+    """Cleanly close database connection pools during application shutdown."""
+    if get_async_engine.cache_info().currsize > 0:
+        await get_async_engine().dispose()
+        get_session_factory.cache_clear()
+        get_async_engine.cache_clear()

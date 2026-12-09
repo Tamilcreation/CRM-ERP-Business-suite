@@ -6,7 +6,8 @@ As an enterprise ERP + CRM handling financial, HR, customer, and proprietary ope
 
 ## 2. Authentication & Identity
 
-- **Token & Session Management:** Short-lived signed access tokens paired with secure refresh token rotation and revocation tracking in Redis.
+- **HttpOnly Cookie Strategy:** Access and refresh tokens are issued in `HttpOnly`, `Secure` (enforced in staging/production, and enforced in **all** environments when `COOKIE_SAMESITE="none"`), and `SameSite` cookies (`bs_access_token`, `bs_refresh_token`) paired with Redis refresh-token rotation and revocation tracking.
+- **CSRF Protection:** State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) using cookie authentication require matching double-submit CSRF tokens (`bs_csrf_token` cookie + `X-CSRF-Token` header), validated via constant-time comparison (`verify_csrf_double_submit`). *Note: In Phase 0 this helper is implemented as a tested primitive; Phase 1 must wire it as a mandatory FastAPI dependency on all authenticated write endpoints.*
 - **Password Security:** Strong adaptive password hashing (Argon2id / bcrypt) with configurable password complexity and lockout policies.
 - **MFA & Enterprise SSO:** TOTP-based multi-factor authentication and extensible SAML 2.0 / OIDC SSO integration for enterprise tenants.
 - **Service & API Keys:** Scoped, revocable API credentials for integrations with per-key rate limits.
@@ -19,8 +20,10 @@ As an enterprise ERP + CRM handling financial, HR, customer, and proprietary ope
 
 ## 4. Tenant Data Isolation
 
+- **Trusted Identity Only (No Header Trust):** A raw `X-Tenant-ID` request header must never establish trusted tenant identity or database authorization. In Phase 1, tenant identity is derived from the authenticated session and validated against active `(user_id, tenant_id)` organization membership. Request correlation (`X-Request-ID`) remains strictly separate from authorization context (`tenant_id_ctx`).
+- **PostgreSQL 3-Role Privilege Separation:** Database initialization uses a bootstrap admin (`POSTGRES_USER`), Alembic migrations run as `db_migrator` (`NOSUPERUSER`, `NOBYPASSRLS`, table owner), and FastAPI/Celery run as `app_runtime` (`NOSUPERUSER`, `NOBYPASSRLS`, non-owner DML-only).
 - **Application Layer:** Mandatory tenant context dependency injected into every service call.
-- **Database Layer:** PostgreSQL Row-Level Security (RLS) policies enforce `tenant_id = current_setting('app.current_tenant_id')::uuid` as a secondary safety net.
+- **Database Layer:** PostgreSQL `FORCE ROW LEVEL SECURITY` policies enforce `tenant_id = current_app_tenant_id()` (which returns `NULL` via `NULLIF(..., '')` when unset/blank, failing closed with zero rows).
 - **Storage & Cache:** Strict tenant prefixing on all Redis keys and S3/MinIO object paths; short-lived pre-signed URLs for file downloads.
 
 ## 5. Data Protection & Secrets Management

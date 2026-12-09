@@ -1,0 +1,22 @@
+# ==============================================================================
+# Business Suite - Prometheus Configuration (Phase 0 Baseline)
+# ==============================================================================
+# STATUS: Backend `/metrics` endpoint is PENDING Phase 1 observability setup
+# (e.g., `prometheus-fastapi-instrumentator` or OpenTelemetry Prometheus exporter).
+# The FastAPI scrape job is intentionally commented out so Prometheus does not
+# scrape an unimplemented `/metrics` route during Phase 0.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Enable in Phase 1 once FastAPI exposes `/metrics`:
+  # - job_name: "business-suite-backend"
+  #   metrics_path: "/metrics"
+  #   static_configs:
+  #     - targets: ["backend:8000"]

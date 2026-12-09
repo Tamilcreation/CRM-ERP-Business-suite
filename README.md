@@ -1,6 +1,6 @@
 # Business-Suite (Enterprise ERP + CRM Platform)
 
-> **Note:** `Business-Suite` is the temporary working project name. This repository currently contains the project scaffolding and architectural documentation. Application implementation has not started yet.
+> **Note:** `Business-Suite` is the temporary working project name. **Phase 0 Foundation** is active: core Next.js + FastAPI + SQLAlchemy 2.x + Alembic + Celery/Redis + PostgreSQL/`pgvector` + Docker/CI foundations are implemented, while business domain modules will be built in Phases 1–5.
 
 ## Overview
 
@@ -65,3 +65,30 @@ Business-Suite/
 - [Development Workflow](docs/development/development-workflow.md)
 - [Cloud Deployment](docs/deployment/cloud-deployment.md)
 - [On-Premise Deployment](docs/deployment/on-premise-deployment.md)
+
+## Quick Start (Phase 0 Local Setup)
+
+1. **Environment:** Copy `.env.example` to `.env` and populate separate passwords for `POSTGRES_PASSWORD` (bootstrap admin), `MIGRATION_DB_PASSWORD` (`db_migrator`), `APP_DB_PASSWORD` (`app_runtime`), Redis, and MinIO.
+2. **Backing Services (Docker):**
+   ```bash
+   docker compose up -d postgres redis minio
+   ```
+3. **Backend API & Tests (`backend/`):**
+   ```bash
+   cd backend
+   python -m venv .venv
+   # Activate venv (.venv\Scripts\activate on Windows, source .venv/bin/activate on Linux/macOS)
+   pip install -e ".[dev]"
+   alembic upgrade head   # Uses MIGRATION_DATABASE_URL / db_migrator
+   uvicorn app.main:app --reload --port 8000   # Uses DATABASE_URL / app_runtime
+   ```
+4. **Celery Worker (`backend/`):**
+   ```bash
+   celery -A app.core.celery_app:celery_app worker --loglevel=info
+   ```
+5. **Frontend Web (`frontend/`):**
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```

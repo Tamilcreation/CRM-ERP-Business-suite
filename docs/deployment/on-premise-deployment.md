@@ -24,10 +24,10 @@ The **On-Premise** deployment model enables enterprise and regulated customers t
 
 ## 4. Deployment Workflow
 
-1. **Configure Environment:** Copy `.env.example` to `.env` and populate site-specific secrets, database credentials, MinIO keys, domain name, and license/tenant settings.
-2. **Start Core Services:** Launch `postgres`, `redis`, `minio`, `backend`, `workers`, `frontend`, and `nginx` via `infrastructure/on-premise/` Compose manifests.
-3. **Initialize Database & Seeds:** Execute Alembic migrations and idempotent initial seed scripts to create the primary organization and admin account.
-4. **Verify Health:** Confirm Nginx TLS routing, API `/health` endpoints, MinIO bucket connectivity, and scheduled backup jobs.
+1. **Configure Environment:** Copy `.env.example` to `.env` and populate separate passwords for `POSTGRES_PASSWORD` (bootstrap admin), `MIGRATION_DB_PASSWORD` (`db_migrator`), and `APP_DB_PASSWORD` (`app_runtime`), plus MinIO keys, domain name, and `COOKIE_SECURE=true` (when TLS is enabled).
+2. **Start Core Services:** Launch `postgres` (`pgvector/pgvector:pg16`), `redis`, `minio`, `backend`, `worker` (Celery), and `frontend` via root `docker-compose.yml` (add `--profile proxy` to launch Nginx with `infrastructure/nginx/default.conf`, which routes `/api/v1/` to FastAPI and `/api/health` + `/` to Next.js; add TLS certificates and rate limiting before public exposure).
+3. **Initialize Database & Seeds:** `001_init_roles.sh` + `001_extensions_and_roles.sql` initialize `pgcrypto`, `vector`, `db_migrator`, and `app_runtime`; run `alembic upgrade head` inside `backend/` (as `db_migrator`) to apply schema revisions.
+4. **Verify Health:** Confirm Nginx routing, API `/api/v1/health/live` & `/api/v1/health/ready`, frontend `/api/health`, Celery `business_suite.system.ping`, and MinIO bucket connectivity. Note: Prometheus `/metrics` scraping in `infrastructure/monitoring/prometheus.yml` is pending Phase 1 instrumentation.
 
 ## 5. Backup, Upgrades & Operations
 

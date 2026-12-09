@@ -33,7 +33,10 @@
 - **Custom Fields:** Use a `custom_fields` `JSONB` column (with GIN indexing only where filtered) backed by tenant field metadata definitions for industry extensions.
 - **Row-Level Security (RLS):** Define PostgreSQL RLS policies on tenant-scoped tables and verify isolation in automated tests.
 
-## 5. Migrations & Seeding
+## 5. Migrations, pgvector & Seeding
 
+- **Single Migration Source of Truth:** All Alembic migrations reside in `backend/migrations/` (`backend/alembic.ini`) and connect using `MIGRATION_DATABASE_URL` (`db_migrator` role). `database/` stores bootstrap scripts (`database/schemas/001_extensions_and_roles.sql`, `001_init_roles.sh`), seed templates, and ERDs.
+- **PostgreSQL 3-Role Separation & pgvector:** During cluster provisioning, the bootstrap admin (`POSTGRES_USER`) executes `001_init_roles.sh` / `001_extensions_and_roles.sql` to enable `pgcrypto` + `vector` (`pgvector`), create `db_migrator` (table owner, `NOBYPASSRLS`) and `app_runtime` (non-owner DML-only, `NOBYPASSRLS`) with environment-supplied passwords, grant `ALTER DEFAULT PRIVILEGES FOR ROLE db_migrator`, and install `current_app_tenant_id()`.
+- **Fail-Closed RLS Pattern:** Tenant tables enable `FORCE ROW LEVEL SECURITY` and scope rows with `tenant_id = current_app_tenant_id()` bound per transaction via `SELECT set_config('app.current_tenant_id', :tenant_id, true)`. Absent or blank tenant context yields `NULL` and returns zero rows.
 - Migrations must be backward-compatible during rolling Cloud SaaS deployments (expand-and-contract pattern).
 - Reference seeds (`database/seeds/`) must be idempotent so both fresh Cloud SaaS tenants and On-Premise installations initialize cleanly.

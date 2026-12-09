@@ -1,0 +1,93 @@
+"""Tests for liveness, readiness, request correlation, and error envelopes."""
+
+import pytest
+from app.api.v1 import health as health_module
+from app.core.exceptions import NotFoundError
+from app.core.logging import tenant_id_ctx
+from httpx import AsyncClient
+
+
+@pytest.mark.asyncio
+async def test_liveness_probe_returns_ok_and_request_id(async_client: AsyncClient) -> None:
+    response = await async_client.get("/api/v1/health/live")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["service"] == "Business Suite"
+    assert "X-Request-ID" in response.headers
+
+
+@pytest.mark.asyncio
+async def test_raw_tenant_header_does_not_set_tenant_context(
+    async_client: AsyncClient,
+) -> None:
+    response = await async_client.get(
+        "/api/v1/health/live",
+        headers={"X-Tenant-ID": "11111111-1111-1111-1111-111111111111"},
+    )
+    assert response.status_code == 200
+    assert tenant_id_ctx.get() is None
+
+
+@pytest.mark.asyncio
+async def test_root_health_probe_returns_ok(async_client: AsyncClient) -> None:
+    response = await async_client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_readiness_probe_ok_when_dependencies_healthy(
+    async_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def mock_db_ok() -> tuple[bool, str]:
+        return True, "ok"
+
+    async def mock_redis_ok() -> tuple[bool, str]:
+        return True, "ok"
+
+    monkeypatch.setattr(health_module, "check_database_connectivity", mock_db_ok)
+    monkeypatch.setattr(health_module, "check_redis_connectivity", mock_redis_ok)
+
+    response = await async_client.get("/api/v1/health/ready")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["checks"]["database"]["status"] == "ok"
+    assert payload["checks"]["redis"]["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_readiness_probe_returns_503_when_dependency_unavailable(
+    async_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def mock_db_down() -> tuple[bool, str]:
+        return False, "unavailable: ConnectionRefusedError"
+
+    async def mock_redis_ok() -> tuple[bool, str]:
+        return True, "ok"
+
+    monkeypatch.setattr(health_module, "check_database_connectivity", mock_db_down)
+    monkeypatch.setattr(health_module, "check_redis_connectivity", mock_redis_ok)
+
+    response = await async_client.get("/api/v1/health/ready")
+    assert response.status_code == 503
+    payload = response.json()
+    assert payload["status"] == "degraded"
+    assert payload["checks"]["database"]["status"] == "unavailable"
+    assert payload["checks"]["redis"]["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_structured_error_envelope(async_client: AsyncClient) -> None:
+    exc = NotFoundError("Tenant not found")
+    assert exc.status_code == 404
+    assert exc.code == "not_found"
+
+    response = await async_client.get("/api/v1/nonexistent-endpoint")
+    assert response.status_code == 404
+    payload = response.json()
+    assert payload["error"]["code"] == "http_error"
+    assert "request_id" in payload["error"]

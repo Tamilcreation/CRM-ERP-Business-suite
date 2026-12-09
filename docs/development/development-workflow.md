@@ -27,9 +27,11 @@
 
 ## 4. CI/CD Verification (GitHub Actions)
 
-Every pull request triggers automated checks (configured in `.github/workflows/`):
+Every pull request triggers automated checks configured in `.github/workflows/ci.yml`:
 
-- Backend linting, type checking, and pytest suite (including multi-tenant isolation tests).
-- Frontend linting, TypeScript type checking, and Next.js build verification.
-- Migration consistency checks (no pending un-migrated model changes).
-- Container build validation for Cloud and On-Premise parity.
+- **Backend (`backend/`):** `ruff check app tests migrations`, `mypy app`, and `pytest` (`GET /api/v1/health/live`, `/api/v1/health/ready`, async SQLAlchemy checks).
+- **Frontend (`frontend/`):** `npm run lint`, `npm run typecheck` (`tsc --noEmit`), `npm test` (Jest), and `npm run build` (Next.js production build).
+- **Local Verification Commands:**
+  - Backend: `cd backend && .venv/Scripts/python.exe -m pytest`, `python -m ruff check app tests migrations`, `python -m mypy app` (CI/Linux)
+  - Frontend: `cd frontend && npm run lint && npm run typecheck && npm test && npm run build`
+- **Container & Migration Hygiene:** Alembic revisions live strictly in `backend/migrations/` (run as `db_migrator` via `MIGRATION_DATABASE_URL`), runtime API/workers connect as `app_runtime`, and `.env` files are never committed.

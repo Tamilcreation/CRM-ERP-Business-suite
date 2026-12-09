@@ -16,9 +16,9 @@ The **Cloud SaaS** deployment model hosts **Business-Suite** on **AWS** for mult
 
 ## 3. Deployment Pipeline
 
-1. **Build & Scan:** GitHub Actions builds immutable Docker images for `frontend`, `backend`, and `workers`, runs tests and vulnerability scans, and pushes tagged images to Amazon ECR.
-2. **Schema Migration:** Run `alembic upgrade head` via a controlled one-off migration task before rolling new backend containers (using backward-compatible expand/contract migrations).
-3. **Rolling / Blue-Green Rollout:** Deploy updated ECS/EKS services with health checks (`/health/live`, `/health/ready`) and automatic rollback on failure.
+1. **Build & Scan:** GitHub Actions builds immutable Docker images from `infrastructure/docker/backend.Dockerfile` and `infrastructure/docker/frontend.Dockerfile`, runs tests and vulnerability scans, and pushes tagged images to Amazon ECR.
+2. **Database Bootstrap & Migration:** Provision `pgcrypto`, `pgvector`, `db_migrator`, and `app_runtime` on RDS via `database/schemas/001_extensions_and_roles.sql` (assigning passwords via AWS Secrets Manager), then run `alembic upgrade head` (from `backend/` using `MIGRATION_DATABASE_URL` as `db_migrator`) before rolling new `app_runtime` containers.
+3. **Rolling / Blue-Green Rollout:** Deploy updated ECS/EKS services (`frontend`, `backend`, `worker`) with health checks (`/api/v1/health/live`, `/api/v1/health/ready`, and frontend `/api/health`). Prometheus `/metrics` scraping (`infrastructure/monitoring/prometheus.yml`) is pending Phase 1 observability instrumentation.
 
 ## 4. Multi-Region & Enterprise Isolation Options
 
