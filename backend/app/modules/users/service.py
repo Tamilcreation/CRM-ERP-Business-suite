@@ -1,12 +1,13 @@
 """Service layer for global users, profiles, memberships, and tenant invitations."""
 
+import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
 
 from fastapi import Request
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -463,6 +464,35 @@ async def revoke_invitation(
     return invitation
 
 
+def _invitation_token_lookup_stmt(token_hash: str) -> Select[tuple[UUID, UUID]]:
+    """Build the unlocked STEP A lookup restricted to invitation id and tenant_id.
+
+    `FOR UPDATE` must not appear here: row locking is evaluated against both the SELECT and
+    UPDATE RLS policies, and the UPDATE policy fails closed while `current_app_tenant_id()`
+    is NULL.
+    """
+    return select(OrganizationInvitation.id, OrganizationInvitation.tenant_id).where(
+        OrganizationInvitation.token_hash == token_hash
+    )
+
+
+def _invitation_lock_stmt(
+    invitation_id: UUID,
+    tenant_id: UUID,
+    token_hash: str,
+) -> Select[tuple[OrganizationInvitation]]:
+    """Build the STEP C tenant-scoped lock/revalidation query for the exact invitation row."""
+    return (
+        select(OrganizationInvitation)
+        .where(
+            OrganizationInvitation.id == invitation_id,
+            OrganizationInvitation.tenant_id == tenant_id,
+            OrganizationInvitation.token_hash == token_hash,
+        )
+        .with_for_update()
+    )
+
+
 async def accept_invitation(
     session: AsyncSession,
     *,
@@ -471,7 +501,26 @@ async def accept_invitation(
     user_email: str,
     request: Request | None = None,
 ) -> OrganizationMembership:
-    """Atomically accept an invitation token with rate limits, checks, and role preservation."""
+    """Atomically accept an invitation token with rate limits, checks, and role preservation.
+
+    Security sequence (RLS-safe):
+
+    STEP A: Resolve the invitation by token hash under the existing invitation SELECT policy
+        with a NULL tenant context. Only the invitation `id` and `tenant_id` are read, and
+        `FOR UPDATE` is deliberately not used: PostgreSQL evaluates row locking against both
+        the SELECT and UPDATE policies, and the UPDATE policy requires `current_app_tenant_id()`
+        to match, which fails closed (0 rows -> 404) before any tenant is known.
+
+    STEP B: Establish a transaction-local tenant context derived exclusively from the matched
+        invitation row. Tenant IDs from request headers/body are never trusted.
+
+    STEP C: Lock the exact row with `SELECT ... FOR UPDATE` under the now-valid tenant context
+        and revalidate identity, token hash, status, acceptance/revocation timestamps, expiry,
+        invitee email, organization state, and role ownership.
+
+    STEP D: Claim the invitation with a conditional UPDATE and mutate membership atomically so
+        concurrent duplicate acceptance is rejected safely.
+    """
     client_ip = request.client.host if request and request.client else "unknown"
     token_hash = hash_token_sha256(raw_token)
     await enforce_invitation_accept_rate_limit(
@@ -480,39 +529,69 @@ async def accept_invitation(
         token_hash=token_hash,
     )
 
+    # STEP A — token-restricted lookup, no FOR UPDATE, no tenant context.
     await clear_tenant_context(session)
     await set_invitation_token_context(session, token_hash)
 
+    token_match = (
+        await session.execute(_invitation_token_lookup_stmt(token_hash))
+    ).first()
+    if token_match is None:
+        raise NotFoundError("Invitation is invalid or no longer active.")
+
+    invitation_id: UUID = token_match.id
+    token_tenant_id: UUID = token_match.tenant_id
+
+    # STEP B — trusted tenant context derived only from the matched invitation record.
+    await set_tenant_context(session, token_tenant_id)
+
+    # STEP C — lock and revalidate the exact invitation row.
     invitation = (
         await session.execute(
-            select(OrganizationInvitation)
-            .where(
-                OrganizationInvitation.token_hash == token_hash,
-                OrganizationInvitation.status == InvitationStatus.PENDING.value,
-                OrganizationInvitation.accepted_at.is_(None),
-                OrganizationInvitation.revoked_at.is_(None),
-            )
-            .with_for_update()
+            _invitation_lock_stmt(invitation_id, token_tenant_id, token_hash)
         )
     ).scalar_one_or_none()
     if invitation is None:
         raise NotFoundError("Invitation is invalid or no longer active.")
 
+    if (
+        invitation.id != invitation_id
+        or invitation.tenant_id != token_tenant_id
+        or not hmac.compare_digest(invitation.token_hash, token_hash)
+    ):
+        raise NotFoundError("Invitation is invalid or no longer active.")
+
     now = datetime.now(UTC)
+
+    if (
+        invitation.status == InvitationStatus.REVOKED.value
+        or invitation.revoked_at is not None
+    ):
+        raise NotFoundError("Invitation is invalid or no longer active.")
+
+    if (
+        invitation.status == InvitationStatus.ACCEPTED.value
+        or invitation.accepted_at is not None
+    ):
+        raise ConflictError("Invitation has already been accepted or revoked.")
+
     expires_at = invitation.expires_at
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
-    if expires_at <= now:
-        await set_tenant_context(session, invitation.tenant_id)
+    if invitation.status == InvitationStatus.EXPIRED.value or expires_at <= now:
         invitation.status = InvitationStatus.EXPIRED.value
         await session.flush()
         raise BadRequestError("Invitation has expired.")
+
+    if invitation.status != InvitationStatus.PENDING.value:
+        raise BadRequestError("Invitation is no longer active.")
 
     if invitation.email.lower() != user_email.strip().lower():
         raise ForbiddenError("Invitation email does not match the authenticated account.")
 
     tenant_id = invitation.tenant_id
-    await set_tenant_context(session, tenant_id)
+    if tenant_id != token_tenant_id:
+        raise NotFoundError("Invitation is invalid or no longer active.")
 
     org = (
         await session.execute(
@@ -549,13 +628,15 @@ async def accept_invitation(
             raise BadRequestError("Default member role is missing for this organization.")
         target_role_id = member_role.id
 
+    # STEP D — conditional claim; exactly one concurrent winner can pass this UPDATE.
     claimed = cast(
         CursorResult[Any],
         await session.execute(
             update(OrganizationInvitation)
             .where(
-                OrganizationInvitation.id == invitation.id,
+                OrganizationInvitation.id == invitation_id,
                 OrganizationInvitation.tenant_id == tenant_id,
+                OrganizationInvitation.token_hash == token_hash,
                 OrganizationInvitation.status == InvitationStatus.PENDING.value,
                 OrganizationInvitation.accepted_at.is_(None),
                 OrganizationInvitation.revoked_at.is_(None),

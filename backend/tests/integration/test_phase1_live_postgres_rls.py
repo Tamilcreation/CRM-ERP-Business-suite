@@ -443,7 +443,7 @@ async def test_phase1_live_concurrency_refresh_invitation_and_last_admin_locks()
                     ),
                 )
             acc_statuses = sorted([acc1.status_code, acc2.status_code])
-            assert acc_statuses[0] in (404, 409) and acc_statuses[1] == 200
+            assert acc_statuses[0] == 200 and acc_statuses[1] in (404, 409)
 
             # RBAC-02: Add second Organization Admin and test concurrent mutual suspension
             inv_a2 = await c1.post(
