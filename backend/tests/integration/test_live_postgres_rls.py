@@ -21,7 +21,7 @@ from app.core.redis import close_redis_client
 from app.main import create_app
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -369,11 +369,21 @@ async def test_rls_tenant_isolation_and_fail_closed_behavior(
             ).all()
             assert rows_pool_2 == []
 
-    # 10. Runtime role cannot bypass RLS (even if SET LOCAL row_security = off is attempted)
+    # 10. Runtime role cannot bypass RLS (SET LOCAL row_security = off raises InsufficientPrivilege)
+    from psycopg.errors import InsufficientPrivilege
+
     async with session_factory() as session:
         async with session.begin():
-            await session.execute(text("SET LOCAL row_security = off"))
-            rows_no_bypass = (
+            with pytest.raises(ProgrammingError) as exc_info:
+                async with session.begin_nested():
+                    await session.execute(text("SET LOCAL row_security = off"))
+                    await session.execute(text("SELECT id FROM rls_phase0_test_records"))
+
+            assert isinstance(exc_info.value.orig, InsufficientPrivilege)
+            assert getattr(exc_info.value.orig, "sqlstate", None) == "42501"
+
+            # Savepoint rollback keeps the outer transaction healthy with RLS re-enabled
+            rows_after_savepoint = (
                 await session.execute(text("SELECT id FROM rls_phase0_test_records"))
             ).all()
-            assert rows_no_bypass == []
+            assert rows_after_savepoint == []
