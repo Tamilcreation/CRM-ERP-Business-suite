@@ -1,5 +1,6 @@
 """Service layer for multi-tenant organizations, settings, and branches."""
 
+import logging
 import uuid
 from datetime import UTC, datetime
 from uuid import UUID
@@ -29,6 +30,22 @@ from app.modules.organizations.schemas import (
 from app.modules.rbac.models import MembershipRoleAssignment
 from app.modules.rbac.service import bootstrap_organization_roles
 from app.modules.users.models import MembershipStatus, OrganizationMembership
+
+logger = logging.getLogger(__name__)
+
+
+def _is_org_slug_unique_violation(exc: IntegrityError) -> bool:
+    """Return True only when IntegrityError specifically violates organizations.slug uniqueness."""
+    orig = exc.orig
+    if orig is None:
+        return False
+    sqlstate = getattr(orig, "sqlstate", None)
+    diag = getattr(orig, "diag", None)
+    constraint_name = getattr(diag, "constraint_name", None) if diag is not None else None
+    if sqlstate == "23505" and constraint_name == "uq_organizations_slug":
+        return True
+    # SQLite fallback for in-memory unit/API tests
+    return "UNIQUE constraint failed: organizations.slug" in str(orig)
 
 
 async def list_user_organizations(
@@ -130,12 +147,28 @@ async def create_organization_for_user(
         created_by=user_id,
         updated_by=user_id,
     )
-    session.add_all([org, settings_row, hq_branch])
-
+    session.add(org)
     try:
         await session.flush()
     except IntegrityError as exc:
-        raise ConflictError(f"Organization slug '{payload.slug}' is already in use.") from exc
+        if _is_org_slug_unique_violation(exc):
+            raise ConflictError(f"Organization slug '{payload.slug}' is already in use.") from exc
+        orig = exc.orig
+        diag = getattr(orig, "diag", None)
+        logger.error(
+            "Unexpected integrity error creating organization",
+            extra={
+                "extra_fields": {
+                    "sqlstate": getattr(orig, "sqlstate", None),
+                    "constraint_name": getattr(diag, "constraint_name", None) if diag else None,
+                    "table_name": getattr(diag, "table_name", None) if diag else None,
+                }
+            },
+        )
+        raise
+
+    session.add_all([settings_row, hq_branch])
+    await session.flush()
 
     admin_role, _member_role = await bootstrap_organization_roles(
         session,

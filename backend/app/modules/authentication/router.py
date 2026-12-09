@@ -1,5 +1,6 @@
 """Authentication, session management, and organization-switching API endpoints."""
 
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -137,7 +138,7 @@ async def logout(
     if not token_to_decode:
         raise UnauthorizedError("Authentication required.")
 
-    expected_type = "access" if raw_access else "refresh"
+    expected_type: Literal["access", "refresh"] = "access" if raw_access else "refresh"
     payload = decode_jwt_token(token_to_decode, expected_type=expected_type)
     user_id = UUID(str(payload["sub"]))
     session_id = UUID(str(payload["sid"]))

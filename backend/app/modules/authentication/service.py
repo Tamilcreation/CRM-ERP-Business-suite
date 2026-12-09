@@ -4,10 +4,12 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from uuid import UUID
 
 from fastapi import Request
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -294,21 +296,24 @@ async def rotate_refresh_session(
     new_csrf = generate_csrf_token()
 
     new_refresh_hash = hash_token_sha256(new_refresh)
-    rotated = await session.execute(
-        update(AuthSession)
-        .where(
-            AuthSession.id == auth_session.id,
-            AuthSession.revoked_at.is_(None),
-            AuthSession.current_refresh_jti == presented_jti,
-            AuthSession.refresh_token_hash == presented_hash,
-        )
-        .values(
-            active_organization_id=active_org_id,
-            previous_refresh_jti=presented_jti,
-            current_refresh_jti=new_jti,
-            refresh_token_hash=new_refresh_hash,
-            last_refreshed_at=now,
-        )
+    rotated = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(AuthSession)
+            .where(
+                AuthSession.id == auth_session.id,
+                AuthSession.revoked_at.is_(None),
+                AuthSession.current_refresh_jti == presented_jti,
+                AuthSession.refresh_token_hash == presented_hash,
+            )
+            .values(
+                active_organization_id=active_org_id,
+                previous_refresh_jti=presented_jti,
+                current_refresh_jti=new_jti,
+                refresh_token_hash=new_refresh_hash,
+                last_refreshed_at=now,
+            )
+        ),
     )
     if rotated.rowcount != 1:
         await session.execute(

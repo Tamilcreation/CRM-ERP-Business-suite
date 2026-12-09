@@ -2,10 +2,12 @@
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from uuid import UUID
 
 from fastapi import Request
 from sqlalchemy import func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -547,16 +549,19 @@ async def accept_invitation(
             raise BadRequestError("Default member role is missing for this organization.")
         target_role_id = member_role.id
 
-    claimed = await session.execute(
-        update(OrganizationInvitation)
-        .where(
-            OrganizationInvitation.id == invitation.id,
-            OrganizationInvitation.tenant_id == tenant_id,
-            OrganizationInvitation.status == InvitationStatus.PENDING.value,
-            OrganizationInvitation.accepted_at.is_(None),
-            OrganizationInvitation.revoked_at.is_(None),
-        )
-        .values(status=InvitationStatus.ACCEPTED.value, accepted_at=now)
+    claimed = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(OrganizationInvitation)
+            .where(
+                OrganizationInvitation.id == invitation.id,
+                OrganizationInvitation.tenant_id == tenant_id,
+                OrganizationInvitation.status == InvitationStatus.PENDING.value,
+                OrganizationInvitation.accepted_at.is_(None),
+                OrganizationInvitation.revoked_at.is_(None),
+            )
+            .values(status=InvitationStatus.ACCEPTED.value, accepted_at=now)
+        ),
     )
     if claimed.rowcount != 1:
         raise ConflictError("Invitation has already been accepted or revoked.")

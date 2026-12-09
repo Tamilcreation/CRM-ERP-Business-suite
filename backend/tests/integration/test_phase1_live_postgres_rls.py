@@ -78,41 +78,43 @@ async def test_phase1_schema_ownership_rls_and_immutability_as_app_runtime() -> 
     try:
         session_factory = get_session_factory()
         async with session_factory() as session:
-            role_name = (await session.execute(text("SELECT current_user"))).scalar_one()
-            assert role_name == "app_runtime"
-
-            table_rows = (
-                await session.execute(
-                    text(
-                        """
-                        SELECT c.relname, pg_get_userbyid(c.relowner) AS owner,
-                               c.relrowsecurity, c.relforcerowsecurity
-                        FROM pg_class c
-                        JOIN pg_namespace n ON n.oid = c.relnamespace
-                        WHERE n.nspname = 'public' AND c.relkind = 'r'
-                        """
-                    )
-                )
-            ).all()
-            by_name = {row[0]: (row[1], row[2], row[3]) for row in table_rows}
-
-            for table in EXPECTED_PHASE1_TABLES:
-                assert table in by_name, f"Missing Phase 1 table: {table}"
-                owner, _, _ = by_name[table]
-                assert owner == "db_migrator", f"{table} owned by {owner}, expected db_migrator"
-
-            for rls_table in FORCE_RLS_TABLES:
-                _, rls_enabled, force_rls = by_name[rls_table]
-                assert rls_enabled is True, f"RLS disabled on {rls_table}"
-                assert force_rls is True, f"FORCE RLS missing on {rls_table}"
-
-            perm_count = (
-                await session.execute(text("SELECT count(*) FROM permissions"))
-            ).scalar_one()
-            assert int(perm_count) >= len(PHASE1_PERMISSIONS)
-
-            # app_runtime must NOT be able to insert into global permissions catalog
             async with session.begin():
+                role_name = (await session.execute(text("SELECT current_user"))).scalar_one()
+                assert role_name == "app_runtime"
+
+                table_rows = (
+                    await session.execute(
+                        text(
+                            """
+                            SELECT c.relname, pg_get_userbyid(c.relowner) AS owner,
+                                   c.relrowsecurity, c.relforcerowsecurity
+                            FROM pg_class c
+                            JOIN pg_namespace n ON n.oid = c.relnamespace
+                            WHERE n.nspname = 'public' AND c.relkind = 'r'
+                            """
+                        )
+                    )
+                ).all()
+                by_name = {row[0]: (row[1], row[2], row[3]) for row in table_rows}
+
+                for table in EXPECTED_PHASE1_TABLES:
+                    assert table in by_name, f"Missing Phase 1 table: {table}"
+                    owner, _, _ = by_name[table]
+                    assert owner == "db_migrator", (
+                        f"{table} owned by {owner}, expected db_migrator"
+                    )
+
+                for rls_table in FORCE_RLS_TABLES:
+                    _, rls_enabled, force_rls = by_name[rls_table]
+                    assert rls_enabled is True, f"RLS disabled on {rls_table}"
+                    assert force_rls is True, f"FORCE RLS missing on {rls_table}"
+
+                perm_count = (
+                    await session.execute(text("SELECT count(*) FROM permissions"))
+                ).scalar_one()
+                assert int(perm_count) >= len(PHASE1_PERMISSIONS)
+
+                # app_runtime must NOT be able to insert into global permissions catalog
                 with pytest.raises(ProgrammingError) as perm_exc:
                     async with session.begin_nested():
                         await session.execute(

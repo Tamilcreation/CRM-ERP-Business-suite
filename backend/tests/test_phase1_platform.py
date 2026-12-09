@@ -951,3 +951,38 @@ async def test_inv02_rate_limit_role_preservation_org_state_and_replay(
     )
     assert throttled.status_code == 429
     assert throttled.json()["error"]["code"] == "rate_limit_exceeded"
+
+
+def test_org_slug_unique_violation_helper_does_not_mask_other_integrity_errors() -> None:
+    """Task 3: Only uq_organizations_slug 23505 maps to duplicate slug ConflictError."""
+    from types import SimpleNamespace
+
+    from app.modules.organizations.service import _is_org_slug_unique_violation
+    from sqlalchemy.exc import IntegrityError
+
+    slug_pg = IntegrityError(
+        "INSERT",
+        {},
+        SimpleNamespace(
+            sqlstate="23505",
+            diag=SimpleNamespace(constraint_name="uq_organizations_slug"),
+        ),  # type: ignore[arg-type]
+    )
+    assert _is_org_slug_unique_violation(slug_pg) is True
+
+    other_pg = IntegrityError(
+        "INSERT",
+        {},
+        SimpleNamespace(
+            sqlstate="23503",
+            diag=SimpleNamespace(constraint_name="fk_branches_tenant_id_organizations"),
+        ),  # type: ignore[arg-type]
+    )
+    assert _is_org_slug_unique_violation(other_pg) is False
+
+    other_sqlite = IntegrityError(
+        "INSERT",
+        {},
+        Exception("UNIQUE constraint failed: branches.code"),
+    )
+    assert _is_org_slug_unique_violation(other_sqlite) is False
