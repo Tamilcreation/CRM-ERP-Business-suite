@@ -1,6 +1,7 @@
 """Redis client management, health probe, and tenant-isolated key helpers."""
 
 from functools import lru_cache
+from typing import cast
 from uuid import UUID
 
 from redis.asyncio import Redis
@@ -12,12 +13,16 @@ from app.core.config import get_settings
 def get_redis_client() -> Redis:
     """Return cached async Redis client configured from application settings."""
     settings = get_settings()
-    return Redis.from_url(
-        settings.REDIS_URL,
-        encoding="utf-8",
-        decode_responses=True,
-        socket_connect_timeout=2,
-        socket_timeout=2,
+    # redis 5.3.1 declares Redis.from_url without a return annotation in its typed package.
+    return cast(
+        Redis,
+        Redis.from_url(
+            settings.REDIS_URL,
+            encoding="utf-8",
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        ),
     )
 
 
