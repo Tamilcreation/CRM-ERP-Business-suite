@@ -3,7 +3,7 @@
 import os
 from collections.abc import AsyncIterator
 
-import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 os.environ.setdefault("APP_ENV", "test")
@@ -13,7 +13,7 @@ from app.core.config import get_settings  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def async_client() -> AsyncIterator[AsyncClient]:
     """Yield an AsyncClient bound to a fresh FastAPI application instance."""
     get_settings.cache_clear()
