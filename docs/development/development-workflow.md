@@ -1,0 +1,35 @@
+# Development Workflow
+
+## 1. Repository & Branching Model
+
+- **Main Branch (`main`):** Always deployable, protected by pull request reviews and CI checks.
+- **Feature Branches:** Use descriptive prefixes:
+  - `feat/<module>-<short-description>`
+  - `fix/<module>-<short-description>`
+  - `docs/<topic>`
+  - `chore/<task>`
+- **Small, Scoped PRs:** Keep pull requests focused on a single module capability or architectural improvement.
+
+## 2. API-First Development Lifecycle
+
+1. **Design & Spec:** Update design wireframes (`design/`) and module documentation (`docs/modules/`, `docs/api/`) before coding complex workflows.
+2. **Database & Migration:** Model SQLAlchemy 2.0 entities following `database-design-guidelines.md` and generate an Alembic migration.
+3. **Backend Module Implementation:** Implement Pydantic v2 schemas, service layer, RBAC permissions, and FastAPI routers under `backend/app/modules/<module>/`.
+4. **Tests First / Alongside:** Add unit tests, API integration tests, and tenant-isolation tests under `backend/tests/`.
+5. **Frontend Integration:** Generate or synchronize TypeScript types (`frontend/types/`), API service clients (`frontend/services/`), TanStack Query hooks, and shared UI screens (`frontend/modules/`).
+
+## 3. Coding & Quality Standards
+
+- **Backend (Python):** Follow PEP 8, strict type annotations, Ruff/Black formatting, and mypy/pyright static checks.
+- **Frontend (TypeScript):** Strict TypeScript mode (`strict: true`), ESLint, Prettier, and reusable `shadcn/ui` primitives.
+- **Module Boundaries:** Never import private models or internals across `backend/app/modules/*`; use public module interfaces or domain events.
+- **Environment Configuration:** Never hardcode secrets or environment-specific URLs. Use `.env.example` templates and documented configuration variables.
+
+## 4. CI/CD Verification (GitHub Actions)
+
+Every pull request triggers automated checks (configured in `.github/workflows/`):
+
+- Backend linting, type checking, and pytest suite (including multi-tenant isolation tests).
+- Frontend linting, TypeScript type checking, and Next.js build verification.
+- Migration consistency checks (no pending un-migrated model changes).
+- Container build validation for Cloud and On-Premise parity.

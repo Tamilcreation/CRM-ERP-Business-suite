@@ -1,0 +1,67 @@
+# Business-Suite (Enterprise ERP + CRM Platform)
+
+> **Note:** `Business-Suite` is the temporary working project name. This repository currently contains the project scaffolding and architectural documentation. Application implementation has not started yet.
+
+## Overview
+
+**Business-Suite** is an integrated, multi-tenant **Enterprise Resource Planning (ERP) + Customer Relationship Management (CRM)** platform built for **SMB** and **Enterprise** organizations across multiple industries. It combines a generic, extensible business core with industry-specific extensions and supports both **Cloud SaaS** and **On-Premise** deployment models.
+
+## Core Modules
+
+- **Foundation & Platform:** Authentication, Organizations (Tenants), Users, RBAC, Administration
+- **Customer & Revenue:** CRM, Sales, Analytics
+- **Operations & Supply Chain:** Inventory, Procurement, Manufacturing, Projects
+- **Finance & People:** Finance, Accounting, HRMS
+- **Intelligence:** AI Assistant (LLM workflows, document processing, business intelligence)
+
+## Architectural Principles
+
+1. **Start with a Modular Monolith:** Single deployable backend with strict internal module boundaries to minimize operational overhead early while preserving clear service extraction seams.
+2. **API-First Development:** Define versioned OpenAPI contracts and typed schemas (`Pydantic v2` + `TypeScript`) before implementing UI or client integrations.
+3. **Support Multi-Tenancy:** Every business entity, workflow, and configuration is tenant-aware from day one.
+4. **Enforce Tenant-Level Data Isolation:** Strict tenant scoping at the API middleware, application query, and PostgreSQL database layers.
+5. **Use RBAC for Authorization:** Fine-grained, tenant-scoped Role-Based Access Control across modules, actions, and records.
+6. **Keep Business Modules Independent:** Modules communicate via explicit internal service interfaces or domain events rather than cross-module database table joins.
+7. **Use Shared Reusable UI Components:** Standardize screens and workflows on a unified design system (`Tailwind CSS` + `shadcn/ui`).
+8. **Follow Consistent API Conventions:** Uniform RESTful routing, pagination, filtering, error envelopes, and idempotency semantics.
+9. **Support Cloud and On-Premise Deployment:** Containerized runtime (`Docker` / `Docker Compose`) with storage and infrastructure abstractions (`AWS` for SaaS, self-hosted / `MinIO` for On-Premise).
+10. **Design for Future Scalability:** Stateless application tier, async background workers, read/write separation readiness, and clean module boundaries for future microservice extraction.
+
+## Planned Technology Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | Next.js, React, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, Zustand |
+| **Backend** | Python, FastAPI, SQLAlchemy 2.0, Pydantic v2, Alembic |
+| **Database & Storage** | PostgreSQL, Redis, S3-compatible storage / MinIO |
+| **AI & Automation** | LLM provider integrations, AI agent workflows, Document processing, Business intelligence |
+| **Mobile** | Flutter, Dart |
+| **Infrastructure** | Docker, Docker Compose, AWS, GitHub Actions, Nginx |
+
+## Repository Structure
+
+```text
+Business-Suite/
+├── design/           # Design system, wireframes, screen specs, assets, prototypes
+├── frontend/         # Next.js + React + TypeScript web client
+├── backend/          # Python + FastAPI modular monolith API & workers
+├── database/         # Reference schemas, seeds, ERDs, and database docs
+├── infrastructure/   # Docker, AWS cloud, on-premise, Nginx, and monitoring configs
+├── docs/             # Architecture, requirements, security, database, and deployment docs
+├── scripts/          # Setup, seeding, linting, and release utility scripts
+├── tests/            # Cross-cutting end-to-end and system test suites
+└── .github/          # CI/CD workflows
+```
+
+## Documentation Index
+
+- [System Architecture](docs/architecture/system-architecture.md)
+- [Technology Stack](docs/architecture/technology-stack.md)
+- [Multi-Tenant Architecture](docs/architecture/multi-tenant-architecture.md)
+- [Product Requirements](docs/requirements/product-requirements.md)
+- [Module Roadmap](docs/requirements/module-roadmap.md)
+- [Security Architecture](docs/security/security-architecture.md)
+- [Database Design Guidelines](docs/database/database-design-guidelines.md)
+- [Development Workflow](docs/development/development-workflow.md)
+- [Cloud Deployment](docs/deployment/cloud-deployment.md)
+- [On-Premise Deployment](docs/deployment/on-premise-deployment.md)
