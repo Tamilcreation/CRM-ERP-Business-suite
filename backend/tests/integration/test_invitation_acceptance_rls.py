@@ -84,9 +84,10 @@ async def _register_and_login(
 
 
 async def _create_org(client: AsyncClient, *, suffix: str, label: str) -> uuid.UUID:
+    slug_label = "-".join(label.strip().lower().split())
     resp = await client.post(
         "/api/v1/organizations",
-        json={"name": f"{label} {suffix}", "slug": f"{label.lower()}-{suffix}"},
+        json={"name": f"{label} {suffix}", "slug": f"{slug_label}-{suffix}"},
         headers=_csrf_headers(client),
     )
     assert resp.status_code == 201, resp.text

@@ -627,19 +627,19 @@ async def test_phase1_live_inv02_rate_limit_role_preservation_suspended_org_and_
             )
             assert blocked.status_code == 403
 
-            # Restore org status via db_migrator/table owner & verify existing Role A is preserved
+            # Reactivate the organization under a derived tenant context. FORCE RLS also
+            # applies to the table owner, so an unscoped UPDATE (even as db_migrator) would
+            # silently match zero rows and leave the organization suspended.
             settings = get_settings()
-            from sqlalchemy.ext.asyncio import create_async_engine
-
-            migrator_engine = create_async_engine(settings.migration_database_url)
-            try:
-                async with migrator_engine.begin() as conn:
-                    await conn.execute(
+            session_factory = get_session_factory()
+            async with session_factory() as db:
+                async with db.begin():
+                    await set_tenant_context(db, org_id)
+                    restored = await db.execute(
                         text("UPDATE organizations SET status = 'active' WHERE id = :oid"),
                         {"oid": org_id},
                     )
-            finally:
-                await migrator_engine.dispose()
+                    assert restored.rowcount == 1
 
             acc_default = await client.post(
                 "/api/v1/invitations/accept",
