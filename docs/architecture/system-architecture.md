@@ -56,3 +56,13 @@ Each module under `backend/app/modules/<module_name>/` follows a clean layered s
 - **Repository / Data Access Layer:** SQLAlchemy 2.0 queries strictly scoped to the active tenant.
 - **Schemas / DTOs:** Input and output contracts decoupled from persistence models.
 - **Events / Integrations:** Domain events emitted for audit logging, analytics, notifications, and AI indexing.
+
+## 5. Phase 1 Core Platform Modules (Implemented)
+
+Five platform foundation modules are active under `backend/app/modules/` and wired to `frontend/app/`:
+
+- `organizations`: `organizations`, `organization_settings`, and `branches` with tenant lifecycle states (`active`, `suspended`, `archived`) and PostgreSQL `FORCE ROW LEVEL SECURITY`.
+- `users`: Global `users` + `user_profiles` separated from tenant-scoped `organization_memberships` and SHA-256 token `organization_invitations`.
+- `authentication`: Argon2id hashing, `HttpOnly` JWT access/refresh cookies, double-submit CSRF validation, refresh JTI rotation + reuse family revocation (`auth_sessions`), Redis login rate limiting, and session management endpoints.
+- `rbac`: Canonical `<module>:<resource>:<action>` permissions, tenant-scoped `roles`, `role_permissions`, `membership_role_assignments`, and centralized `require_permission(...)` dependencies.
+- `audit`: Append-only `audit_logs` protected by `REVOKE UPDATE, DELETE, TRUNCATE` (`app_runtime`), trigger `trg_audit_logs_immutable`, and metadata redaction.

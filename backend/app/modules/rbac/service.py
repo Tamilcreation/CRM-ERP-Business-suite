@@ -1,0 +1,478 @@
+"""RBAC service for permission catalog, tenant roles, and membership assignments."""
+
+import uuid
+from uuid import UUID
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.modules.organizations.models import Organization
+from app.modules.rbac.catalog import (
+    ORG_ADMIN_PERMISSION_CODES,
+    ORG_MEMBER_PERMISSION_CODES,
+    PHASE1_PERMISSIONS,
+)
+from app.modules.rbac.models import (
+    MembershipRoleAssignment,
+    Permission,
+    Role,
+    RolePermission,
+)
+from app.modules.rbac.schemas import RoleCreate, RoleRead, RoleUpdate
+from app.modules.users.models import MembershipStatus, OrganizationMembership
+
+
+async def ensure_permissions_seeded(session: AsyncSession) -> dict[str, Permission]:
+    """Load canonical permissions, seeding missing entries only in non-Postgres tests."""
+    existing = list((await session.execute(select(Permission))).scalars().all())
+    by_code = {perm.code: perm for perm in existing}
+
+    if len(by_code) < len(PHASE1_PERMISSIONS) and session.get_bind().dialect.name == "sqlite":
+        for spec in PHASE1_PERMISSIONS:
+            if spec.code not in by_code:
+                perm = Permission(
+                    id=uuid.uuid5(uuid.NAMESPACE_DNS, f"business-suite.perm.{spec.code}"),
+                    code=spec.code,
+                    module=spec.module,
+                    resource=spec.resource,
+                    action=spec.action,
+                    description=spec.description,
+                )
+                session.add(perm)
+                by_code[spec.code] = perm
+        await session.flush()
+
+    return by_code
+
+
+async def list_permissions(
+    session: AsyncSession,
+    *,
+    limit: int = 100,
+    offset: int = 0,
+) -> tuple[list[Permission], int]:
+    """List canonical `<module>:<resource>:<action>` permissions."""
+    await ensure_permissions_seeded(session)
+    total = int(
+        (await session.execute(select(func.count()).select_from(Permission))).scalar_one()
+    )
+    stmt = (
+        select(Permission)
+        .order_by(Permission.module, Permission.resource, Permission.action)
+        .limit(limit)
+        .offset(offset)
+    )
+    items = list((await session.execute(stmt)).scalars().all())
+    return items, total
+
+
+async def bootstrap_organization_roles(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+) -> tuple[Role, Role]:
+    """Create initial tenant-scoped Organization Admin and Member roles with explicit perms."""
+    perm_map = await ensure_permissions_seeded(session)
+
+    admin_role = Role(
+        tenant_id=tenant_id,
+        name="Organization Admin",
+        slug="organization_admin",
+        description="Manages organization settings, members, invitations, roles, and audit logs.",
+        is_system=True,
+        created_by=actor_user_id,
+        updated_by=actor_user_id,
+    )
+    member_role = Role(
+        tenant_id=tenant_id,
+        name="Member",
+        slug="member",
+        description="Standard read access to organization overview, branches, and members.",
+        is_system=True,
+        created_by=actor_user_id,
+        updated_by=actor_user_id,
+    )
+    session.add_all([admin_role, member_role])
+    await session.flush()
+
+    for code in ORG_ADMIN_PERMISSION_CODES:
+        perm = perm_map.get(code)
+        if perm:
+            session.add(
+                RolePermission(
+                    tenant_id=tenant_id,
+                    role_id=admin_role.id,
+                    permission_id=perm.id,
+                )
+            )
+    for code in ORG_MEMBER_PERMISSION_CODES:
+        perm = perm_map.get(code)
+        if perm:
+            session.add(
+                RolePermission(
+                    tenant_id=tenant_id,
+                    role_id=member_role.id,
+                    permission_id=perm.id,
+                )
+            )
+    await session.flush()
+    return admin_role, member_role
+
+
+async def get_membership_effective_permissions(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    membership_id: UUID,
+) -> tuple[list[Role], list[str]]:
+    """Resolve assigned roles and effective `<module>:<resource>:<action>` codes for membership."""
+    roles_stmt = (
+        select(Role)
+        .join(MembershipRoleAssignment, MembershipRoleAssignment.role_id == Role.id)
+        .where(
+            MembershipRoleAssignment.tenant_id == tenant_id,
+            MembershipRoleAssignment.membership_id == membership_id,
+            Role.tenant_id == tenant_id,
+        )
+        .order_by(Role.name)
+    )
+    roles = list((await session.execute(roles_stmt)).scalars().all())
+    if not roles:
+        return [], []
+
+    role_ids = [r.id for r in roles]
+    perms_stmt = (
+        select(Permission.code)
+        .join(RolePermission, RolePermission.permission_id == Permission.id)
+        .where(
+            RolePermission.tenant_id == tenant_id,
+            RolePermission.role_id.in_(role_ids),
+        )
+        .distinct()
+        .order_by(Permission.code)
+    )
+    codes = list((await session.execute(perms_stmt)).scalars().all())
+    return roles, codes
+
+
+async def _load_role_permission_codes(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    role_ids: list[UUID],
+) -> dict[UUID, list[str]]:
+    if not role_ids:
+        return {}
+    stmt = (
+        select(RolePermission.role_id, Permission.code)
+        .join(Permission, RolePermission.permission_id == Permission.id)
+        .where(
+            RolePermission.tenant_id == tenant_id,
+            RolePermission.role_id.in_(role_ids),
+        )
+        .order_by(Permission.code)
+    )
+    grouped: dict[UUID, list[str]] = {rid: [] for rid in role_ids}
+    for rid, code in (await session.execute(stmt)).all():
+        grouped.setdefault(rid, []).append(code)
+    return grouped
+
+
+def _to_role_read(role: Role, perms: list[str]) -> RoleRead:
+    return RoleRead(
+        id=role.id,
+        tenant_id=role.tenant_id,
+        name=role.name,
+        slug=role.slug,
+        description=role.description,
+        is_system=role.is_system,
+        permissions=perms,
+        created_at=role.created_at,
+        updated_at=role.updated_at,
+    )
+
+
+async def list_tenant_roles(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[RoleRead], int]:
+    """List roles in the active organization with their permission codes."""
+    total = int(
+        (
+            await session.execute(
+                select(func.count()).select_from(Role).where(Role.tenant_id == tenant_id)
+            )
+        ).scalar_one()
+    )
+    stmt = (
+        select(Role)
+        .where(Role.tenant_id == tenant_id)
+        .order_by(Role.is_system.desc(), Role.name)
+        .limit(limit)
+        .offset(offset)
+    )
+    roles = list((await session.execute(stmt)).scalars().all())
+    perm_map = await _load_role_permission_codes(
+        session,
+        tenant_id=tenant_id,
+        role_ids=[r.id for r in roles],
+    )
+    return [_to_role_read(r, perm_map.get(r.id, [])) for r in roles], total
+
+
+async def ensure_other_active_admin_exists(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    exclude_membership_id: UUID,
+) -> None:
+    """Lock the tenant row and verify at least one other active Organization Admin remains."""
+    await session.execute(
+        select(Organization.id).where(Organization.id == tenant_id).with_for_update()
+    )
+    admin_role_id = (
+        await session.execute(
+            select(Role.id).where(Role.tenant_id == tenant_id, Role.slug == "organization_admin")
+        )
+    ).scalar_one_or_none()
+    if admin_role_id is None:
+        return
+
+    other_admin_count = int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(MembershipRoleAssignment)
+                .join(
+                    OrganizationMembership,
+                    OrganizationMembership.id == MembershipRoleAssignment.membership_id,
+                )
+                .where(
+                    MembershipRoleAssignment.tenant_id == tenant_id,
+                    MembershipRoleAssignment.role_id == admin_role_id,
+                    MembershipRoleAssignment.membership_id != exclude_membership_id,
+                    OrganizationMembership.tenant_id == tenant_id,
+                    OrganizationMembership.status == MembershipStatus.ACTIVE.value,
+                )
+            )
+        ).scalar_one()
+    )
+    if other_admin_count < 1:
+        raise BadRequestError("Cannot remove or suspend the last active Organization Admin.")
+
+
+async def create_tenant_role(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    actor_permissions: frozenset[str],
+    payload: RoleCreate,
+) -> RoleRead:
+    """Create a custom role scoped to the active tenant."""
+    existing = (
+        await session.execute(
+            select(Role).where(Role.tenant_id == tenant_id, Role.slug == payload.slug)
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise ConflictError(f"Role slug '{payload.slug}' already exists in this organization.")
+
+    perm_map = await ensure_permissions_seeded(session)
+    unique_codes = sorted(set(payload.permission_codes))
+    unknown = [c for c in unique_codes if c not in perm_map]
+    if unknown:
+        raise BadRequestError("Unknown permission code(s).", details={"unknown": unknown})
+
+    escalated = [c for c in unique_codes if c not in actor_permissions]
+    if escalated:
+        raise ForbiddenError(
+            "Cannot grant permissions you do not possess.",
+            details={"missing_permissions": escalated},
+        )
+
+    role = Role(
+        tenant_id=tenant_id,
+        name=payload.name.strip(),
+        slug=payload.slug,
+        description=payload.description,
+        is_system=False,
+        created_by=actor_user_id,
+        updated_by=actor_user_id,
+    )
+    session.add(role)
+    await session.flush()
+
+    for code in unique_codes:
+        session.add(
+            RolePermission(
+                tenant_id=tenant_id,
+                role_id=role.id,
+                permission_id=perm_map[code].id,
+            )
+        )
+    await session.flush()
+    return _to_role_read(role, unique_codes)
+
+
+async def update_tenant_role(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    role_id: UUID,
+    actor_user_id: UUID,
+    actor_permissions: frozenset[str],
+    payload: RoleUpdate,
+) -> RoleRead:
+    """Update a non-system tenant role's metadata and/or explicit permission set."""
+    role = (
+        await session.execute(
+            select(Role).where(Role.tenant_id == tenant_id, Role.id == role_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if role is None:
+        raise NotFoundError("Role not found.")
+    if role.is_system:
+        raise ForbiddenError("System roles cannot be modified.")
+
+    current_perm_map = await _load_role_permission_codes(
+        session,
+        tenant_id=tenant_id,
+        role_ids=[role.id],
+    )
+    current_codes = set(current_perm_map.get(role.id, []))
+    unheld_existing = sorted(current_codes - actor_permissions)
+    if unheld_existing:
+        raise ForbiddenError(
+            "Cannot modify a role holding permissions you do not possess.",
+            details={"missing_permissions": unheld_existing},
+        )
+
+    if payload.name is not None:
+        role.name = payload.name.strip()
+    if payload.description is not None:
+        role.description = payload.description
+    role.updated_by = actor_user_id
+
+    if payload.permission_codes is not None:
+        perm_map = await ensure_permissions_seeded(session)
+        unique_codes = sorted(set(payload.permission_codes))
+        unknown = [c for c in unique_codes if c not in perm_map]
+        if unknown:
+            raise BadRequestError("Unknown permission code(s).", details={"unknown": unknown})
+        escalated = [c for c in unique_codes if c not in actor_permissions]
+        if escalated:
+            raise ForbiddenError(
+                "Cannot grant permissions you do not possess.",
+                details={"missing_permissions": escalated},
+            )
+        await session.execute(
+            delete(RolePermission).where(
+                RolePermission.tenant_id == tenant_id,
+                RolePermission.role_id == role.id,
+            )
+        )
+        for code in unique_codes:
+            session.add(
+                RolePermission(
+                    tenant_id=tenant_id,
+                    role_id=role.id,
+                    permission_id=perm_map[code].id,
+                )
+            )
+
+    await session.flush()
+    role_perms = await _load_role_permission_codes(
+        session,
+        tenant_id=tenant_id,
+        role_ids=[role.id],
+    )
+    return _to_role_read(role, role_perms.get(role.id, []))
+
+
+async def assign_roles_to_membership(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    membership_id: UUID,
+    role_ids: list[UUID],
+    actor_user_id: UUID,
+    actor_permissions: frozenset[str] | None = None,
+) -> tuple[list[Role], list[str]]:
+    """Replace assigned roles for a membership with escalation and last-admin checks."""
+    unique_role_ids = list(dict.fromkeys(role_ids))
+    found_roles: list[Role] = []
+    if unique_role_ids:
+        found_roles = list(
+            (
+                await session.execute(
+                    select(Role).where(Role.tenant_id == tenant_id, Role.id.in_(unique_role_ids))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if len(found_roles) != len(unique_role_ids):
+            raise BadRequestError("One or more roles do not belong to the active organization.")
+
+    existing_roles, existing_codes = await get_membership_effective_permissions(
+        session,
+        tenant_id=tenant_id,
+        membership_id=membership_id,
+    )
+
+    if actor_permissions is not None:
+        unheld_target = sorted(set(existing_codes) - actor_permissions)
+        if unheld_target:
+            raise ForbiddenError(
+                "Cannot alter roles of a member whose permissions exceed your own.",
+                details={"missing_permissions": unheld_target},
+            )
+        target_perm_map = await _load_role_permission_codes(
+            session,
+            tenant_id=tenant_id,
+            role_ids=unique_role_ids,
+        )
+        requested_codes = {code for codes in target_perm_map.values() for code in codes}
+        escalated = sorted(requested_codes - actor_permissions)
+        if escalated:
+            raise ForbiddenError(
+                "Cannot assign roles containing permissions you do not possess.",
+                details={"missing_permissions": escalated},
+            )
+
+    had_admin_role = any(r.slug == "organization_admin" for r in existing_roles)
+    keeps_admin_role = any(r.slug == "organization_admin" for r in found_roles)
+    if had_admin_role and not keeps_admin_role:
+        await ensure_other_active_admin_exists(
+            session,
+            tenant_id=tenant_id,
+            exclude_membership_id=membership_id,
+        )
+
+    await session.execute(
+        delete(MembershipRoleAssignment).where(
+            MembershipRoleAssignment.tenant_id == tenant_id,
+            MembershipRoleAssignment.membership_id == membership_id,
+        )
+    )
+    for rid in unique_role_ids:
+        session.add(
+            MembershipRoleAssignment(
+                tenant_id=tenant_id,
+                membership_id=membership_id,
+                role_id=rid,
+                assigned_by=actor_user_id,
+            )
+        )
+    await session.flush()
+    return await get_membership_effective_permissions(
+        session,
+        tenant_id=tenant_id,
+        membership_id=membership_id,
+    )

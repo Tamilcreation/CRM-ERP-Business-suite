@@ -29,7 +29,7 @@
 
 Every pull request triggers automated checks configured in `.github/workflows/ci.yml`:
 
-- **Backend (`backend/`):** `ruff check app tests migrations`, `mypy app`, and `pytest` (`GET /api/v1/health/live`, `/api/v1/health/ready`, async SQLAlchemy checks).
+- **Backend (`backend/`):** `ruff check app tests migrations`, `mypy app`, `alembic history`, and `pytest` (`test_health.py`, `test_database_connectivity.py`, `test_phase1_platform.py`, plus live `app_runtime` PostgreSQL RLS and Redis/Celery integration tests on CI).
 - **Frontend (`frontend/`):** `npm run lint`, `npm run typecheck` (`tsc --noEmit`), `npm test` (Jest), and `npm run build` (Next.js production build).
 - **Local Verification Commands:**
   - Backend: `cd backend && .venv/Scripts/python.exe -m pytest`, `python -m ruff check app tests migrations`, `python -m mypy app` (CI/Linux)

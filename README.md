@@ -1,6 +1,6 @@
 # Business-Suite (Enterprise ERP + CRM Platform)
 
-> **Note:** `Business-Suite` is the temporary working project name. **Phase 0 Foundation** is active: core Next.js + FastAPI + SQLAlchemy 2.x + Alembic + Celery/Redis + PostgreSQL/`pgvector` + Docker/CI foundations are implemented, while business domain modules will be built in Phases 1–5.
+> **Note:** `Business-Suite` is the temporary working project name. **Phase 1 Core Platform** is implemented on top of the verified Phase 0 foundation (Next.js + FastAPI + SQLAlchemy 2.x + Alembic + Celery/Redis + PostgreSQL/`pgvector` + Docker/CI), providing Multi-Tenant Organizations, Global Users & Invitations, Argon2id/Cookie/CSRF Authentication, Tenant-Scoped RBAC, and Immutable Audit Logs. Business domain modules (CRM, ERP) will be built in Phases 2–5.
 
 ## Overview
 
@@ -58,6 +58,9 @@ Business-Suite/
 - [System Architecture](docs/architecture/system-architecture.md)
 - [Technology Stack](docs/architecture/technology-stack.md)
 - [Multi-Tenant Architecture](docs/architecture/multi-tenant-architecture.md)
+- [Phase 1 Core Platform Modules](docs/modules/phase1-core-platform.md)
+- [Phase 1 API Reference](docs/api/phase1-api.md)
+- [Phase 1 Database ERD](docs/database/phase1-erd.md)
 - [Product Requirements](docs/requirements/product-requirements.md)
 - [Module Roadmap](docs/requirements/module-roadmap.md)
 - [Security Architecture](docs/security/security-architecture.md)

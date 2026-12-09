@@ -13,10 +13,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { SUITE_MODULES } from "@/modules/dashboard/module-catalog";
+import { useAuth } from "@/hooks/use-auth";
 import { fetchBackendReadiness } from "@/services/api-client";
 
 export default function DashboardPage() {
+  const { context } = useAuth();
   const healthQuery = useQuery({
     queryKey: ["backend-readiness"],
     queryFn: fetchBackendReadiness,
@@ -27,60 +28,59 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title="Platform Overview"
-        description="Modular ERP + CRM workspace foundation aligned with FastAPI, PostgreSQL RLS, Redis, and Celery."
+        description="Phase 1 Multi-Tenant Identity, RBAC, and Audit Workspace."
         actions={
           <Button variant="outline" size="sm" asChild>
-            <Link href="/login">Auth Preview</Link>
+            <Link href="/settings/organizations">Manage Organizations</Link>
           </Button>
         }
       />
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>Backend API Readiness</CardTitle>
-            {healthQuery.isLoading ? (
-              <Badge variant="secondary">Checking...</Badge>
-            ) : healthQuery.isSuccess && healthQuery.data.status === "ok" ? (
-              <Badge variant="success">Healthy</Badge>
-            ) : (
-              <Badge variant="warning">Backend Offline / Degraded</Badge>
-            )}
-          </div>
-          <CardDescription>
-            Live probe against <code>/api/v1/health/ready</code> (PostgreSQL + Redis).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          {healthQuery.isSuccess ? (
-            <div className="flex flex-wrap gap-3">
-              <span>Service: {healthQuery.data.service}</span>
-              <span>Version: {healthQuery.data.version}</span>
-              <span>Environment: {healthQuery.data.environment}</span>
-            </div>
-          ) : (
-            <span>
-              Start the FastAPI backend server to inspect live database and Redis readiness.
-            </span>
-          )}
-        </CardContent>
-      </Card>
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle>Authenticated User</CardTitle>
+            <CardDescription>{context?.user.email}</CardDescription>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground">
+            <p>Name: {context?.user.profile?.full_name ?? "—"}</p>
+            <p>Status: {context?.user.status}</p>
+          </CardContent>
+        </Card>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {SUITE_MODULES.map((mod) => (
-          <Card key={mod.name}>
-            <CardHeader>
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle>{mod.name}</CardTitle>
-                <Badge variant="outline">{mod.phase}</Badge>
-              </div>
-              <CardDescription>{mod.domain}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">{mod.summary}</p>
-            </CardContent>
-          </Card>
-        ))}
+        <Card>
+          <CardHeader>
+            <CardTitle>Active Organization</CardTitle>
+            <CardDescription>
+              {context?.active_organization?.slug ?? "None selected"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground">
+            <p>{context?.active_organization?.name ?? "Create or accept an invitation."}</p>
+            <p>Effective Permissions: {context?.permissions.length ?? 0}</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>Backend Readiness</CardTitle>
+              {healthQuery.isLoading ? (
+                <Badge variant="secondary">Checking...</Badge>
+              ) : healthQuery.isSuccess && healthQuery.data.status === "ok" ? (
+                <Badge variant="success">Healthy</Badge>
+              ) : (
+                <Badge variant="warning">Degraded</Badge>
+              )}
+            </div>
+            <CardDescription>Live PostgreSQL + Redis readiness</CardDescription>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground">
+            {healthQuery.isSuccess
+              ? `${healthQuery.data.service} (${healthQuery.data.environment})`
+              : "Backend health check unavailable."}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

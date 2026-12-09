@@ -15,21 +15,23 @@
 ## 3. Tenant Resolution Flow
 
 ```text
-Incoming Request (Subdomain / Custom Domain / X-Tenant-ID / JWT Claim)
+Incoming Request (HttpOnly bs_access_token Cookie + Optional X-Tenant-ID Sanity Check)
         │
         ▼
-[ Tenant Resolution Middleware ]
-  - Resolves organization from host or auth token
-  - Validates tenant status (active, suspended, trial)
+[ Authentication & Membership Verification (require_active_organization) ]
+  - Verifies JWT access token and active auth_sessions row
+  - Resolves session.active_tenant_id (never trusts raw X-Tenant-ID alone)
+  - Rejects any mismatched X-Tenant-ID header with HTTP 403
+  - Verifies active (user_id, tenant_id) membership and active organization status
         │
         ▼
-[ Request Context Binding ]
-  - Binds tenant_id + user_id + permissions into request-scoped context
-  - Sets PostgreSQL session context (e.g., SET LOCAL app.current_tenant_id = ...)
+[ Request & Database Context Binding ]
+  - Binds verified tenant_id, user_id, membership_id, and effective permissions
+  - Sets PostgreSQL transaction-local context (SET LOCAL app.current_tenant_id = ...)
         │
         ▼
-[ Module Service & ORM Layer ]
-  - Enforces tenant_id filtering on every query and mutation
+[ Module Service, ORM & PostgreSQL RLS Layer ]
+  - Enforces tenant_id filtering in services and FORCE ROW LEVEL SECURITY in PostgreSQL
 ```
 
 ## 4. Cross-Cutting Tenant Isolation Rules

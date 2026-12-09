@@ -6,6 +6,11 @@ from logging.config import fileConfig
 from alembic import context
 from app.common.models import Base
 from app.core.config import get_settings
+from app.modules.audit import models as _audit_models  # noqa: F401
+from app.modules.authentication import models as _auth_models  # noqa: F401
+from app.modules.organizations import models as _org_models  # noqa: F401
+from app.modules.rbac import models as _rbac_models  # noqa: F401
+from app.modules.users import models as _user_models  # noqa: F401
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config

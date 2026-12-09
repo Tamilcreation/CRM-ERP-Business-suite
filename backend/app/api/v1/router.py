@@ -3,6 +3,28 @@
 from fastapi import APIRouter
 
 from app.api.v1.health import router as health_router
+from app.modules.audit.router import router as audit_router
+from app.modules.authentication.router import router as auth_router
+from app.modules.organizations.router import router as organizations_router
+from app.modules.rbac.router import (
+    permissions_router,
+    role_assignments_router,
+    roles_router,
+)
+from app.modules.users.router import (
+    invitations_router,
+    memberships_router,
+    users_router,
+)
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(health_router)
+api_v1_router.include_router(auth_router)
+api_v1_router.include_router(organizations_router)
+api_v1_router.include_router(users_router)
+api_v1_router.include_router(memberships_router)
+api_v1_router.include_router(invitations_router)
+api_v1_router.include_router(permissions_router)
+api_v1_router.include_router(roles_router)
+api_v1_router.include_router(role_assignments_router)
+api_v1_router.include_router(audit_router)

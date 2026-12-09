@@ -67,9 +67,38 @@ async def set_tenant_context(session: AsyncSession, tenant_id: UUID) -> None:
     3. Combined with `app_runtime` (`NOBYPASSRLS`) and `FORCE ROW LEVEL SECURITY`,
        an absent or empty `app.current_tenant_id` fails closed (returns 0 rows).
     """
+    if session.get_bind().dialect.name != "postgresql":
+        return
     await session.execute(
         text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
         {"tenant_id": str(tenant_id)},
+    )
+
+
+async def clear_tenant_context(session: AsyncSession) -> None:
+    """Clear PostgreSQL transaction-local tenant_id."""
+    if session.get_bind().dialect.name != "postgresql":
+        return
+    await session.execute(text("SELECT set_config('app.current_tenant_id', '', true)"))
+
+
+async def set_user_context(session: AsyncSession, user_id: UUID) -> None:
+    """Bind PostgreSQL transaction-local authenticated user_id for membership lookup."""
+    if session.get_bind().dialect.name != "postgresql":
+        return
+    await session.execute(
+        text("SELECT set_config('app.current_user_id', :user_id, true)"),
+        {"user_id": str(user_id)},
+    )
+
+
+async def set_invitation_token_context(session: AsyncSession, token_hash: str) -> None:
+    """Bind PostgreSQL transaction-local invitation token hash for secure RLS lookup."""
+    if session.get_bind().dialect.name != "postgresql":
+        return
+    await session.execute(
+        text("SELECT set_config('app.invitation_token_hash', :token_hash, true)"),
+        {"token_hash": token_hash},
     )
 
 

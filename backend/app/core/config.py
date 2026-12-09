@@ -1,11 +1,14 @@
 """Centralized application configuration powered by Pydantic Settings."""
 
+import secrets
 from functools import lru_cache
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
+
+_EPHEMERAL_LOCAL_JWT_KEY = secrets.token_urlsafe(48)
 
 
 class Settings(BaseSettings):
@@ -34,7 +37,8 @@ class Settings(BaseSettings):
 
     # Security & Cookie Authentication
     JWT_SECRET_KEY: SecretStr | None = None
-    JWT_ALGORITHM: str = "HS256"
+    JWT_ALGORITHM: Literal["HS256", "HS384", "HS512"] = "HS256"
+    JWT_AUDIENCE: str = "business-suite-api"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     ACCESS_COOKIE_NAME: str = "bs_access_token"
@@ -44,6 +48,12 @@ class Settings(BaseSettings):
     COOKIE_DOMAIN: str | None = None
     CSRF_COOKIE_NAME: str = "bs_csrf_token"
     CSRF_HEADER_NAME: str = "X-CSRF-Token"
+    LOGIN_RATE_LIMIT_ATTEMPTS: int = 10
+    LOGIN_RATE_LIMIT_WINDOW_SECONDS: int = 300
+    INVITATION_ACCEPT_RATE_LIMIT_ATTEMPTS: int = 10
+    INVITATION_ACCEPT_RATE_LIMIT_WINDOW_SECONDS: int = 300
+    INVITATION_EXPIRE_HOURS: int = 72
+    PASSWORD_MIN_LENGTH: int = 12
 
     # PostgreSQL + pgvector (Runtime vs Migration role separation)
     POSTGRES_HOST: str = "localhost"
@@ -118,6 +128,17 @@ class Settings(BaseSettings):
             f"postgresql+psycopg://{self.APP_DB_USER}@{self.POSTGRES_HOST}"
             f":{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
+
+    @property
+    def effective_jwt_secret(self) -> str:
+        """Return configured JWT signing key or an ephemeral non-prod key."""
+        if self.JWT_SECRET_KEY is not None:
+            secret = self.JWT_SECRET_KEY.get_secret_value()
+            if secret and "replace-with" not in secret:
+                return secret
+        if self.APP_ENV in {"staging", "production"}:
+            raise ValueError("JWT_SECRET_KEY must be configured in staging and production.")
+        return _EPHEMERAL_LOCAL_JWT_KEY
 
     @model_validator(mode="after")
     def validate_security_invariants(self) -> "Settings":

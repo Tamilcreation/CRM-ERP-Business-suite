@@ -114,6 +114,15 @@ def _error_payload(code: str, message: str, details: Any = None) -> dict[str, An
     }
 
 
+def _sanitize_validation_errors(errors: Any) -> list[dict[str, Any]]:
+    """Strip raw submitted `input` payloads so secrets (e.g., passwords) are never reflected."""
+    sanitized: list[dict[str, Any]] = []
+    for err in errors:
+        if isinstance(err, dict):
+            sanitized.append({k: v for k, v in err.items() if k != "input"})
+    return sanitized
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Attach global exception handlers producing uniform API error responses."""
 
@@ -143,7 +152,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             content=_error_payload(
                 "validation_error",
                 "Request validation failed.",
-                exc.errors(),
+                _sanitize_validation_errors(exc.errors()),
             ),
         )
 
