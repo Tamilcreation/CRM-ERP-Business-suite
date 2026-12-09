@@ -44,5 +44,8 @@ async def check_redis_connectivity() -> tuple[bool, str]:
 async def close_redis_client() -> None:
     """Close Redis connection pool cleanly on shutdown."""
     if get_redis_client.cache_info().currsize > 0:
-        await get_redis_client().aclose()
-        get_redis_client.cache_clear()
+        client = get_redis_client()
+        try:
+            await client.aclose()
+        finally:
+            get_redis_client.cache_clear()

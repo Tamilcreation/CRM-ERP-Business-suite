@@ -17,6 +17,7 @@ from app.core.database import (
     dispose_database_engine,
     set_tenant_context,
 )
+from app.core.redis import close_redis_client
 from app.main import create_app
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -39,37 +40,36 @@ pytestmark = [
 TEST_TABLE = "rls_phase0_test_records"
 
 
-@pytest_asyncio.fixture(scope="module")
+@pytest_asyncio.fixture
 async def rls_test_table() -> AsyncIterator[None]:
     """Create a temporary tenant-scoped table as db_migrator and clean it up afterwards."""
     get_settings.cache_clear()
     settings = get_settings()
     migrator_engine = create_async_engine(settings.migration_database_url)
-
-    async with migrator_engine.begin() as conn:
-        await conn.execute(text("DROP TABLE IF EXISTS rls_phase0_test_records;"))
-        await conn.execute(
-            text(
-                """
-                CREATE TABLE rls_phase0_test_records (
-                    id UUID PRIMARY KEY,
-                    tenant_id UUID NOT NULL,
-                    label TEXT NOT NULL
-                );
-                ALTER TABLE rls_phase0_test_records ENABLE ROW LEVEL SECURITY;
-                ALTER TABLE rls_phase0_test_records FORCE ROW LEVEL SECURITY;
-                CREATE POLICY tenant_isolation_policy ON rls_phase0_test_records
-                    USING (tenant_id = current_app_tenant_id())
-                    WITH CHECK (tenant_id = current_app_tenant_id());
-                """
+    try:
+        async with migrator_engine.begin() as conn:
+            await conn.execute(text("DROP TABLE IF EXISTS rls_phase0_test_records;"))
+            await conn.execute(
+                text(
+                    """
+                    CREATE TABLE rls_phase0_test_records (
+                        id UUID PRIMARY KEY,
+                        tenant_id UUID NOT NULL,
+                        label TEXT NOT NULL
+                    );
+                    ALTER TABLE rls_phase0_test_records ENABLE ROW LEVEL SECURITY;
+                    ALTER TABLE rls_phase0_test_records FORCE ROW LEVEL SECURITY;
+                    CREATE POLICY tenant_isolation_policy ON rls_phase0_test_records
+                        USING (tenant_id = current_app_tenant_id())
+                        WITH CHECK (tenant_id = current_app_tenant_id());
+                    """
+                )
             )
-        )
-
-    yield
-
-    async with migrator_engine.begin() as conn:
-        await conn.execute(text("DROP TABLE IF EXISTS rls_phase0_test_records;"))
-    await migrator_engine.dispose()
+        yield
+    finally:
+        async with migrator_engine.begin() as conn:
+            await conn.execute(text("DROP TABLE IF EXISTS rls_phase0_test_records;"))
+        await migrator_engine.dispose()
 
 
 @pytest_asyncio.fixture
@@ -174,12 +174,15 @@ async def test_live_readiness_endpoint_against_postgres_and_redis() -> None:
     """Verify GET /api/v1/health/ready returns 200 OK with live Postgres and Redis."""
     get_settings.cache_clear()
     app = create_app()
-    async with AsyncClient(
-        transport=ASGITransport(app=app),
-        base_url="http://testserver",
-    ) as client:
-        response = await client.get("/api/v1/health/ready")
-    await dispose_database_engine()
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            response = await client.get("/api/v1/health/ready")
+    finally:
+        await close_redis_client()
+        await dispose_database_engine()
 
     assert response.status_code == 200
     payload = response.json()

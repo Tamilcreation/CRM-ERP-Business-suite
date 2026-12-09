@@ -26,16 +26,18 @@ pytestmark = [
 async def test_live_redis_ping_and_tenant_key_cleanup() -> None:
     """Verify live Redis PING and tenant-scoped key round-trip with cleanup."""
     get_settings.cache_clear()
-    ok, detail = await check_redis_connectivity()
-    assert ok is True, f"Redis PING failed: {detail}"
-
-    client = get_redis_client()
     key = tenant_cache_key(uuid.uuid4(), "phase0", "smoke")
     try:
-        await client.set(key, "ok", ex=30)
-        assert await client.get(key) == "ok"
+        ok, detail = await check_redis_connectivity()
+        assert ok is True, f"Redis PING failed: {detail}"
+
+        client = get_redis_client()
+        try:
+            await client.set(key, "ok", ex=30)
+            assert await client.get(key) == "ok"
+        finally:
+            await client.delete(key)
     finally:
-        await client.delete(key)
         await close_redis_client()
 
 
