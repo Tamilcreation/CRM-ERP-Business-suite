@@ -24,6 +24,12 @@ def create_celery_app() -> Celery:
         worker_prefetch_multiplier=1,
         broker_connection_retry_on_startup=True,
         task_default_queue="default",
+        beat_schedule={
+            "cleanup-expired-idempotency-keys-hourly": {
+                "task": "business_suite.crm.cleanup_expired_idempotency_keys",
+                "schedule": 3600.0,
+            }
+        },
     )
     return celery
 

@@ -5,6 +5,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from app.common.models import Base
+from app.core import idempotency as _idempotency_models  # noqa: F401
 from app.core.config import get_settings
 from app.modules.audit import models as _audit_models  # noqa: F401
 from app.modules.authentication import models as _auth_models  # noqa: F401
