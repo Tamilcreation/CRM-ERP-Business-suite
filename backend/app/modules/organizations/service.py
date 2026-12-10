@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import clear_tenant_context, set_tenant_context, set_user_context
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.modules.audit.service import record_audit_event
-from app.modules.crm.service import seed_default_lead_sources
 from app.modules.organizations.models import (
     Branch,
     Organization,
@@ -176,6 +175,8 @@ async def create_organization_for_user(
         tenant_id=new_org_id,
         actor_user_id=user_id,
     )
+    from app.modules.crm.service import seed_default_lead_sources
+
     await seed_default_lead_sources(
         session,
         tenant_id=new_org_id,

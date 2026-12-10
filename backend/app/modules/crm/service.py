@@ -935,7 +935,7 @@ async def create_lead(
         if "crm:leads:assign" not in principal.permissions:
             raise ForbiddenError("Missing permission 'crm:leads:assign'.")
         await _validate_active_membership(session, tenant_id=tenant_id, membership_id=owner_id)
-    elif owner_id is None and "crm:leads:claim" not in principal.permissions:
+    elif owner_id is None and "crm:leads:assign" not in principal.permissions:
         owner_id = principal.membership_id
 
     norm_email = _normalize_email(str(payload.email) if payload.email else None)
@@ -1556,6 +1556,10 @@ async def convert_lead(
             "created_contact": created_contact,
         },
     )
+
+    await session.refresh(lead)
+    await session.refresh(account)
+    await session.refresh(contact)
 
     result = LeadConvertResponse(
         lead=LeadRead.model_validate(lead),
