@@ -6,12 +6,16 @@ from uuid import UUID
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import set_tenant_context
 from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.modules.organizations.models import Organization
 from app.modules.rbac.catalog import (
+    ALL_PERMISSIONS,
     ORG_ADMIN_PERMISSION_CODES,
     ORG_MEMBER_PERMISSION_CODES,
-    PHASE1_PERMISSIONS,
+    READ_ONLY_PERMISSION_CODES,
+    SALES_MANAGER_PERMISSION_CODES,
+    SALES_REP_PERMISSION_CODES,
 )
 from app.modules.rbac.models import (
     MembershipRoleAssignment,
@@ -28,8 +32,8 @@ async def ensure_permissions_seeded(session: AsyncSession) -> dict[str, Permissi
     existing = list((await session.execute(select(Permission))).scalars().all())
     by_code = {perm.code: perm for perm in existing}
 
-    if len(by_code) < len(PHASE1_PERMISSIONS) and session.get_bind().dialect.name == "sqlite":
-        for spec in PHASE1_PERMISSIONS:
+    if len(by_code) < len(ALL_PERMISSIONS) and session.get_bind().dialect.name == "sqlite":
+        for spec in ALL_PERMISSIONS:
             if spec.code not in by_code:
                 perm = Permission(
                     id=uuid.uuid5(uuid.NAMESPACE_DNS, f"business-suite.perm.{spec.code}"),
@@ -94,31 +98,149 @@ async def bootstrap_organization_roles(
         created_by=actor_user_id,
         updated_by=actor_user_id,
     )
-    session.add_all([admin_role, member_role])
+    sales_manager_role = Role(
+        tenant_id=tenant_id,
+        name="Sales Manager",
+        slug="sales_manager",
+        description="Manages all tenant CRM leads, accounts, contacts, assignments, and exports.",
+        is_system=True,
+        created_by=actor_user_id,
+        updated_by=actor_user_id,
+    )
+    sales_rep_role = Role(
+        tenant_id=tenant_id,
+        name="Sales Rep",
+        slug="sales_rep",
+        description="Manages own CRM records and claims unassigned leads.",
+        is_system=True,
+        created_by=actor_user_id,
+        updated_by=actor_user_id,
+    )
+    read_only_role = Role(
+        tenant_id=tenant_id,
+        name="Read-Only",
+        slug="read_only",
+        description="Read-only access across tenant organization and CRM records.",
+        is_system=True,
+        created_by=actor_user_id,
+        updated_by=actor_user_id,
+    )
+    session.add_all([admin_role, member_role, sales_manager_role, sales_rep_role, read_only_role])
     await session.flush()
 
-    for code in ORG_ADMIN_PERMISSION_CODES:
-        perm = perm_map.get(code)
-        if perm:
-            session.add(
-                RolePermission(
-                    tenant_id=tenant_id,
-                    role_id=admin_role.id,
-                    permission_id=perm.id,
+    role_grants = (
+        (admin_role, ORG_ADMIN_PERMISSION_CODES),
+        (member_role, ORG_MEMBER_PERMISSION_CODES),
+        (sales_manager_role, SALES_MANAGER_PERMISSION_CODES),
+        (sales_rep_role, SALES_REP_PERMISSION_CODES),
+        (read_only_role, READ_ONLY_PERMISSION_CODES),
+    )
+    for role, codes in role_grants:
+        for code in codes:
+            perm = perm_map.get(code)
+            if perm is not None:
+                session.add(
+                    RolePermission(
+                        tenant_id=tenant_id,
+                        role_id=role.id,
+                        permission_id=perm.id,
+                    )
                 )
-            )
-    for code in ORG_MEMBER_PERMISSION_CODES:
-        perm = perm_map.get(code)
-        if perm:
-            session.add(
-                RolePermission(
-                    tenant_id=tenant_id,
-                    role_id=member_role.id,
-                    permission_id=perm.id,
-                )
-            )
     await session.flush()
     return admin_role, member_role
+
+
+async def backfill_organization_rbac_2a(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID | None = None,
+) -> dict[str, int]:
+    """Idempotently grant 2A CRM permissions to existing org admin and CRM roles."""
+    await set_tenant_context(session, tenant_id)
+    perm_map = await ensure_permissions_seeded(session)
+
+    existing_roles = {
+        r.slug: r
+        for r in (
+            await session.execute(select(Role).where(Role.tenant_id == tenant_id))
+        )
+        .scalars()
+        .all()
+    }
+
+    default_role_specs = (
+        (
+            "organization_admin",
+            "Organization Admin",
+            "Manages organization settings, members, invitations, roles, and audit logs.",
+            ORG_ADMIN_PERMISSION_CODES,
+        ),
+        (
+            "sales_manager",
+            "Sales Manager",
+            "Manages all tenant CRM leads, accounts, contacts, assignments, and exports.",
+            SALES_MANAGER_PERMISSION_CODES,
+        ),
+        (
+            "sales_rep",
+            "Sales Rep",
+            "Manages own CRM records and claims unassigned leads.",
+            SALES_REP_PERMISSION_CODES,
+        ),
+        (
+            "read_only",
+            "Read-Only",
+            "Read-only access across tenant organization and CRM records.",
+            READ_ONLY_PERMISSION_CODES,
+        ),
+    )
+
+    roles_created = 0
+    grants_added = 0
+    for slug, name, description, codes in default_role_specs:
+        role = existing_roles.get(slug)
+        if role is None:
+            role = Role(
+                tenant_id=tenant_id,
+                name=name,
+                slug=slug,
+                description=description,
+                is_system=True,
+                created_by=actor_user_id,
+                updated_by=actor_user_id,
+            )
+            session.add(role)
+            await session.flush()
+            roles_created += 1
+
+        existing_perm_ids = set(
+            (
+                await session.execute(
+                    select(RolePermission.permission_id).where(
+                        RolePermission.tenant_id == tenant_id,
+                        RolePermission.role_id == role.id,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for code in codes:
+            perm = perm_map.get(code)
+            if perm is not None and perm.id not in existing_perm_ids:
+                session.add(
+                    RolePermission(
+                        tenant_id=tenant_id,
+                        role_id=role.id,
+                        permission_id=perm.id,
+                    )
+                )
+                existing_perm_ids.add(perm.id)
+                grants_added += 1
+
+    await session.flush()
+    return {"roles_created": roles_created, "grants_added": grants_added}
 
 
 async def get_membership_effective_permissions(
