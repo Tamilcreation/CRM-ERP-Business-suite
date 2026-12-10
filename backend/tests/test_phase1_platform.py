@@ -1194,8 +1194,9 @@ async def test_auth01_missing_email_login_equalizes_argon2_timing(
     assert verify_calls[0].startswith("$argon2id$")
 
 
-def test_auth03_trusted_proxy_ip_resolution() -> None:
+def test_auth03_trusted_proxy_ip_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
     """AUTH-03: Proxy headers are trusted only from configured TRUSTED_PROXY_CIDRS."""
+    from app.core import security as security_module
     from app.core.security import resolve_client_ip
     from starlette.requests import Request
 
@@ -1227,6 +1228,23 @@ def test_auth03_trusted_proxy_ip_resolution() -> None:
     )
     # Trusted proxy falls back to X-Real-IP when XFF is absent
     assert resolve_client_ip(make_req("127.0.0.1", x_real_ip="203.0.113.77")) == "203.0.113.77"
+
+    # Pinned Compose subnet (172.28.0.0/24): client-spoofed XFF prefix is ignored in favor of
+    # the rightmost untrusted hop appended by Nginx; adjacent subnets (172.29.0.10) are rejected.
+    pinned_settings = Settings(TRUSTED_PROXY_CIDRS=["127.0.0.1/32", "::1/128", "172.28.0.0/24"])
+    monkeypatch.setattr(security_module, "get_settings", lambda: pinned_settings)
+    assert (
+        resolve_client_ip(
+            make_req("172.28.0.10", xff="1.2.3.4, 203.0.113.55", x_real_ip="203.0.113.55")
+        )
+        == "203.0.113.55"
+    )
+    assert (
+        resolve_client_ip(
+            make_req("172.29.0.10", xff="1.2.3.4, 203.0.113.55", x_real_ip="203.0.113.55")
+        )
+        == "172.29.0.10"
+    )
 
 
 @pytest.mark.asyncio
