@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import clear_tenant_context, set_tenant_context, set_user_context
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.modules.audit.service import record_audit_event
 from app.modules.organizations.models import (
     Branch,
@@ -249,6 +249,10 @@ async def update_current_organization(
         org.industry = payload.industry
         changes["industry"] = org.industry
     if payload.status is not None:
+        if payload.status in {OrganizationStatus.SUSPENDED, OrganizationStatus.ARCHIVED}:
+            raise ForbiddenError(
+                "Self-suspending or archiving the current organization is not permitted."
+            )
         org.status = payload.status.value
         changes["status"] = org.status
 

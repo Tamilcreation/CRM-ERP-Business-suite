@@ -883,11 +883,15 @@ async def test_inv02_rate_limit_role_preservation_org_state_and_replay(
     token_b = get_sent_invitation_emails()[-1].invite_token
 
     # Suspended organization rejects invitation acceptance cleanly (403) and keeps token pending
-    await client.patch(
-        "/api/v1/organizations/current",
-        json={"status": "suspended"},
-        headers=_csrf_headers(client),
-    )
+    from app.modules.organizations.models import Organization, OrganizationStatus
+
+    async with session_factory() as db:
+        await db.execute(
+            update(Organization)
+            .where(Organization.id == UUID(org_id))
+            .values(status=OrganizationStatus.SUSPENDED.value)
+        )
+        await db.commit()
 
     client.cookies.clear()
     await client.post(
@@ -1517,3 +1521,35 @@ def test_audit01_metadata_sanitization_substring_depth_and_size_caps() -> None:
     bounded = _bounded_metadata_dict(huge)
     assert bounded["_truncated"] is True
     assert bounded["original_bytes"] > 16_384
+
+
+@pytest.mark.asyncio
+async def test_org01_blocks_self_suspend_and_self_archive(
+    phase1_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """ORG-01: PATCH /organizations/current rejects self-suspension and self-archiving (403)."""
+    client, _ = phase1_client
+    await _register_and_login(client, email="org01@example.com", full_name="ORG01 Owner")
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "ORG01 Corp", "slug": "org01-corp"},
+        headers=_csrf_headers(client),
+    )
+    assert org.status_code == 201
+
+    for blocked_status in ("suspended", "archived"):
+        resp = await client.patch(
+            "/api/v1/organizations/current",
+            json={"status": blocked_status},
+            headers=_csrf_headers(client),
+        )
+        assert resp.status_code == 403
+
+    rename_resp = await client.patch(
+        "/api/v1/organizations/current",
+        json={"name": "ORG01 Renamed"},
+        headers=_csrf_headers(client),
+    )
+    assert rename_resp.status_code == 200
+    assert rename_resp.json()["name"] == "ORG01 Renamed"
+    assert rename_resp.json()["status"] == "active"

@@ -621,11 +621,15 @@ async def test_phase1_live_inv02_rate_limit_role_preservation_suspended_org_and_
             assert "invite_token" not in inv_default.json()
             token_default = get_sent_invitation_emails()[-1].invite_token
 
-            await client.patch(
-                "/api/v1/organizations/current",
-                json={"status": "suspended"},
-                headers=_csrf_headers(client),
-            )
+            session_factory = get_session_factory()
+            async with session_factory() as db:
+                async with db.begin():
+                    await set_tenant_context(db, org_id)
+                    suspended_row = await db.execute(
+                        text("UPDATE organizations SET status = 'suspended' WHERE id = :oid"),
+                        {"oid": org_id},
+                    )
+                    assert suspended_row.rowcount == 1
 
             client.cookies.clear()
             await client.post(
