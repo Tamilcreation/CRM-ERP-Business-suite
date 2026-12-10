@@ -1275,3 +1275,66 @@ async def test_csrf01_origin_and_referer_validation(
         headers={**_csrf_headers(client), "Origin": "http://localhost:3000"},
     )
     assert allowed_origin.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_sess04_suspended_org_degrades_gracefully_and_blocks_tenant_routes(
+    phase1_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """SESS-04: Suspended active org clears principal org context while blocking tenant routes."""
+    from app.modules.organizations.models import Organization, OrganizationStatus
+
+    client, session_factory = phase1_client
+    await _register_and_login(client, email="sess04@example.com", full_name="SESS04 User")
+
+    org1 = await client.post(
+        "/api/v1/organizations",
+        json={"name": "SESS04 Org One", "slug": "sess04-org-one"},
+        headers=_csrf_headers(client),
+    )
+    assert org1.status_code == 201
+    org1_id = org1.json()["id"]
+
+    org2 = await client.post(
+        "/api/v1/organizations",
+        json={"name": "SESS04 Org Two", "slug": "sess04-org-two"},
+        headers=_csrf_headers(client),
+    )
+    assert org2.status_code == 201
+    org2_id = org2.json()["id"]
+
+    # Suspend org2 directly in DB (simulating admin/platform suspension while session active)
+    async with session_factory() as db:
+        await db.execute(
+            update(Organization)
+            .where(Organization.id == UUID(org2_id))
+            .values(status=OrganizationStatus.SUSPENDED.value)
+        )
+        await db.commit()
+
+    # Tenant-scoped route (require_permission / require_active_organization) returns 403
+    tenant_resp = await client.get("/api/v1/organizations/current")
+    assert tenant_resp.status_code == 403
+
+    # Principal-only routes degrade gracefully: active_organization cleared, user can switch
+    me_resp = await client.get("/api/v1/auth/me")
+    assert me_resp.status_code == 200
+    assert me_resp.json()["active_organization"] is None
+    assert me_resp.json()["permissions"] == []
+
+    orgs_resp = await client.get("/api/v1/organizations")
+    assert orgs_resp.status_code == 200
+    assert any(o["id"] == org1_id for o in orgs_resp.json()["items"])
+
+    switch_resp = await client.post(
+        "/api/v1/auth/switch-organization",
+        json={"organization_id": org1_id},
+        headers=_csrf_headers(client),
+    )
+    assert switch_resp.status_code == 200
+    assert switch_resp.json()["active_organization"]["id"] == org1_id
+
+    # Tenant route now succeeds under org1
+    ok_tenant = await client.get("/api/v1/organizations/current")
+    assert ok_tenant.status_code == 200
+    assert ok_tenant.json()["id"] == org1_id

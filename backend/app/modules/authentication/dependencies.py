@@ -131,15 +131,20 @@ async def get_current_principal(
             )
         ).one_or_none()
         if row is None:
-            raise ForbiddenError("Organization membership is inactive or organization unavailable.")
-
-        _org, membership = row
-        membership_id = membership.id
-        _roles, perm_codes = await get_membership_effective_permissions(
-            db,
-            tenant_id=active_org_id,
-            membership_id=membership.id,
-        )
+            # SESS-04: Degrade gracefully to org-less principal so /auth/me, /organizations,
+            # and /auth/switch-organization remain usable while tenant-scoped routes return 403.
+            await clear_tenant_context(db)
+            active_org_id = None
+            membership_id = None
+            perm_codes = []
+        else:
+            _org, membership = row
+            membership_id = membership.id
+            _roles, perm_codes = await get_membership_effective_permissions(
+                db,
+                tenant_id=active_org_id,
+                membership_id=membership.id,
+            )
 
     tenant_token = tenant_id_ctx.set(str(active_org_id) if active_org_id else None)
     try:
