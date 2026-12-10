@@ -9,6 +9,7 @@ from app.core import idempotency as _idempotency_models  # noqa: F401
 from app.core.config import get_settings
 from app.modules.audit import models as _audit_models  # noqa: F401
 from app.modules.authentication import models as _auth_models  # noqa: F401
+from app.modules.crm import models as _crm_models  # noqa: F401
 from app.modules.organizations import models as _org_models  # noqa: F401
 from app.modules.rbac import models as _rbac_models  # noqa: F401
 from app.modules.users import models as _user_models  # noqa: F401

@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
+from app.modules.crm.service import seed_default_lead_sources
 from app.modules.rbac.catalog import ALL_PERMISSIONS
 from app.modules.rbac.models import Permission
 from app.modules.rbac.service import backfill_organization_rbac_2a
@@ -46,7 +47,12 @@ async def run_backfill(*, tenant_ids: list[UUID]) -> dict[str, int]:
     settings = get_settings()
     engine = create_async_engine(settings.migration_database_url)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
-    totals = {"permissions_added": 0, "roles_created": 0, "grants_added": 0}
+    totals = {
+        "permissions_added": 0,
+        "roles_created": 0,
+        "grants_added": 0,
+        "lead_sources_seeded": 0,
+    }
     try:
         async with factory() as session:
             async with session.begin():
@@ -55,6 +61,9 @@ async def run_backfill(*, tenant_ids: list[UUID]) -> dict[str, int]:
                     res = await backfill_organization_rbac_2a(session, tenant_id=tid)
                     totals["roles_created"] += res["roles_created"]
                     totals["grants_added"] += res["grants_added"]
+                    totals["lead_sources_seeded"] += await seed_default_lead_sources(
+                        session, tenant_id=tid
+                    )
     finally:
         await engine.dispose()
     return totals
