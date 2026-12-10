@@ -120,7 +120,10 @@ jobs:
 
       - name: Run Alembic migrations as db_migrator
         working-directory: backend
-        run: alembic upgrade head
+        run: |
+          alembic upgrade head
+          alembic downgrade 20261210_0007
+          alembic upgrade head
 
       - name: Start Celery worker
         working-directory: backend

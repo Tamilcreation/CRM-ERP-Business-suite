@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,10 +44,17 @@ class Organization(Base, UUIDPrimaryKeyMixin, TimestampMixin, AuditUserMixin, So
             name="status_valid",
         ),
         Index("ix_organizations_status", "status"),
+        Index(
+            "uq_organizations_slug",
+            "slug",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
     )
 
     name: Mapped[str] = mapped_column(String(160), nullable=False)
-    slug: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    slug: Mapped[str] = mapped_column(String(100), nullable=False)
     status: Mapped[str] = mapped_column(
         String(24),
         nullable=False,
@@ -103,7 +111,14 @@ class Branch(
 
     __tablename__ = "branches"
     __table_args__ = (
-        UniqueConstraint("tenant_id", "code", name="uq_branches_tenant_code"),
+        Index(
+            "uq_branches_tenant_code",
+            "tenant_id",
+            "code",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
         Index("ix_branches_tenant_active", "tenant_id", "is_active"),
     )
 

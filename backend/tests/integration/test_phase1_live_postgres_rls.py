@@ -803,3 +803,105 @@ async def test_rls01_composite_tenant_foreign_keys_block_cross_tenant_refs() -> 
     finally:
         await close_redis_client()
         await dispose_database_engine()
+
+
+async def test_db01_soft_delete_partial_uniqueness_allows_reuse() -> None:
+    """DB-01: Soft-deleted org slugs and branch codes can be reused; active duplicates fail."""
+    from psycopg.errors import UniqueViolation
+    from sqlalchemy.exc import IntegrityError
+
+    await dispose_database_engine()
+    await close_redis_client()
+    get_settings.cache_clear()
+
+    app = create_app()
+    transport = ASGITransport(app=app)
+    suffix = uuid.uuid4().hex[:8]
+    reusable_slug = f"db01-reusable-{suffix}"
+    try:
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": f"db01-{suffix}@example.com",
+                    "password": STRONG_PASSWORD,
+                    "full_name": "DB01 Owner",
+                },
+            )
+            await client.post(
+                "/api/v1/auth/login",
+                json={"email": f"db01-{suffix}@example.com", "password": STRONG_PASSWORD},
+            )
+            org_resp = await client.post(
+                "/api/v1/organizations",
+                json={"name": "DB01 Org", "slug": reusable_slug},
+                headers=_csrf_headers(client),
+            )
+            assert org_resp.status_code == 201
+            org_id = uuid.UUID(org_resp.json()["id"])
+
+            # Active duplicate slug must still return 409
+            dup_org = await client.post(
+                "/api/v1/organizations",
+                json={"name": "DB01 Org Dup", "slug": reusable_slug},
+                headers=_csrf_headers(client),
+            )
+            assert dup_org.status_code == 409
+
+            # Active duplicate branch code must fail with UniqueViolation
+            b1 = await client.post(
+                "/api/v1/organizations/current/branches",
+                json={"code": "WH1", "name": "Warehouse 1"},
+                headers=_csrf_headers(client),
+            )
+            assert b1.status_code == 201
+            branch_id = b1.json()["id"]
+
+            session_factory = get_session_factory()
+            async with session_factory() as db:
+                async with db.begin():
+                    await set_tenant_context(db, org_id)
+                    with pytest.raises(IntegrityError) as dup_branch_exc:
+                        async with db.begin_nested():
+                            await db.execute(
+                                text(
+                                    """
+                                    INSERT INTO branches (id, tenant_id, code, name)
+                                    VALUES (:id, :tid, 'WH1', 'Warehouse 1 Dup')
+                                    """
+                                ),
+                                {"id": str(uuid.uuid4()), "tid": str(org_id)},
+                            )
+                    assert isinstance(dup_branch_exc.value.orig, UniqueViolation)
+
+                    # Soft-delete WH1 branch -> code 'WH1' can now be reused cleanly
+                    await db.execute(
+                        text("UPDATE branches SET deleted_at = now() WHERE id = :bid"),
+                        {"bid": branch_id},
+                    )
+
+            b2 = await client.post(
+                "/api/v1/organizations/current/branches",
+                json={"code": "WH1", "name": "Warehouse 1 Reopened"},
+                headers=_csrf_headers(client),
+            )
+            assert b2.status_code == 201
+
+            # Soft-delete org -> slug can now be reused cleanly
+            async with session_factory() as db:
+                async with db.begin():
+                    await set_tenant_context(db, org_id)
+                    await db.execute(
+                        text("UPDATE organizations SET deleted_at = now() WHERE id = :oid"),
+                        {"oid": str(org_id)},
+                    )
+
+            org_reused = await client.post(
+                "/api/v1/organizations",
+                json={"name": "DB01 Org Reused", "slug": reusable_slug},
+                headers=_csrf_headers(client),
+            )
+            assert org_reused.status_code == 201
+    finally:
+        await close_redis_client()
+        await dispose_database_engine()
