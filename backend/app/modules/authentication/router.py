@@ -10,6 +10,7 @@ from app.core.database import get_db_session
 from app.core.exceptions import UnauthorizedError
 from app.core.security import (
     clear_auth_cookies,
+    compute_clamped_cookie_max_age,
     decode_jwt_token,
     require_csrf_protection,
     set_auth_cookies,
@@ -76,6 +77,7 @@ async def login(
         access_token=tokens.access_token,
         refresh_token=tokens.refresh_token,
         csrf_token=tokens.csrf_token,
+        max_expires_at=tokens.session_expires_at,
     )
     return context
 
@@ -113,6 +115,7 @@ async def refresh_session(
         access_token=tokens.access_token,
         refresh_token=tokens.refresh_token,
         csrf_token=tokens.csrf_token,
+        max_expires_at=tokens.session_expires_at,
     )
     return context
 
@@ -200,7 +203,7 @@ async def switch_organization(
 ) -> AuthContextResponse:
     """Switch active tenant for the current session after verifying active membership."""
     settings = get_settings()
-    context, new_access_token = await switch_session_organization(
+    context, new_access_token, session_expires_at = await switch_session_organization(
         db,
         user_id=principal.user_id,
         session_id=principal.session_id,
@@ -215,7 +218,10 @@ async def switch_organization(
         secure=settings.COOKIE_SECURE,
         samesite=settings.COOKIE_SAMESITE,
         domain=settings.COOKIE_DOMAIN,
-        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        max_age=compute_clamped_cookie_max_age(
+            settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            session_expires_at,
+        ),
         path="/",
     )
     return context

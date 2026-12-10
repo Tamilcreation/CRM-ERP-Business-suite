@@ -49,6 +49,7 @@ class IssuedSessionTokens:
     access_token: str
     refresh_token: str
     csrf_token: str
+    session_expires_at: datetime
 
 
 async def _mark_session_revoked_in_redis(session_id: UUID, ttl_seconds: int) -> None:
@@ -147,16 +148,19 @@ async def login_with_password(
     session_id = uuid.uuid4()
     family_id = uuid.uuid4()
     active_org_id = selected_org.id if selected_org else None
+    session_expires_at = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
 
     refresh_token, refresh_jti = create_refresh_token(
         user_id=user.id,
         session_id=session_id,
         family_id=family_id,
+        max_expires_at=session_expires_at,
     )
     access_token, _access_jti = create_access_token(
         user_id=user.id,
         session_id=session_id,
         organization_id=active_org_id,
+        max_expires_at=session_expires_at,
     )
     csrf_token = generate_csrf_token()
 
@@ -170,7 +174,7 @@ async def login_with_password(
         refresh_token_hash=hash_token_sha256(refresh_token),
         ip_address=client_ip,
         user_agent=user_agent[:512] if user_agent else None,
-        expires_at=now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        expires_at=session_expires_at,
     )
     user.last_login_at = now
     session.add(auth_session)
@@ -200,6 +204,7 @@ async def login_with_password(
         access_token=access_token,
         refresh_token=refresh_token,
         csrf_token=csrf_token,
+        session_expires_at=session_expires_at,
     )
 
 
@@ -295,11 +300,13 @@ async def rotate_refresh_session(
         user_id=user.id,
         session_id=auth_session.id,
         family_id=auth_session.token_family_id,
+        max_expires_at=expires_at,
     )
     new_access, _ = create_access_token(
         user_id=user.id,
         session_id=auth_session.id,
         organization_id=active_org_id,
+        max_expires_at=expires_at,
     )
     new_csrf = generate_csrf_token()
 
@@ -362,6 +369,7 @@ async def rotate_refresh_session(
         access_token=new_access,
         refresh_token=new_refresh,
         csrf_token=new_csrf,
+        session_expires_at=expires_at,
     )
 
 
@@ -426,7 +434,7 @@ async def switch_session_organization(
     session_id: UUID,
     target_organization_id: UUID,
     request: Request,
-) -> tuple[AuthContextResponse, str]:
+) -> tuple[AuthContextResponse, str, datetime]:
     """Validate target membership and switch the session's active organization."""
     await clear_tenant_context(session)
     await set_user_context(session, user_id)
@@ -460,6 +468,16 @@ async def switch_session_organization(
     if auth_session is None:
         raise UnauthorizedError("Session is no longer active.")
 
+    now = datetime.now(UTC)
+    expires_at = auth_session.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    if expires_at <= now:
+        auth_session.revoked_at = now
+        auth_session.revoke_reason = "expired"
+        await session.commit()
+        raise UnauthorizedError("Session has expired.")
+
     auth_session.active_organization_id = target_organization_id
     await set_tenant_context(session, target_organization_id)
     await session.flush()
@@ -479,6 +497,7 @@ async def switch_session_organization(
         user_id=user_id,
         session_id=session_id,
         organization_id=target_organization_id,
+        max_expires_at=expires_at,
     )
     context = await build_auth_context(
         session,
@@ -486,7 +505,7 @@ async def switch_session_organization(
         session_id=session_id,
         active_organization_id=target_organization_id,
     )
-    return context, access_token
+    return context, access_token, expires_at
 
 
 async def list_user_sessions(

@@ -77,12 +77,34 @@ def generate_csrf_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def _clamp_expiry(default_exp: datetime, max_expires_at: datetime | None) -> datetime:
+    """Clamp token/cookie expiry to the owning session's expires_at ceiling."""
+    if max_expires_at is None:
+        return default_exp
+    ceiling = (
+        max_expires_at if max_expires_at.tzinfo is not None else max_expires_at.replace(tzinfo=UTC)
+    )
+    return min(default_exp, ceiling)
+
+
+def compute_clamped_cookie_max_age(default_seconds: int, max_expires_at: datetime | None) -> int:
+    """Return cookie Max-Age clamped to remaining session lifetime (minimum 1s when active)."""
+    if max_expires_at is None:
+        return default_seconds
+    ceiling = (
+        max_expires_at if max_expires_at.tzinfo is not None else max_expires_at.replace(tzinfo=UTC)
+    )
+    remaining = int((ceiling - datetime.now(UTC)).total_seconds())
+    return max(1, min(default_seconds, remaining))
+
+
 def create_access_token(
     *,
     user_id: UUID,
     session_id: UUID,
     organization_id: UUID | None,
     jti: str | None = None,
+    max_expires_at: datetime | None = None,
 ) -> tuple[str, str]:
     """Create a short-lived signed JWT access token and return `(token, jti)`."""
     settings = get_settings()
@@ -90,6 +112,10 @@ def create_access_token(
     now = datetime.now(UTC)
     now_ts = int(now.timestamp())
     token_jti = jti or secrets.token_urlsafe(24)
+    exp_dt = _clamp_expiry(
+        now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        max_expires_at,
+    )
     payload: dict[str, Any] = {
         "iss": _JWT_ISSUER,
         "aud": settings.JWT_AUDIENCE,
@@ -100,7 +126,7 @@ def create_access_token(
         "type": "access",
         "iat": now_ts,
         "nbf": now_ts,
-        "exp": int((now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp()),
+        "exp": int(exp_dt.timestamp()),
     }
     encoded = jwt.encode(payload, settings.effective_jwt_secret, algorithm=algorithm)
     return encoded, token_jti
@@ -112,6 +138,7 @@ def create_refresh_token(
     session_id: UUID,
     family_id: UUID,
     jti: str | None = None,
+    max_expires_at: datetime | None = None,
 ) -> tuple[str, str]:
     """Create a signed rotating JWT refresh token and return `(token, jti)`."""
     settings = get_settings()
@@ -119,6 +146,10 @@ def create_refresh_token(
     now = datetime.now(UTC)
     now_ts = int(now.timestamp())
     token_jti = jti or secrets.token_urlsafe(32)
+    exp_dt = _clamp_expiry(
+        now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        max_expires_at,
+    )
     payload: dict[str, Any] = {
         "iss": _JWT_ISSUER,
         "aud": settings.JWT_AUDIENCE,
@@ -129,7 +160,7 @@ def create_refresh_token(
         "type": "refresh",
         "iat": now_ts,
         "nbf": now_ts,
-        "exp": int((now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)).timestamp()),
+        "exp": int(exp_dt.timestamp()),
     }
     encoded = jwt.encode(payload, settings.effective_jwt_secret, algorithm=algorithm)
     return encoded, token_jti
@@ -164,10 +195,19 @@ def set_auth_cookies(
     access_token: str,
     refresh_token: str,
     csrf_token: str | None = None,
+    max_expires_at: datetime | None = None,
 ) -> None:
     """Set HttpOnly, Secure, SameSite access/refresh cookies and readable CSRF cookie."""
     settings = get_settings()
     samesite: Literal["lax", "strict", "none"] = settings.COOKIE_SAMESITE
+    access_max_age = compute_clamped_cookie_max_age(
+        settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        max_expires_at,
+    )
+    refresh_max_age = compute_clamped_cookie_max_age(
+        settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+        max_expires_at,
+    )
 
     response.set_cookie(
         key=settings.ACCESS_COOKIE_NAME,
@@ -176,7 +216,7 @@ def set_auth_cookies(
         secure=settings.COOKIE_SECURE,
         samesite=samesite,
         domain=settings.COOKIE_DOMAIN,
-        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        max_age=access_max_age,
         path="/",
     )
     response.set_cookie(
@@ -186,7 +226,7 @@ def set_auth_cookies(
         secure=settings.COOKIE_SECURE,
         samesite=samesite,
         domain=settings.COOKIE_DOMAIN,
-        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+        max_age=refresh_max_age,
         path=f"{settings.API_V1_PREFIX}/auth",
     )
     if csrf_token:
@@ -197,7 +237,7 @@ def set_auth_cookies(
             secure=settings.COOKIE_SECURE,
             samesite=samesite,
             domain=settings.COOKIE_DOMAIN,
-            max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+            max_age=refresh_max_age,
             path="/",
         )
 

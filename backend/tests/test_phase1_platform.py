@@ -1338,3 +1338,85 @@ async def test_sess04_suspended_org_degrades_gracefully_and_blocks_tenant_routes
     ok_tenant = await client.get("/api/v1/organizations/current")
     assert ok_tenant.status_code == 200
     assert ok_tenant.json()["id"] == org1_id
+
+
+@pytest.mark.asyncio
+async def test_sess03_token_and_cookie_expiry_clamped_to_session_expires_at(
+    phase1_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """SESS-03: Refresh/access exp and cookie Max-Age clamp to auth_session.expires_at."""
+    import re
+
+    from app.modules.authentication.service import switch_session_organization
+    from starlette.requests import Request
+
+    client, session_factory = phase1_client
+    reg = await _register_and_login(client, email="sess03@example.com", full_name="SESS03 User")
+    user_id = UUID(reg["user"]["id"])
+
+    org_resp = await client.post(
+        "/api/v1/organizations",
+        json={"name": "SESS03 Org", "slug": "sess03-org"},
+        headers=_csrf_headers(client),
+    )
+    assert org_resp.status_code == 201
+    org_id = UUID(org_resp.json()["id"])
+
+    settings = get_settings()
+    short_ceiling = datetime.now(UTC) + timedelta(seconds=120)
+    async with session_factory() as db:
+        await db.execute(
+            update(AuthSession)
+            .where(AuthSession.user_id == user_id)
+            .values(expires_at=short_ceiling)
+        )
+        await db.commit()
+        session_row = (
+            await db.execute(select(AuthSession).where(AuthSession.user_id == user_id))
+        ).scalar_one()
+        session_id = session_row.id
+
+    ref_resp = await client.post("/api/v1/auth/refresh", headers=_csrf_headers(client))
+    assert ref_resp.status_code == 200
+
+    access_cookie = client.cookies.get(settings.ACCESS_COOKIE_NAME)
+    refresh_cookie = client.cookies.get(settings.REFRESH_COOKIE_NAME)
+    assert access_cookie and refresh_cookie
+    access_claims = decode_jwt_token(access_cookie, expected_type="access")
+    refresh_claims = decode_jwt_token(refresh_cookie, expected_type="refresh")
+    assert access_claims["exp"] <= int(short_ceiling.timestamp()) + 1
+    assert refresh_claims["exp"] <= int(short_ceiling.timestamp()) + 1
+
+    for header_val in ref_resp.headers.get_list("set-cookie"):
+        match = re.search(r"Max-Age=(\d+)", header_val)
+        assert match is not None
+        assert int(match.group(1)) <= 120
+
+    sw_resp = await client.post(
+        "/api/v1/auth/switch-organization",
+        json={"organization_id": str(org_id)},
+        headers=_csrf_headers(client),
+    )
+    assert sw_resp.status_code == 200
+    for header_val in sw_resp.headers.get_list("set-cookie"):
+        match = re.search(r"Max-Age=(\d+)", header_val)
+        assert match is not None
+        assert int(match.group(1)) <= 120
+
+    # Expired session is rejected in switch_session_organization even before access exp
+    async with session_factory() as db:
+        await db.execute(
+            update(AuthSession)
+            .where(AuthSession.id == session_id)
+            .values(expires_at=datetime.now(UTC) - timedelta(seconds=5))
+        )
+        await db.commit()
+        dummy_req = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
+        with pytest.raises(UnauthorizedError, match="expired"):
+            await switch_session_organization(
+                db,
+                user_id=user_id,
+                session_id=session_id,
+                target_organization_id=org_id,
+                request=dummy_req,
+            )
