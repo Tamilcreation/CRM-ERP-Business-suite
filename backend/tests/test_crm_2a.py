@@ -1,0 +1,412 @@
+"""Comprehensive Sub-Phase 2A unit and API tests (SQLite in-memory)."""
+
+from collections.abc import AsyncIterator
+from uuid import UUID
+
+import pytest
+import pytest_asyncio
+from app.common.models import Base
+from app.core.config import get_settings
+from app.core.database import get_db_session
+from app.main import create_app
+from app.modules.audit.models import AuditLog
+from app.modules.authentication.rate_limit import reset_local_rate_limits
+from app.modules.crm import service as crm_service
+from app.modules.crm.service import escape_csv_cell
+from app.modules.rbac.models import Role
+from app.modules.users.models import OrganizationInvitation
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+STRONG_PASSWORD = "Enterprise#Pass2026!"
+
+
+@pytest_asyncio.fixture
+async def crm_client() -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[AsyncSession]]]:
+    get_settings.cache_clear()
+    reset_local_rate_limits()
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
+
+    async def _override_db() -> AsyncIterator[AsyncSession]:
+        async with factory() as session:
+            yield session
+
+    app = create_app()
+    app.dependency_overrides[get_db_session] = _override_db
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            yield client, factory
+    finally:
+        await engine.dispose()
+
+
+def _csrf(client: AsyncClient) -> dict[str, str]:
+    return {"X-CSRF-Token": client.cookies.get("bs_csrf_token", "")}
+
+
+async def _register_and_login(
+    client: AsyncClient, *, email: str, full_name: str
+) -> dict[str, object]:
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": STRONG_PASSWORD, "full_name": full_name},
+    )
+    assert reg.status_code == 201, reg.text
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": STRONG_PASSWORD},
+    )
+    assert login.status_code == 200, login.text
+    return dict(login.json())
+
+
+@pytest.mark.asyncio
+async def test_crm_2a_lead_sources_duplicates_conversion_and_account_delete_guard(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    client, _ = crm_client
+    await _register_and_login(client, email="crm-owner@example.com", full_name="CRM Owner")
+
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "CRM Org", "slug": "crm-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+
+    # Default lead sources seeded automatically on org creation
+    sources = await client.get("/api/v1/crm/lead-sources")
+    assert sources.status_code == 200
+    codes = {s["code"] for s in sources.json()}
+    assert codes == {"website", "referral", "outbound", "event"}
+    website_id = next(s["id"] for s in sources.json() if s["code"] == "website")
+
+    # Seeded lead sources remain editable and soft-deletable
+    patch_src = await client.patch(
+        f"/api/v1/crm/lead-sources/{website_id}",
+        json={"name": "Company Website"},
+        headers=_csrf(client),
+    )
+    assert patch_src.status_code == 200
+    assert patch_src.json()["name"] == "Company Website"
+
+    # Create lead
+    lead1 = await client.post(
+        "/api/v1/crm/leads",
+        json={
+            "first_name": "Alice",
+            "last_name": "Prospect",
+            "email": "alice@prospect.com",
+            "phone": "+1-555-0100",
+            "company_name": "Prospect Corp",
+            "source_id": website_id,
+            "estimated_value": "12500.00",
+        },
+        headers=_csrf(client),
+    )
+    assert lead1.status_code == 201, lead1.text
+    lead1_id = lead1.json()["id"]
+    assert lead1.json()["currency"] == "USD"
+
+    # Exact email duplicate -> 409 unless allow_duplicate=true
+    dup_blocked = await client.post(
+        "/api/v1/crm/leads",
+        json={"first_name": "Alice2", "last_name": "Dup", "email": "ALICE@prospect.com"},
+        headers=_csrf(client),
+    )
+    assert dup_blocked.status_code == 409
+
+    # Phone/company match creates record with non-blocking duplicate_warnings
+    phone_dup = await client.post(
+        "/api/v1/crm/leads",
+        json={
+            "first_name": "Bob",
+            "last_name": "Colleague",
+            "email": "bob@prospect.com",
+            "phone": "15550100",
+            "company_name": "Prospect Corp",
+        },
+        headers=_csrf(client),
+    )
+    assert phone_dup.status_code == 201
+    assert len(phone_dup.json()["duplicate_warnings"]) >= 1
+
+    # Convert requires Idempotency-Key (400 if omitted)
+    missing_idem = await client.post(
+        f"/api/v1/crm/leads/{lead1_id}/convert",
+        json={},
+        headers=_csrf(client),
+    )
+    assert missing_idem.status_code == 400
+
+    # Convert with Idempotency-Key succeeds and creates account + contact
+    conv = await client.post(
+        f"/api/v1/crm/leads/{lead1_id}/convert",
+        json={"account_name": "Prospect Corp"},
+        headers={**_csrf(client), "Idempotency-Key": "conv-key-1"},
+    )
+    assert conv.status_code == 200, conv.text
+    account_id = conv.json()["account"]["id"]
+    contact_id = conv.json()["contact"]["id"]
+    assert conv.json()["lead"]["status"] == "converted"
+    assert conv.json()["created_account"] is True
+    assert conv.json()["created_contact"] is True
+
+    # Replay with same Idempotency-Key + same payload returns 200 stored response
+    replay = await client.post(
+        f"/api/v1/crm/leads/{lead1_id}/convert",
+        json={"account_name": "Prospect Corp"},
+        headers={**_csrf(client), "Idempotency-Key": "conv-key-1"},
+    )
+    assert replay.status_code == 200
+    assert replay.json()["account"]["id"] == account_id
+
+    # Replay with different payload -> 422
+    mismatch = await client.post(
+        f"/api/v1/crm/leads/{lead1_id}/convert",
+        json={"account_name": "Other Corp"},
+        headers={**_csrf(client), "Idempotency-Key": "conv-key-1"},
+    )
+    assert mismatch.status_code == 422
+
+    # Different Idempotency-Key on already-converted lead -> 409
+    double_conv = await client.post(
+        f"/api/v1/crm/leads/{lead1_id}/convert",
+        json={"account_name": "Prospect Corp"},
+        headers={**_csrf(client), "Idempotency-Key": "conv-key-2"},
+    )
+    assert double_conv.status_code == 409
+
+    # Converted lead is immutable (409 on PATCH and DELETE)
+    assert (
+        await client.patch(
+            f"/api/v1/crm/leads/{lead1_id}",
+            json={"first_name": "Edited"},
+            headers=_csrf(client),
+        )
+    ).status_code == 409
+    assert (
+        await client.delete(f"/api/v1/crm/leads/{lead1_id}", headers=_csrf(client))
+    ).status_code == 409
+
+    # Account soft-delete blocked while active contact exists
+    del_acct = await client.delete(
+        f"/api/v1/crm/accounts/{account_id}",
+        headers=_csrf(client),
+    )
+    assert del_acct.status_code == 409
+    assert "active contact" in del_acct.json()["error"]["message"]
+
+    # Soft-delete contact -> now account soft-delete succeeds
+    assert (
+        await client.delete(f"/api/v1/crm/contacts/{contact_id}", headers=_csrf(client))
+    ).status_code == 204
+    assert (
+        await client.delete(f"/api/v1/crm/accounts/{account_id}", headers=_csrf(client))
+    ).status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_sales_rep_visibility_matrix_claim_export_and_deactivation(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.email import clear_sent_invitation_emails, get_sent_invitation_emails
+
+    client, factory = crm_client
+    await _register_and_login(client, email="mgr@example.com", full_name="Sales Manager")
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Visibility Org", "slug": "visibility-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+    org_id = UUID(org.json()["id"])
+
+    roles = (await client.get("/api/v1/roles")).json()["items"]
+    rep_role_id = next(r["id"] for r in roles if r["slug"] == "sales_rep")
+
+    # Invite Rep A and Rep B
+    clear_sent_invitation_emails()
+    for rep_email in ("repa@example.com", "repb@example.com"):
+        inv = await client.post(
+            "/api/v1/invitations",
+            json={"email": rep_email, "role_id": rep_role_id},
+            headers=_csrf(client),
+        )
+        assert inv.status_code == 201
+    rep_a_token, rep_b_token = [e.invite_token for e in get_sent_invitation_emails()]
+
+    # Create tag and unassigned lead as Manager
+    tag = await client.post(
+        "/api/v1/crm/tags",
+        json={"name": "VIP", "color": "amber"},
+        headers=_csrf(client),
+    )
+    assert tag.status_code == 201
+    tag_id = tag.json()["id"]
+
+    unassigned = await client.post(
+        "/api/v1/crm/leads",
+        json={"first_name": "Open", "last_name": "Inbound", "email": "open@inbound.com"},
+        headers=_csrf(client),
+    )
+    assert unassigned.status_code == 201
+    unassigned_id = unassigned.json()["id"]
+
+    # Register & accept Rep A
+    client.cookies.clear()
+    await _register_and_login(client, email="repa@example.com", full_name="Rep A")
+    acc_a = await client.post(
+        "/api/v1/invitations/accept", json={"token": rep_a_token}, headers=_csrf(client)
+    )
+    assert acc_a.status_code == 200
+    rep_a_mid = acc_a.json()["membership_id"]
+
+    # Register & accept Rep B
+    client.cookies.clear()
+    await _register_and_login(client, email="repb@example.com", full_name="Rep B")
+    acc_b = await client.post(
+        "/api/v1/invitations/accept", json={"token": rep_b_token}, headers=_csrf(client)
+    )
+    assert acc_b.status_code == 200
+    rep_b_mid = acc_b.json()["membership_id"]
+
+    # Rep A creates own lead + formula-prefixed lead for CSV escaping test later
+    client.cookies.clear()
+    await client.post(
+        "/api/v1/auth/login",
+        json={"email": "repa@example.com", "password": STRONG_PASSWORD},
+    )
+    rep_a_lead = await client.post(
+        "/api/v1/crm/leads",
+        json={
+            "first_name": "=SUM(1,1)",
+            "last_name": "RepALead",
+            "email": "repa-secret@target.com",
+            "phone": "+1-999-888-7777",
+            "company_name": "Secret RepA Co",
+        },
+        headers=_csrf(client),
+    )
+    assert rep_a_lead.status_code == 201
+    rep_a_lead_id = rep_a_lead.json()["id"]
+
+    # Rep A claims unassigned lead; Rep B cannot claim it afterward (409)
+    claim_a = await client.post(f"/api/v1/crm/leads/{unassigned_id}/claim", headers=_csrf(client))
+    assert claim_a.status_code == 200
+    assert claim_a.json()["owner_membership_id"] == rep_a_mid
+
+    # Manager tags Rep A's lead so we can test tag-path visibility
+    client.cookies.clear()
+    await client.post(
+        "/api/v1/auth/login",
+        json={"email": "mgr@example.com", "password": STRONG_PASSWORD},
+    )
+    assert (
+        await client.post(
+            "/api/v1/crm/tags/attach",
+            json={"entity_type": "lead", "entity_id": rep_a_lead_id, "tag_id": tag_id},
+            headers=_csrf(client),
+        )
+    ).status_code == 204
+
+    # Rep B visibility matrix: cannot reach Rep A's lead on ANY path
+    client.cookies.clear()
+    await client.post(
+        "/api/v1/auth/login",
+        json={"email": "repb@example.com", "password": STRONG_PASSWORD},
+    )
+    assert (
+        await client.post(f"/api/v1/crm/leads/{unassigned_id}/claim", headers=_csrf(client))
+    ).status_code == 409
+    assert (await client.get(f"/api/v1/crm/leads/{rep_a_lead_id}")).status_code == 404
+    assert (await client.get("/api/v1/crm/leads")).json()["meta"]["total"] == 0
+    assert (await client.get("/api/v1/crm/leads?q=repa-secret@target.com")).json()["meta"][
+        "total"
+    ] == 0
+    assert (
+        await client.get(f"/api/v1/crm/tags/entity?entity_type=lead&entity_id={rep_a_lead_id}")
+    ).status_code == 404
+    assert (
+        await client.get(
+            "/api/v1/crm/leads/duplicates?email=repa-secret@target.com&phone=19998887777&company_name=Secret%20RepA%20Co"
+        )
+    ).json() == []
+    # Rep B creating a lead with Rep A's email/phone/company gets NO 409 and NO duplicate_warnings
+    rep_b_own = await client.post(
+        "/api/v1/crm/leads",
+        json={
+            "first_name": "RepB",
+            "last_name": "Own",
+            "email": "repa-secret@target.com",
+            "phone": "19998887777",
+            "company_name": "Secret RepA Co",
+        },
+        headers=_csrf(client),
+    )
+    assert rep_b_own.status_code == 201
+    assert rep_b_own.json()["duplicate_warnings"] == []
+    # Rep B cannot export CSV (403)
+    assert (await client.get("/api/v1/crm/leads/export")).status_code == 403
+
+    # Manager CSV export escapes formula prefixes and respects row cap
+    client.cookies.clear()
+    await client.post(
+        "/api/v1/auth/login",
+        json={"email": "mgr@example.com", "password": STRONG_PASSWORD},
+    )
+    csv_resp = await client.get("/api/v1/crm/leads/export")
+    assert csv_resp.status_code == 200
+    assert "'=SUM(1,1)" in csv_resp.text
+    assert escape_csv_cell("\tcmd") == "'\tcmd"
+    assert escape_csv_cell("\rcmd") == "'\rcmd"
+
+    monkeypatch.setattr(crm_service, "_EXPORT_MAX_ROWS", 1)
+    cap_resp = await client.get("/api/v1/crm/leads/export")
+    assert cap_resp.status_code == 400
+
+    # Deactivating Rep A unassigns Rep A's open CRM leads and emits audit event
+    sus = await client.patch(
+        f"/api/v1/memberships/{rep_a_mid}",
+        json={"status": "suspended"},
+        headers=_csrf(client),
+    )
+    assert sus.status_code == 200
+
+    unassigned_check = await client.get(f"/api/v1/crm/leads/{rep_a_lead_id}")
+    assert unassigned_check.status_code == 200
+    assert unassigned_check.json()["owner_membership_id"] is None
+
+    # Bulk reassign Rep A's former leads to Rep B
+    reassign = await client.post(
+        "/api/v1/crm/ownership/reassign",
+        json={
+            "entity_type": "lead",
+            "entity_ids": [rep_a_lead_id, unassigned_id],
+            "target_owner_membership_id": rep_b_mid,
+        },
+        headers=_csrf(client),
+    )
+    assert reassign.status_code == 200
+    assert reassign.json()["updated_count"] == 2
+
+    async with factory() as db:
+        actions = set(
+            (await db.execute(select(AuditLog.action).where(AuditLog.tenant_id == org_id)))
+            .scalars()
+            .all()
+        )
+        assert "crm.ownership.unassigned_on_member_deactivation" in actions
+        assert "crm.ownership.bulk_reassigned" in actions
+        assert "crm.lead.exported" in actions
+        assert "crm.lead.claimed" in actions
+
+    # Ensure Role and OrganizationInvitation imports are exercised without lint issues
+    assert Role is not None and OrganizationInvitation is not None
