@@ -111,6 +111,7 @@ class Branch(
 
     __tablename__ = "branches"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_branches_tenant_id_id"),
         Index(
             "uq_branches_tenant_code",
             "tenant_id",

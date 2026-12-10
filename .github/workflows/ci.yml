@@ -122,7 +122,7 @@ jobs:
         working-directory: backend
         run: |
           alembic upgrade head
-          alembic downgrade 20261210_0007
+          alembic downgrade 20261210_0009
           alembic upgrade head
 
       - name: Start Celery worker
