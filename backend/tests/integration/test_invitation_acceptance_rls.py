@@ -430,15 +430,16 @@ async def test_revoked_expired_and_suspended_org_reject_and_roll_back(live_app: 
         )
         assert expired_accept.status_code == 400, expired_accept.text
 
-        # Suspend organization, then attempt acceptance as the invited user.
-        client.cookies.clear()
-        await _login(client, email=owner_email)
-        suspend = await client.patch(
-            "/api/v1/organizations/current",
-            json={"status": "suspended"},
-            headers=_csrf_headers(client),
-        )
-        assert suspend.status_code == 200, suspend.text
+        # Suspend organization directly (ORG-01 blocks self-suspend on PATCH /current),
+        # then attempt acceptance as the invited user.
+        async with get_session_factory()() as db:
+            async with db.begin():
+                await set_tenant_context(db, org_id)
+                suspended_row = await db.execute(
+                    text("UPDATE organizations SET status = 'suspended' WHERE id = :oid"),
+                    {"oid": str(org_id)},
+                )
+                assert suspended_row.rowcount == 1
 
         client.cookies.clear()
         await _register_and_login(client, email=suspended_email, full_name="Suspended User")
