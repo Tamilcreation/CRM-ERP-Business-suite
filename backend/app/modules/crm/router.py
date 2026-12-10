@@ -11,12 +11,15 @@ from app.core.database import get_db_session
 from app.core.security import require_csrf_protection
 from app.modules.authentication.dependencies import (
     TenantPrincipalContext,
+    require_active_organization,
     require_permission,
 )
 from app.modules.crm.schemas import (
     AccountCreate,
     AccountRead,
     AccountUpdate,
+    BulkOwnershipReassignRequest,
+    BulkOwnershipReassignResponse,
     ContactCreate,
     ContactRead,
     ContactUpdate,
@@ -35,6 +38,7 @@ from app.modules.crm.schemas import (
 )
 from app.modules.crm.service import (
     attach_tag_to_entity,
+    bulk_reassign_ownership,
     claim_lead,
     convert_lead,
     create_account,
@@ -574,3 +578,21 @@ async def get_tags_for_entity(
         db, principal=principal, entity_type=entity_type, entity_id=entity_id
     )
     return [TagRead.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/ownership/reassign",
+    response_model=BulkOwnershipReassignResponse,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_bulk_reassign_ownership(
+    payload: BulkOwnershipReassignRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_active_organization),
+    db: AsyncSession = Depends(get_db_session),
+) -> BulkOwnershipReassignResponse:
+    result = await bulk_reassign_ownership(
+        db, principal=principal, payload=payload, request=request
+    )
+    await db.commit()
+    return result

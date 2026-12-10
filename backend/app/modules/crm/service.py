@@ -34,6 +34,8 @@ from app.modules.crm.schemas import (
     AccountCreate,
     AccountRead,
     AccountUpdate,
+    BulkOwnershipReassignRequest,
+    BulkOwnershipReassignResponse,
     ContactCreate,
     ContactRead,
     ContactUpdate,
@@ -1569,3 +1571,172 @@ async def convert_lead(
         response_body=result.model_dump(mode="json"),
     )
     return result
+
+
+async def unassign_crm_records_for_membership(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    target_membership_id: UUID,
+    actor_user_id: UUID | None = None,
+    actor_membership_id: UUID | None = None,
+    request: Request | None = None,
+) -> dict[str, int]:
+    """Unassign open CRM records owned by a suspended/revoked member in the same transaction."""
+    leads_res = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(CrmLead)
+            .where(
+                CrmLead.tenant_id == tenant_id,
+                CrmLead.owner_membership_id == target_membership_id,
+                CrmLead.deleted_at.is_(None),
+                CrmLead.status != LeadStatus.CONVERTED.value,
+            )
+            .values(owner_membership_id=None, updated_by=actor_user_id)
+        ),
+    )
+    accounts_res = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(CrmAccount)
+            .where(
+                CrmAccount.tenant_id == tenant_id,
+                CrmAccount.owner_membership_id == target_membership_id,
+                CrmAccount.deleted_at.is_(None),
+            )
+            .values(owner_membership_id=None, updated_by=actor_user_id)
+        ),
+    )
+    contacts_res = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(CrmContact)
+            .where(
+                CrmContact.tenant_id == tenant_id,
+                CrmContact.owner_membership_id == target_membership_id,
+                CrmContact.deleted_at.is_(None),
+            )
+            .values(owner_membership_id=None, updated_by=actor_user_id)
+        ),
+    )
+    counts = {
+        "leads": int(leads_res.rowcount or 0),
+        "accounts": int(accounts_res.rowcount or 0),
+        "contacts": int(contacts_res.rowcount or 0),
+    }
+    if any(counts.values()):
+        await record_audit_event(
+            session,
+            tenant_id=tenant_id,
+            action="crm.ownership.unassigned_on_member_deactivation",
+            resource_type="organization_membership",
+            resource_id=target_membership_id,
+            actor_user_id=actor_user_id,
+            actor_membership_id=actor_membership_id,
+            request=request,
+            metadata={"target_membership_id": str(target_membership_id), "counts": counts},
+        )
+    return counts
+
+
+async def bulk_reassign_ownership(
+    session: AsyncSession,
+    *,
+    principal: TenantPrincipalContext,
+    payload: BulkOwnershipReassignRequest,
+    request: Request | None = None,
+) -> BulkOwnershipReassignResponse:
+    """Reassign ownership of leads, accounts, or contacts in one locked transaction."""
+    required_perm = (
+        "crm:leads:assign" if payload.entity_type == "lead" else "crm:accounts:assign"
+    )
+    if required_perm not in principal.permissions:
+        raise ForbiddenError(f"Missing required permission: {required_perm}")
+
+    tenant_id = principal.active_organization_id
+    await _validate_active_membership(
+        session,
+        tenant_id=tenant_id,
+        membership_id=payload.target_owner_membership_id,
+    )
+
+    unique_ids = sorted(set(payload.entity_ids), key=str)
+    locked_rows: list[CrmLead | CrmAccount | CrmContact]
+    if payload.entity_type == "lead":
+        locked_rows = list(
+            (
+                await session.execute(
+                    select(CrmLead)
+                    .where(
+                        CrmLead.tenant_id == tenant_id,
+                        CrmLead.id.in_(unique_ids),
+                        CrmLead.deleted_at.is_(None),
+                        CrmLead.status != LeadStatus.CONVERTED.value,
+                    )
+                    .order_by(CrmLead.id.asc())
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+    elif payload.entity_type == "account":
+        locked_rows = list(
+            (
+                await session.execute(
+                    select(CrmAccount)
+                    .where(
+                        CrmAccount.tenant_id == tenant_id,
+                        CrmAccount.id.in_(unique_ids),
+                        CrmAccount.deleted_at.is_(None),
+                    )
+                    .order_by(CrmAccount.id.asc())
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+    else:
+        locked_rows = list(
+            (
+                await session.execute(
+                    select(CrmContact)
+                    .where(
+                        CrmContact.tenant_id == tenant_id,
+                        CrmContact.id.in_(unique_ids),
+                        CrmContact.deleted_at.is_(None),
+                    )
+                    .order_by(CrmContact.id.asc())
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    for row in locked_rows:
+        row.owner_membership_id = payload.target_owner_membership_id
+        row.updated_by = principal.user_id
+
+    await session.flush()
+    await record_audit_event(
+        session,
+        tenant_id=tenant_id,
+        action="crm.ownership.bulk_reassigned",
+        resource_type=f"crm_{payload.entity_type}",
+        actor_user_id=principal.user_id,
+        actor_membership_id=principal.membership_id,
+        request=request,
+        metadata={
+            "entity_type": payload.entity_type,
+            "updated_count": len(locked_rows),
+            "target_owner_membership_id": str(payload.target_owner_membership_id),
+        },
+    )
+    return BulkOwnershipReassignResponse(
+        entity_type=payload.entity_type,
+        updated_count=len(locked_rows),
+        target_owner_membership_id=payload.target_owner_membership_id,
+    )

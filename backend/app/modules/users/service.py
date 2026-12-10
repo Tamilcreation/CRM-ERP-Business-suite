@@ -256,6 +256,22 @@ async def update_membership_status(
     membership.updated_by = actor_user_id
     await session.flush()
 
+    if (
+        previous_status != membership.status
+        and membership.status
+        in {MembershipStatus.SUSPENDED.value, MembershipStatus.REVOKED.value}
+    ):
+        from app.modules.crm.service import unassign_crm_records_for_membership
+
+        await unassign_crm_records_for_membership(
+            session,
+            tenant_id=tenant_id,
+            target_membership_id=membership.id,
+            actor_user_id=actor_user_id,
+            actor_membership_id=actor_membership_id,
+            request=request,
+        )
+
     await record_audit_event(
         session,
         tenant_id=tenant_id,
