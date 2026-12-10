@@ -1,5 +1,15 @@
 import type { NextConfig } from "next";
 
+export function buildScriptSrc(isDev: boolean): string {
+  return isDev ? "'self' 'unsafe-inline' 'unsafe-eval'" : "'self' 'unsafe-inline'";
+}
+
+export function buildCspHeader(isDev: boolean): string {
+  return `default-src 'self'; script-src ${buildScriptSrc(isDev)}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http://localhost:8000 https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';`;
+}
+
+const isDev = process.env.NODE_ENV === "development";
+
 const SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
@@ -10,8 +20,7 @@ const SECURITY_HEADERS = [
   },
   {
     key: "Content-Security-Policy",
-    value:
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http://localhost:8000 https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';",
+    value: buildCspHeader(isDev),
   },
 ];
 
