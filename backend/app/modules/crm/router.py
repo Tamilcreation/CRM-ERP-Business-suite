@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.schemas import PaginatedMeta, PaginatedResponse
@@ -21,6 +21,8 @@ from app.modules.crm.schemas import (
     ContactRead,
     ContactUpdate,
     DuplicateWarningRead,
+    LeadConvertRequest,
+    LeadConvertResponse,
     LeadCreate,
     LeadRead,
     LeadSourceCreate,
@@ -34,6 +36,7 @@ from app.modules.crm.schemas import (
 from app.modules.crm.service import (
     attach_tag_to_entity,
     claim_lead,
+    convert_lead,
     create_account,
     create_contact,
     create_lead,
@@ -291,6 +294,31 @@ async def post_claim_lead(
     await db.commit()
     await db.refresh(row)
     return LeadRead.model_validate(row)
+
+
+@router.post(
+    "/leads/{lead_id}/convert",
+    response_model=LeadConvertResponse,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_convert_lead(
+    lead_id: UUID,
+    payload: LeadConvertRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("crm:leads:convert")),
+    db: AsyncSession = Depends(get_db_session),
+) -> LeadConvertResponse:
+    result = await convert_lead(
+        db,
+        principal=principal,
+        lead_id=lead_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
 
 
 # --- Accounts ---

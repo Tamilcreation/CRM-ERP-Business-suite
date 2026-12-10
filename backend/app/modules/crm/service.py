@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.core.idempotency import begin_idempotency, complete_idempotency
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.dependencies import TenantPrincipalContext
 from app.modules.authentication.rate_limit import _enforce_redis_window_limit
@@ -31,10 +32,14 @@ from app.modules.crm.models import (
 )
 from app.modules.crm.schemas import (
     AccountCreate,
+    AccountRead,
     AccountUpdate,
     ContactCreate,
+    ContactRead,
     ContactUpdate,
     DuplicateWarningRead,
+    LeadConvertRequest,
+    LeadConvertResponse,
     LeadCreate,
     LeadRead,
     LeadSourceCreate,
@@ -1393,3 +1398,174 @@ async def list_entity_tags(
             )
         )
     return list((await session.execute(stmt.order_by(CrmTag.name.asc()))).scalars().all())
+
+
+async def convert_lead(
+    session: AsyncSession,
+    *,
+    principal: TenantPrincipalContext,
+    lead_id: UUID,
+    payload: LeadConvertRequest,
+    idempotency_key: str | None,
+    request: Request | None = None,
+) -> LeadConvertResponse:
+    """Atomically convert a lead into a contact and account (2A) per Section D lock order."""
+    if not idempotency_key or not idempotency_key.strip():
+        raise BadRequestError("Idempotency-Key header is required for lead conversion.")
+
+    tenant_id = principal.active_organization_id
+    idem_id, replay = await begin_idempotency(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=principal.user_id,
+        scope="crm.lead.convert",
+        raw_key=idempotency_key,
+        payload={"lead_id": str(lead_id), **payload.model_dump(mode="json")},
+    )
+    if replay is not None:
+        return LeadConvertResponse.model_validate(replay.body)
+
+    # Lock order 2: crm_leads (SELECT ... FOR UPDATE) with visibility enforcement
+    lead_stmt = select(CrmLead).where(
+        CrmLead.tenant_id == tenant_id,
+        CrmLead.id == lead_id,
+        CrmLead.deleted_at.is_(None),
+    )
+    lead_stmt = apply_crm_visibility_filter(
+        lead_stmt,
+        CrmLead,
+        principal,
+        read_all_permission="crm:leads:read_all",
+        allow_unassigned=True,
+    )
+    lead = (await session.execute(lead_stmt.with_for_update())).scalar_one_or_none()
+    if lead is None:
+        raise NotFoundError("Lead not found.")
+    if lead.status == LeadStatus.CONVERTED.value:
+        raise ConflictError("Lead has already been converted.")
+    if lead.status == LeadStatus.UNQUALIFIED.value:
+        raise BadRequestError("Unqualified leads cannot be converted; reopen the lead first.")
+
+    owner_id = lead.owner_membership_id or principal.membership_id
+
+    # Lock order 3: crm_accounts
+    created_account = False
+    if payload.existing_account_id is not None:
+        acct_stmt = select(CrmAccount).where(
+            CrmAccount.tenant_id == tenant_id,
+            CrmAccount.id == payload.existing_account_id,
+            CrmAccount.deleted_at.is_(None),
+        )
+        acct_stmt = apply_crm_visibility_filter(
+            acct_stmt, CrmAccount, principal, read_all_permission="crm:accounts:read_all"
+        )
+        account = (await session.execute(acct_stmt.with_for_update())).scalar_one_or_none()
+        if account is None:
+            raise NotFoundError("Target account not found.")
+    else:
+        acct_name = (
+            payload.account_name.strip()
+            if payload.account_name
+            else (
+                lead.company_name.strip()
+                if lead.company_name
+                else f"{lead.first_name} {lead.last_name}".strip()
+            )
+        )
+        account = CrmAccount(
+            tenant_id=tenant_id,
+            owner_membership_id=owner_id,
+            branch_id=lead.branch_id,
+            name=acct_name,
+            phone=lead.phone,
+            currency=lead.currency,
+            status=AccountStatus.ACTIVE.value,
+            created_by=principal.user_id,
+            updated_by=principal.user_id,
+        )
+        session.add(account)
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            raise ConflictError(f"An active account named '{acct_name}' already exists.") from exc
+        created_account = True
+
+    # Lock order 4: crm_contacts
+    created_contact = False
+    if payload.existing_contact_id is not None:
+        contact_stmt = select(CrmContact).where(
+            CrmContact.tenant_id == tenant_id,
+            CrmContact.id == payload.existing_contact_id,
+            CrmContact.deleted_at.is_(None),
+        )
+        contact_stmt = apply_crm_visibility_filter(
+            contact_stmt, CrmContact, principal, read_all_permission="crm:contacts:read_all"
+        )
+        contact = (await session.execute(contact_stmt.with_for_update())).scalar_one_or_none()
+        if contact is None:
+            raise NotFoundError("Target contact not found.")
+    else:
+        contact = CrmContact(
+            tenant_id=tenant_id,
+            account_id=account.id,
+            owner_membership_id=owner_id,
+            first_name=lead.first_name,
+            last_name=lead.last_name,
+            email=lead.email,
+            phone=lead.phone,
+            job_title=lead.job_title,
+            is_primary=payload.contact_is_primary,
+            created_by=principal.user_id,
+            updated_by=principal.user_id,
+        )
+        session.add(contact)
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            raise ConflictError(
+                "A contact with this email already exists in the organization."
+            ) from exc
+        created_contact = True
+
+    # Finalize lead conversion
+    lead.status = LeadStatus.CONVERTED.value
+    lead.converted_at = datetime.now(UTC)
+    lead.converted_by_membership_id = principal.membership_id
+    lead.converted_account_id = account.id
+    lead.converted_contact_id = contact.id
+    if lead.owner_membership_id is None:
+        lead.owner_membership_id = owner_id
+    lead.updated_by = principal.user_id
+    await session.flush()
+
+    await record_audit_event(
+        session,
+        tenant_id=tenant_id,
+        action="crm.lead.converted",
+        resource_type="crm_lead",
+        resource_id=lead.id,
+        actor_user_id=principal.user_id,
+        actor_membership_id=principal.membership_id,
+        request=request,
+        metadata={
+            "converted_account_id": str(account.id),
+            "converted_contact_id": str(contact.id),
+            "created_account": created_account,
+            "created_contact": created_contact,
+        },
+    )
+
+    result = LeadConvertResponse(
+        lead=LeadRead.model_validate(lead),
+        account=AccountRead.model_validate(account),
+        contact=ContactRead.model_validate(contact),
+        created_account=created_account,
+        created_contact=created_contact,
+    )
+    await complete_idempotency(
+        session,
+        idempotency_id=idem_id,
+        response_status=200,
+        response_body=result.model_dump(mode="json"),
+    )
+    return result
