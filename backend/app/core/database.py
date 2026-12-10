@@ -102,6 +102,31 @@ async def set_invitation_token_context(session: AsyncSession, token_hash: str) -
     )
 
 
+def _sanitize_db_error_detail(exc: Exception) -> str:
+    """Return a clear database error summary without exposing DSNs or credentials."""
+    import re
+
+    exc_name = exc.__class__.__name__
+    raw = " ".join(str(exc).split())
+    if "ProactorEventLoop" in raw:
+        return (
+            f"unavailable: {exc_name} (Windows ProactorEventLoop is incompatible with "
+            "psycopg async; start with python run_server.py)"
+        )
+
+    sanitized = re.sub(r"[a-zA-Z0-9+._-]+://[^\s'\"]+", "<redacted-dsn>", raw)
+    sanitized = re.sub(
+        r"(?i)(password|passwd|pwd|secret|token)\s*=\s*[^\s,;'\"]+",
+        r"\1=<redacted>",
+        sanitized,
+    )
+    if len(sanitized) > 160:
+        sanitized = f"{sanitized[:157]}..."
+    if sanitized:
+        return f"unavailable: {exc_name}: {sanitized}"
+    return f"unavailable: {exc_name}"
+
+
 async def check_database_connectivity(session: AsyncSession | None = None) -> tuple[bool, str]:
     """Verify relational database connectivity with a lightweight SELECT 1 probe."""
     try:
@@ -114,7 +139,7 @@ async def check_database_connectivity(session: AsyncSession | None = None) -> tu
             await conn.execute(text("SELECT 1"))
         return True, "ok"
     except Exception as exc:
-        return False, f"unavailable: {exc.__class__.__name__}"
+        return False, _sanitize_db_error_detail(exc)
 
 
 async def dispose_database_engine() -> None:

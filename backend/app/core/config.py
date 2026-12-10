@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     LOG_FORMAT: Literal["json", "console"] = "json"
+    BACKEND_HOST: str = "127.0.0.1"
+    BACKEND_PORT: int = 8000
+    BACKEND_RELOAD: bool = False
 
     # CORS & Trusted Proxies (AUTH-03)
     ALLOWED_ORIGINS: list[str] = Field(

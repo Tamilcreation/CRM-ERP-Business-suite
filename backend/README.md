@@ -1,22 +1,41 @@
 # Backend Application
 
-Planned Python + FastAPI modular monolith for **Business-Suite**.
+Python + FastAPI modular monolith for **Business Suite**.
 
-> **Status:** Scaffolding only — application code has not been generated yet.
+## Windows Local Setup (PowerShell)
 
-## Planned Stack
+On Windows with Python 3.12+, `psycopg` async cannot run on the default `ProactorEventLoop`, so use `python run_server.py` (which configures `WindowsSelectorEventLoopPolicy`) instead of calling `uvicorn` directly.
 
-- **Runtime & Framework:** Python + FastAPI
-- **ORM & Validation:** SQLAlchemy 2.0 + Pydantic v2
-- **Migrations:** Alembic
+```powershell
+# From repository root (once):
+Copy-Item .env.example .env
 
-## Folder Structure
+# In backend/:
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+alembic upgrade head
+python run_server.py
+```
 
-- `app/core/` — Application configuration, security/RBAC, tenant context, logging, and database engine setup.
-- `app/common/` — Shared base classes, pagination, exceptions, audit trails, and cross-cutting utilities.
-- `app/api/` — Versioned API routers (`/api/v1`) aggregating module endpoints.
-- `app/modules/` — Independent domain modules (`authentication`, `organizations`, `users`, `crm`, `sales`, `inventory`, `procurement`, `finance`, `accounting`, `hrms`, `manufacturing`, `projects`, `analytics`, `ai`).
-- `app/integrations/` — External service adapters (LLM providers, email/SMS, payment gateways, webhooks, object storage).
-- `app/workers/` — Background job definitions, scheduled tasks, and async event consumers.
-- `migrations/` — Alembic migration environment and versioned schema revisions.
-- `tests/` — Unit, integration, and multi-tenant isolation test suites.
+In a second PowerShell window, start the Next.js frontend:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+## Configuration
+
+`run_server.py` reads `BACKEND_HOST` (default `127.0.0.1`), `BACKEND_PORT` (default `8000`), and `BACKEND_RELOAD` (default `false`) from `.env` or environment variables via `app.core.config.get_settings()`.
+
+## Quality Checks
+
+```powershell
+python -m ruff check app tests migrations
+python -m mypy app
+python -m pytest -v
+python -m alembic history
+```

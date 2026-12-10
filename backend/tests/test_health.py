@@ -91,3 +91,27 @@ async def test_structured_error_envelope(async_client: AsyncClient) -> None:
     payload = response.json()
     assert payload["error"]["code"] == "http_error"
     assert "request_id" in payload["error"]
+
+
+def test_sanitize_db_error_detail_redacts_dsn_and_passwords() -> None:
+    from app.core.database import _sanitize_db_error_detail
+
+    err = RuntimeError(
+        "could not connect to "
+        "postgresql+psycopg://app_runtime:SuperSecretPass@localhost:5432/business_suite "
+        "password=rawsecret"
+    )
+    detail = _sanitize_db_error_detail(err)
+    assert "SuperSecretPass" not in detail
+    assert "rawsecret" not in detail
+    assert "<redacted-dsn>" in detail
+    assert "<redacted>" in detail
+
+
+def test_sanitize_db_error_detail_explains_proactor_loop() -> None:
+    from app.core.database import _sanitize_db_error_detail
+
+    err = RuntimeError("Psycopg cannot use the 'ProactorEventLoop' to run in async mode")
+    detail = _sanitize_db_error_detail(err)
+    assert "ProactorEventLoop" in detail
+    assert "run_server.py" in detail

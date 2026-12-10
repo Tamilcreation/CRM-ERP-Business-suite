@@ -16,6 +16,9 @@ from app.core.database import dispose_database_engine
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
 from app.core.redis import close_redis_client
+from app.core.windows_loop import configure_windows_event_loop
+
+configure_windows_event_loop()
 
 logger = logging.getLogger(__name__)
 

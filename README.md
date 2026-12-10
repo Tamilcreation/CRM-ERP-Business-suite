@@ -69,7 +69,34 @@ Business-Suite/
 - [Cloud Deployment](docs/deployment/cloud-deployment.md)
 - [On-Premise Deployment](docs/deployment/on-premise-deployment.md)
 
-## Quick Start (Phase 0 Local Setup)
+## Quick Start (Local Development)
+
+### Windows (PowerShell, PostgreSQL 16 & Redis installed locally)
+
+On Windows with Python 3.12+, `psycopg` async requires `WindowsSelectorEventLoopPolicy` instead of the default `ProactorEventLoop`, so start the API with `python run_server.py` rather than plain `uvicorn`.
+
+```powershell
+# 1. Copy environment template and fill in PostgreSQL, Redis, and JWT secrets
+Copy-Item .env.example .env
+
+# 2. Backend virtual environment, dependencies, migrations, and API server
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+alembic upgrade head   # Uses MIGRATION_DATABASE_URL / db_migrator
+python run_server.py   # Uses DATABASE_URL / app_runtime (http://127.0.0.1:8000)
+```
+
+In a second PowerShell window, start the frontend:
+
+```powershell
+cd frontend
+npm install
+npm run dev            # http://localhost:3000
+```
+
+### Linux / macOS (or Docker Compose Backing Services)
 
 1. **Environment:** Copy `.env.example` to `.env` and populate separate passwords for `POSTGRES_PASSWORD` (bootstrap admin), `MIGRATION_DB_PASSWORD` (`db_migrator`), `APP_DB_PASSWORD` (`app_runtime`), Redis, and MinIO.
 2. **Backing Services (Docker):**
@@ -80,10 +107,10 @@ Business-Suite/
    ```bash
    cd backend
    python -m venv .venv
-   # Activate venv (.venv\Scripts\activate on Windows, source .venv/bin/activate on Linux/macOS)
+   source .venv/bin/activate
    pip install -e ".[dev]"
    alembic upgrade head   # Uses MIGRATION_DATABASE_URL / db_migrator
-   uvicorn app.main:app --reload --port 8000   # Uses DATABASE_URL / app_runtime
+   python run_server.py   # Uses DATABASE_URL / app_runtime
    ```
 4. **Celery Worker (`backend/`):**
    ```bash
