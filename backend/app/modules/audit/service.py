@@ -1,5 +1,6 @@
 """Append-only audit logging service with sensitive-field redaction."""
 
+import json
 from typing import Any
 from uuid import UUID
 
@@ -29,22 +30,65 @@ _SENSITIVE_METADATA_KEYS = frozenset(
         "authorization",
     }
 )
+_SENSITIVE_METADATA_SUBSTRINGS = (
+    "password",
+    "secret",
+    "token",
+    "cookie",
+    "authorization",
+    "api_key",
+    "apikey",
+    "private_key",
+    "credential",
+    "jwt",
+)
+_MAX_METADATA_DEPTH = 6
+_MAX_METADATA_ITEMS = 50
+_MAX_METADATA_STRING_LEN = 512
+_MAX_METADATA_BYTES = 16_384
 
 
-def sanitize_metadata(value: Any) -> Any:
-    """Recursively redact sensitive keys from audit log metadata."""
+def _is_sensitive_metadata_key(key: str) -> bool:
+    lowered = key.lower()
+    return lowered in _SENSITIVE_METADATA_KEYS or any(
+        fragment in lowered for fragment in _SENSITIVE_METADATA_SUBSTRINGS
+    )
+
+
+def sanitize_metadata(value: Any, *, _depth: int = 0) -> Any:
+    """Recursively redact sensitive keys and enforce depth, count, and length caps."""
+    if _depth >= _MAX_METADATA_DEPTH:
+        return "[TRUNCATED_DEPTH]"
     if isinstance(value, dict):
         sanitized: dict[str, Any] = {}
-        for k, v in value.items():
+        for idx, (k, v) in enumerate(value.items()):
+            if idx >= _MAX_METADATA_ITEMS:
+                sanitized["_truncated_items"] = len(value) - _MAX_METADATA_ITEMS
+                break
             key_str = str(k)
-            if key_str.lower() in _SENSITIVE_METADATA_KEYS:
+            if _is_sensitive_metadata_key(key_str):
                 sanitized[key_str] = "[REDACTED]"
             else:
-                sanitized[key_str] = sanitize_metadata(v)
+                sanitized[key_str] = sanitize_metadata(v, _depth=_depth + 1)
         return sanitized
     if isinstance(value, list):
-        return [sanitize_metadata(item) for item in value]
+        items = [sanitize_metadata(item, _depth=_depth + 1) for item in value[:_MAX_METADATA_ITEMS]]
+        if len(value) > _MAX_METADATA_ITEMS:
+            items.append(f"[+{len(value) - _MAX_METADATA_ITEMS} more]")
+        return items
+    if isinstance(value, str) and len(value) > _MAX_METADATA_STRING_LEN:
+        return f"{value[:_MAX_METADATA_STRING_LEN]}...[TRUNCATED]"
     return value
+
+
+def _bounded_metadata_dict(metadata: dict[str, Any] | None) -> dict[str, Any]:
+    clean_meta = sanitize_metadata(metadata or {})
+    if not isinstance(clean_meta, dict):
+        return {}
+    encoded_bytes = len(json.dumps(clean_meta, default=str).encode("utf-8"))
+    if encoded_bytes > _MAX_METADATA_BYTES:
+        return {"_truncated": True, "original_bytes": encoded_bytes}
+    return clean_meta
 
 
 async def record_audit_event(
@@ -68,7 +112,7 @@ async def record_audit_event(
         raw_ua = request.headers.get("User-Agent")
         user_agent = raw_ua[:512] if raw_ua else None
 
-    clean_meta = sanitize_metadata(metadata or {})
+    clean_meta = _bounded_metadata_dict(metadata)
     entry = AuditLog(
         tenant_id=tenant_id,
         actor_user_id=actor_user_id,
@@ -79,7 +123,7 @@ async def record_audit_event(
         request_id=request_id_ctx.get(),
         ip_address=ip_address,
         user_agent=user_agent,
-        metadata_json=clean_meta if isinstance(clean_meta, dict) else {},
+        metadata_json=clean_meta,
     )
     session.add(entry)
     await session.flush()

@@ -1477,3 +1477,43 @@ async def test_csrf01_session_binding_rejects_foreign_or_unbound_csrf_tokens(
         headers=_csrf_headers(client),
     )
     assert org_resp.status_code == 201
+
+
+def test_audit01_metadata_sanitization_substring_depth_and_size_caps() -> None:
+    """AUDIT-01: Substring redaction and depth/item/string/total-byte caps are enforced."""
+    from app.modules.audit.service import _bounded_metadata_dict, sanitize_metadata
+
+    nested: dict[str, object] = {"leaf": "ok"}
+    for _ in range(10):
+        nested = {"child": nested}
+
+    result = sanitize_metadata(
+        {
+            "smtp_password": "secret-value",
+            "x_api_key_header": "key-123",
+            "long_text": "a" * 1000,
+            "many_items": list(range(80)),
+            "deep": nested,
+        }
+    )
+    assert result["smtp_password"] == "[REDACTED]"
+    assert result["x_api_key_header"] == "[REDACTED]"
+    assert result["long_text"].endswith("...[TRUNCATED]")
+    assert len(result["long_text"]) < 550
+    assert len(result["many_items"]) == 51
+    assert result["many_items"][-1] == "[+30 more]"
+
+    # Deep nesting is capped at _MAX_METADATA_DEPTH
+    cursor: object = result["deep"]
+    depth = 0
+    while isinstance(cursor, dict) and "child" in cursor:
+        cursor = cursor["child"]
+        depth += 1
+    assert cursor == "[TRUNCATED_DEPTH]"
+    assert depth <= 6
+
+    # Total serialized byte budget cap
+    huge = {f"k{i}": "x" * 450 for i in range(45)}
+    bounded = _bounded_metadata_dict(huge)
+    assert bounded["_truncated"] is True
+    assert bounded["original_bytes"] > 16_384
