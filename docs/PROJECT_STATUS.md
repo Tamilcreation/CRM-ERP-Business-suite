@@ -141,16 +141,27 @@ Layout/shared components: `app-shell.tsx`, `page-header.tsx`, `badge.tsx`, `butt
 
 ### Security findings (IDs per roadmap: AUTH, SESS, CSRF, RLS, AUDIT, ORG, DB, INV)
 
-| ID | Finding | Status | Evidence |
+| ID | Status | Finding | Evidence (commit) |
 |:---|:---|:---|:---|
-| AUTH | Authentication: register/login, Argon2id hashing, HttpOnly cookies | FIXED | `backend/app/modules/authentication/router.py`, `service.py`; tested |
-| SESS | Sessions: refresh rotation, reuse detection, revocation | FIXED | `rotate_refresh_session`, `token_family_id` revocation; tested |
-| CSRF | Double-submit CSRF (`bs_csrf_token` + `X-CSRF-Token`) on writes | FIXED | `require_csrf_protection`, `verify_csrf_double_submit`; tested |
-| RLS | PostgreSQL FORCE ROW LEVEL SECURITY, 3-role separation (postgres/db_migrator/app_runtime) | FIXED | migrations `0002`–`0009`; `relforcerowsecurity=true` verified on live PG |
-| AUDIT | Immutable append-only audit logs (`audit_logs`, trigger guard, REVOKE from app_runtime) | FIXED | migration `0006`; `record_audit_event`; tested |
-| ORG | Organization multi-tenancy, settings, branches | FIXED | `organizations` router + service; tested |
-| DB | Migrations `0001`–`0011`, Alembic head `20261210_0007` → `0011` applied locally | FIXED | `alembic upgrade 20261210_0007` ran locally; 14 tables verified |
-| INV | Invitation acceptance RLS-safe (token lookup without FOR UPDATE, tenant derived from record) | FIXED | `backend/app/modules/users/service.py` `accept_invitation` 4-step flow; tested live |
+| INV-03 | FIXED | Invitation delivery hardening (rate limits, token context, RLS-safe acceptance) | `88383ca` — `backend/app/core/email.py`, `backend/app/modules/users/service.py` |
+| SESS-02 | FIXED | Session timing and refresh hardening | `88383ca` — `backend/app/modules/authentication/service.py`, `router.py` |
+| FE-01 | FIXED | Frontend API client with single-flight refresh and CSRF double-submit | `88383ca` — `frontend/services/api-client.ts`, `frontend/tests/api-client.test.ts` |
+| AUTH-01 | FIXED | Authentication timing and session hardening | `88383ca` — `backend/app/modules/authentication/service.py`, `router.py` |
+| AUTH-03 | FIXED | Auth cookie/clamping expiry handling | `88383ca` — `backend/app/modules/authentication/service.py` |
+| CSRF-01 | FIXED | CSRF tokens bound to session ID via HMAC | `c379066` — `backend/app/core/security.py` |
+| SESS-03 | FIXED | Clamp token and cookie expiry to session expires_at | `879d65c` — `backend/app/modules/authentication/service.py` |
+| SESS-04 | FIXED | Degrade gracefully when active organization is suspended | `b575f6f` — `backend/app/modules/authentication/service.py` |
+| AUDIT-01 | FIXED | Enforce metadata depth, size caps, and substring redaction | `e86f0ac` — `backend/app/modules/audit/service.py` |
+| ORG-01 | FIXED | Block self-suspend and self-archive on current organization | `030475c` — `backend/app/modules/organizations/service.py` |
+| RLS-01 | FIXED | Composite tenant foreign keys across RBAC and invitations | `0436c77` — `backend/migrations/.../0008_*.py` |
+| DB-01 | FIXED | Partial unique indexes on `deleted_at IS NULL` | `0ac083a` — `backend/migrations/.../0009_*.py` |
+| TRUSTED_PROXY_CIDRS | FIXED | Pin compose subnet in TRUSTED_PROXY_CIDRS and test XFF spoofing | `85f02e9` — `backend/app/core/config.py`, `infrastructure/nginx/default.conf` |
+
+| ID | Status | Finding | Reason deferred |
+|:---|:---|:---|:---|
+| AUTH-04 | DEFERRED | Public sign-up restrictions | Not implemented — requires public sign-up feature which does not exist yet |
+| CSRF-02 | DEFERRED | HSTS enforcement | Requires TLS/HTTPS; not applicable to local HTTP development |
+| DB-02 | DEFERRED | General idempotency pattern | `idempotency_keys` table exists (`26a71a6`) but is only wired to lead conversion; general-purpose pattern is still open |
 
 ### Migrations in order (applied as `db_migrator`, head `20261210_0011`)
 
@@ -161,25 +172,33 @@ Layout/shared components: `app-shell.tsx`, `page-header.tsx`, `badge.tsx`, `butt
 5. `20261210_0005_rbac_roles_and_permissions` — Phase 1: RBAC
 6. `20261210_0006_audit_logs_and_immutability` — Phase 1: audit logs
 7. `20261210_0007_invitation_pending_uniqueness` — Phase 1: pending invitation uniqueness
-8. `20261210_0008_composite_tenant_foreign_keys` — Phase 1 hardening: composite FKs
-9. `20261210_0009_soft_delete_partial_uniqueness` — Phase 1 hardening: soft-delete partial indexes
+8. `20261210_0008_composite_tenant_foreign_keys` — Phase 1 hardening: composite FKs (RLS-01)
+9. `20261210_0009_soft_delete_partial_uniqueness` — Phase 1 hardening: soft-delete partial indexes (DB-01)
 10. `20261211_0010_idempotency_keys` — Sub-Phase 2A: idempotency keys + FORCE RLS
 11. `20261211_0011_crm_core_leads_accounts_contacts` — Sub-Phase 2A: CRM core tables
 
 `0012` (2B pipelines/deals) and `0013` (2C activities/tasks/notes) do NOT exist.
 
+### Roadmap discrepancy
+
+The repository contains two conflicting roadmaps:
+- `docs/requirements/module-roadmap.md` describes **5 phases** (Phase 1 Foundation through Phase 5 Intelligence/Mobility/Industry Extensions).
+- The user's master plan describes **14 phases (0 to 13)**, including Sub-Phases 2A–2D.
+
+These disagree on phase count, scope, and numbering. The master plan file has not yet been added to `docs/` (the user will add it). Until then, phase numbering beyond Phase 5 / Sub-Phase 2D is unverified.
+
 ---
 
 ## 6. KNOWN PROBLEMS AND TECH DEBT
 
-1. **`/dashboard` hang** — unauthenticated users stuck on "Verifying authenticated session..." indefinitely (no `isError` → `/login` transition). Reproduced in browser; root cause under investigation (suspect client-side React/react-query/Next.js dev runtime, possibly related to CSP `unsafe-eval` block). **Open.**
+1. **`/dashboard` hang** — **RESOLVED** (Step 1). Root cause was the CSP `script-src` directive blocking `'unsafe-eval'`, which Next.js dev mode's React Fast Refresh runtime requires. Adding `'unsafe-eval'` to `script-src` when `NODE_ENV === 'development'` (commit `33cc00a`) restored the component re-render cycle, so `isLoading` now flips to `false` and unauthenticated users redirect to `/login`. Verified in a real browser with no cookies.
 2. **No CRM frontend** — Sub-Phase 2A backend is complete but there are zero `/crm/*` frontend pages, service clients, or hooks. **Open.**
 3. **Live infrastructure tests skipped locally** — `backend/tests/integration/*` require `RUN_LIVE_INFRA_TESTS=1` and a live PostgreSQL 16 + Redis; they pass in CI but are not run in local dev. **Manual check needed.**
 4. **Nginx subnet validation** — CI validates `TRUSTED_PROXY_CIDRS` / Nginx config; not manually verified locally. **UNVERIFIED locally.**
 5. **Mailpit / SMTP** — dev mailpit profile exists in `docker-compose.yml` but Mailpit is not installed locally; email uses console backend. **UNVERIFIED locally.**
 6. **Browser flow E2E** — no end-to-end browser test for login → dashboard → org creation. **UNVERIFIED.**
 7. **Hardening step after 2A** — `backfill_crm_2a.py` was just fixed to set tenant context per org and commit per organization (commit `dd7edf5`). Verify this holds. **Just fixed; verify in CI (passed).**
-8. **CSP EvalError** — Next.js dev react-refresh runtime calls `eval()`, blocked by `script-src 'self' 'unsafe-inline'` (no `'unsafe-eval'`). Console error only; does not block function but is noise. **Minor.**
+8. **CSP EvalError** — **RESOLVED** (Step 1). Next.js dev react-refresh runtime calls `eval()`, which was blocked by `script-src 'self' 'unsafe-inline'` (no `'unsafe-eval'`). Added `'unsafe-eval'` to `script-src` when `NODE_ENV === 'development'` (commit `33cc00a`). Production CSP unchanged. **Fixed.**
 9. **Phases 6–13 scope unknown** — not documented in `docs/`; no migrations, no modules with routers. **UNVERIFIED / NOT STARTED.**
 10. **`.env` not committed** — `.env` is gitignored; local dev requires creating it from `.env.example`. Documented but a manual setup step. **Expected.**
 
