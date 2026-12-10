@@ -10,6 +10,7 @@ import pytest_asyncio
 from app.common.models import Base
 from app.core.config import Settings, get_settings
 from app.core.database import get_db_session
+from app.core.email import clear_sent_invitation_emails, get_sent_invitation_emails
 from app.core.exceptions import UnauthorizedError
 from app.core.security import create_access_token, decode_jwt_token
 from app.main import create_app
@@ -36,6 +37,7 @@ async def phase1_client() -> AsyncIterator[tuple[AsyncClient, async_sessionmaker
     """Provide an AsyncClient backed by an isolated in-memory SQLite database."""
     get_settings.cache_clear()
     reset_local_rate_limits()
+    clear_sent_invitation_emails()
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
@@ -228,13 +230,16 @@ async def test_multi_org_isolation_csrf_rbac_switching_and_audit_logs(
     assert spoof.status_code == 403
 
     # Invite User B into Org Beta as Member (read-only) and test invitation acceptance
+    clear_sent_invitation_emails()
     invite_resp = await client.post(
         "/api/v1/invitations",
         json={"email": "bob@beta.example.com"},
         headers=_csrf_headers(client),
     )
     assert invite_resp.status_code == 201, invite_resp.text
-    invite_token = invite_resp.json()["invite_token"]
+    assert "invite_token" not in invite_resp.json()
+    assert invite_resp.json()["delivery_status"] == "sent"
+    invite_token = get_sent_invitation_emails()[-1].invite_token
 
     # Switch back to Org Alpha cleanly
     switch_a = await client.post(
@@ -503,13 +508,15 @@ async def test_rbac01_rbac02_and_inv01_p0_security_controls(
     inviter_role_id = inviter_role_resp.json()["id"]
 
     # Invite User B as Delegator, and verify INV-01 duplicate pending invite is rejected
+    clear_sent_invitation_emails()
     inv_b = await client.post(
         "/api/v1/invitations",
         json={"email": "delegator@example.com", "role_id": delegator_role_id},
         headers=_csrf_headers(client),
     )
     assert inv_b.status_code == 201
-    inv_b_token = inv_b.json()["invite_token"]
+    assert "invite_token" not in inv_b.json()
+    inv_b_token = get_sent_invitation_emails()[-1].invite_token
 
     dup_inv_b = await client.post(
         "/api/v1/invitations",
@@ -519,13 +526,15 @@ async def test_rbac01_rbac02_and_inv01_p0_security_controls(
     assert dup_inv_b.status_code == 409
 
     # Invite User C as Inviter Only
+    clear_sent_invitation_emails()
     inv_c = await client.post(
         "/api/v1/invitations",
         json={"email": "inviter@example.com", "role_id": inviter_role_id},
         headers=_csrf_headers(client),
     )
     assert inv_c.status_code == 201
-    inv_c_token = inv_c.json()["invite_token"]
+    assert "invite_token" not in inv_c.json()
+    inv_c_token = get_sent_invitation_emails()[-1].invite_token
 
     # Switch session to Delegator
     client.cookies.clear()
@@ -735,31 +744,37 @@ async def test_inv02_rate_limit_role_preservation_org_state_and_replay(
     role_del_id = role_del_resp.json()["id"]
 
     # Invite user with Role A
+    clear_sent_invitation_emails()
     inv_a = await client.post(
         "/api/v1/invitations",
         json={"email": "inv02-member@example.com", "role_id": role_a_id},
         headers=_csrf_headers(client),
     )
     assert inv_a.status_code == 201
-    token_a = inv_a.json()["invite_token"]
+    assert "invite_token" not in inv_a.json()
+    token_a = get_sent_invitation_emails()[-1].invite_token
 
     # Invite another user for deleted-role check, expired check, and revoked check
+    clear_sent_invitation_emails()
     inv_deleted_role = await client.post(
         "/api/v1/invitations",
         json={"email": "inv02-other@example.com", "role_id": role_del_id},
         headers=_csrf_headers(client),
     )
     assert inv_deleted_role.status_code == 201
-    token_deleted_role = inv_deleted_role.json()["invite_token"]
+    assert "invite_token" not in inv_deleted_role.json()
+    token_deleted_role = get_sent_invitation_emails()[-1].invite_token
 
+    clear_sent_invitation_emails()
     inv_revoked = await client.post(
         "/api/v1/invitations",
         json={"email": "inv02-revoked@example.com"},
         headers=_csrf_headers(client),
     )
     assert inv_revoked.status_code == 201
+    assert "invite_token" not in inv_revoked.json()
     rev_id = inv_revoked.json()["id"]
-    token_revoked = inv_revoked.json()["invite_token"]
+    token_revoked = get_sent_invitation_emails()[-1].invite_token
     revoke_res = await client.post(
         f"/api/v1/invitations/{rev_id}/revoke",
         headers=_csrf_headers(client),
@@ -815,13 +830,15 @@ async def test_inv02_rate_limit_role_preservation_org_state_and_replay(
     )
     assert sus.status_code == 200
 
+    clear_sent_invitation_emails()
     inv_default = await client.post(
         "/api/v1/invitations",
         json={"email": "inv02-member@example.com"},
         headers=_csrf_headers(client),
     )
     assert inv_default.status_code == 201
-    token_default = inv_default.json()["invite_token"]
+    assert "invite_token" not in inv_default.json()
+    token_default = get_sent_invitation_emails()[-1].invite_token
 
     client.cookies.clear()
     await client.post(
@@ -855,13 +872,15 @@ async def test_inv02_rate_limit_role_preservation_org_state_and_replay(
         json={"status": "suspended"},
         headers=_csrf_headers(client),
     )
+    clear_sent_invitation_emails()
     inv_b = await client.post(
         "/api/v1/invitations",
         json={"email": "inv02-member@example.com", "role_id": role_b_id},
         headers=_csrf_headers(client),
     )
     assert inv_b.status_code == 201
-    token_b = inv_b.json()["invite_token"]
+    assert "invite_token" not in inv_b.json()
+    token_b = get_sent_invitation_emails()[-1].invite_token
 
     # Suspended organization rejects invitation acceptance cleanly (403) and keeps token pending
     await client.patch(
@@ -986,3 +1005,255 @@ def test_org_slug_unique_violation_helper_does_not_mask_other_integrity_errors()
         Exception("UNIQUE constraint failed: branches.code"),
     )
     assert _is_org_slug_unique_violation(other_sqlite) is False
+
+
+@pytest.mark.asyncio
+async def test_inv03_invitation_email_dispatched_and_token_never_logged(
+    phase1_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """INV-03: Token is delivered via email backend, omitted from HTTP JSON, and never logged."""
+    import logging
+
+    client, _ = phase1_client
+    await _register_and_login(client, email="inv03-owner@example.com", full_name="INV03 Owner")
+    org_resp = await client.post(
+        "/api/v1/organizations",
+        json={"name": "INV03 Org", "slug": "inv03-org"},
+        headers=_csrf_headers(client),
+    )
+    assert org_resp.status_code == 201
+
+    clear_sent_invitation_emails()
+    with caplog.at_level(logging.INFO):
+        inv_resp = await client.post(
+            "/api/v1/invitations",
+            json={"email": "inv03-target@example.com"},
+            headers=_csrf_headers(client),
+        )
+    assert inv_resp.status_code == 201
+    payload = inv_resp.json()
+    assert "invite_token" not in payload
+    assert payload["delivery_status"] == "sent"
+
+    sent = get_sent_invitation_emails()
+    assert len(sent) == 1
+    assert sent[0].to_email == "inv03-target@example.com"
+    assert sent[0].organization_name == "INV03 Org"
+    assert "/settings/users?invite_token=" in sent[0].accept_url
+    assert sent[0].invite_token in sent[0].accept_url
+    assert sent[0].invite_token not in caplog.text
+
+
+def test_inv03_smtp_backend_requires_host_in_production_and_sends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """INV-03: Staging/production rejects SMTP without SMTP_HOST, and SMTP backend dispatches."""
+    import asyncio
+    import smtplib
+
+    from app.core import email as email_module
+    from app.core.email import send_invitation_email
+
+    with pytest.raises(ValidationError, match="SMTP_HOST must be configured"):
+        Settings(
+            APP_ENV="production",
+            DATABASE_URL="postgresql+asyncpg://user:pass@postgres:5432/business_suite",
+            JWT_SECRET_KEY="a" * 64,
+            ALLOWED_ORIGINS=["https://app.example.com"],
+            COOKIE_SECURE=True,
+            EMAIL_BACKEND="smtp",
+            SMTP_HOST="",
+        )
+
+    sent_messages: list[str] = []
+
+    class FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: int = 10) -> None:
+            self.host = host
+            self.port = port
+
+        def __enter__(self) -> "FakeSMTP":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def starttls(self) -> None:
+            return None
+
+        def login(self, user: str, password: str) -> None:
+            return None
+
+        def send_message(self, msg: object) -> None:
+            sent_messages.append(str(msg))
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    settings = Settings(
+        APP_ENV="development",
+        EMAIL_BACKEND="smtp",
+        SMTP_HOST="smtp.example.com",
+        SMTP_PORT=587,
+        SMTP_USERNAME="mailer",
+        SMTP_PASSWORD="secret-password",
+        SMTP_FROM_EMAIL="noreply@example.com",
+    )
+    monkeypatch.setattr(email_module, "get_settings", lambda: settings)
+    asyncio.run(
+        send_invitation_email(
+            to_email="user@example.com",
+            organization_id=UUID("00000000-0000-0000-0000-000000000001"),
+            organization_name="SMTP Org",
+            invitation_id=UUID("00000000-0000-0000-0000-000000000002"),
+            invite_token="raw-smtp-token-xyz",
+        )
+    )
+    assert len(sent_messages) == 1
+    assert "raw-smtp-token-xyz" in sent_messages[0]
+    assert "user@example.com" in sent_messages[0]
+
+
+@pytest.mark.asyncio
+async def test_sess02_logout_clears_cookies_even_with_expired_access_token(
+    phase1_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """SESS-02: Logout revokes session via refresh token & clears cookies when access is expired."""
+    client, session_factory = phase1_client
+    reg = await _register_and_login(
+        client, email="sess02@example.com", full_name="SESS02 User"
+    )
+    user_id = UUID(reg["user"]["id"])
+
+    settings = get_settings()
+    async with session_factory() as db:
+        session_row = (
+            await db.execute(select(AuthSession).where(AuthSession.user_id == user_id))
+        ).scalar_one()
+        session_id = session_row.id
+
+    expired_access = jwt.encode(
+        {
+            "sub": str(user_id),
+            "sid": str(session_id),
+            "type": "access",
+            "iss": "business-suite",
+            "aud": settings.JWT_AUDIENCE,
+            "iat": datetime.now(UTC) - timedelta(hours=2),
+            "nbf": datetime.now(UTC) - timedelta(hours=2),
+            "exp": datetime.now(UTC) - timedelta(minutes=5),
+            "jti": "expired-jti",
+        },
+        settings.effective_jwt_secret,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+    client.cookies.set(settings.ACCESS_COOKIE_NAME, expired_access)
+
+    logout_resp = await client.post(
+        "/api/v1/auth/logout",
+        json={"all_sessions": False},
+        headers=_csrf_headers(client),
+    )
+    assert logout_resp.status_code == 204
+    set_cookie_headers = logout_resp.headers.get_list("set-cookie")
+    assert any(settings.ACCESS_COOKIE_NAME in h and "Max-Age=0" in h for h in set_cookie_headers)
+    assert any(settings.REFRESH_COOKIE_NAME in h and "Max-Age=0" in h for h in set_cookie_headers)
+    assert any(settings.CSRF_COOKIE_NAME in h and "Max-Age=0" in h for h in set_cookie_headers)
+
+    async with session_factory() as db:
+        refreshed_row = (
+            await db.execute(select(AuthSession).where(AuthSession.id == session_id))
+        ).scalar_one()
+        assert refreshed_row.revoked_at is not None
+        assert refreshed_row.revoke_reason == "logout"
+
+
+@pytest.mark.asyncio
+async def test_auth01_missing_email_login_equalizes_argon2_timing(
+    phase1_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AUTH-01: Unknown email login still executes Argon2id verification against dummy hash."""
+    from app.modules.authentication import service as auth_service
+
+    client, _ = phase1_client
+    verify_calls: list[str] = []
+    original_verify = auth_service.verify_password
+
+    def tracked_verify(plain_password: str, password_hash: str) -> bool:
+        verify_calls.append(password_hash)
+        return original_verify(plain_password, password_hash)
+
+    monkeypatch.setattr(auth_service, "verify_password", tracked_verify)
+
+    resp = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "nonexistent@example.com", "password": STRONG_PASSWORD},
+    )
+    assert resp.status_code == 401
+    assert len(verify_calls) == 1
+    assert verify_calls[0].startswith("$argon2id$")
+
+
+def test_auth03_trusted_proxy_ip_resolution() -> None:
+    """AUTH-03: Proxy headers are trusted only from configured TRUSTED_PROXY_CIDRS."""
+    from app.core.security import resolve_client_ip
+    from starlette.requests import Request
+
+    def make_req(peer_ip: str, xff: str | None = None, x_real_ip: str | None = None) -> Request:
+        headers: list[tuple[bytes, bytes]] = []
+        if xff is not None:
+            headers.append((b"x-forwarded-for", xff.encode("latin-1")))
+        if x_real_ip is not None:
+            headers.append((b"x-real-ip", x_real_ip.encode("latin-1")))
+        return Request(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/v1/auth/login",
+                "headers": headers,
+                "client": (peer_ip, 12345),
+            }
+        )
+
+    # Untrusted peer cannot spoof X-Forwarded-For or X-Real-IP
+    assert (
+        resolve_client_ip(make_req("198.51.100.25", xff="203.0.113.9", x_real_ip="203.0.113.9"))
+        == "198.51.100.25"
+    )
+    # Trusted proxy (127.0.0.1 default) resolves rightmost untrusted XFF hop
+    assert (
+        resolve_client_ip(make_req("127.0.0.1", xff="10.0.0.1, 203.0.113.42, 127.0.0.1"))
+        == "203.0.113.42"
+    )
+    # Trusted proxy falls back to X-Real-IP when XFF is absent
+    assert resolve_client_ip(make_req("127.0.0.1", x_real_ip="203.0.113.77")) == "203.0.113.77"
+
+
+@pytest.mark.asyncio
+async def test_csrf01_origin_and_referer_validation(
+    phase1_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """CSRF-01: State-changing requests with disallowed Origin or Referer are rejected (403)."""
+    client, _ = phase1_client
+    await _register_and_login(client, email="csrf01@example.com", full_name="CSRF01 User")
+
+    evil_origin = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Evil Origin Org", "slug": "evil-origin-org"},
+        headers={**_csrf_headers(client), "Origin": "https://evil.example.com"},
+    )
+    assert evil_origin.status_code == 403
+
+    evil_referer = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Evil Referer Org", "slug": "evil-referer-org"},
+        headers={**_csrf_headers(client), "Referer": "https://evil.example.com/attack"},
+    )
+    assert evil_referer.status_code == 403
+
+    allowed_origin = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Allowed Origin Org", "slug": "allowed-origin-org"},
+        headers={**_csrf_headers(client), "Origin": "http://localhost:3000"},
+    )
+    assert allowed_origin.status_code == 201

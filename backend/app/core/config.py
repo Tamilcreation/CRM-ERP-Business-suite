@@ -30,9 +30,12 @@ class Settings(BaseSettings):
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     LOG_FORMAT: Literal["json", "console"] = "json"
 
-    # CORS
+    # CORS & Trusted Proxies (AUTH-03)
     ALLOWED_ORIGINS: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://localhost:8080"]
+    )
+    TRUSTED_PROXY_CIDRS: list[str] = Field(
+        default_factory=lambda: ["127.0.0.1/32", "::1/128"]
     )
 
     # Security & Cookie Authentication
@@ -82,6 +85,16 @@ class Settings(BaseSettings):
     S3_BUCKET_NAME: str = "business-suite-documents"
     S3_ACCESS_KEY_ID: str | None = None
     S3_SECRET_ACCESS_KEY: SecretStr | None = None
+
+    # Transactional Email (INV-03)
+    EMAIL_BACKEND: Literal["console", "smtp"] = "console"
+    FRONTEND_BASE_URL: str = "http://localhost:3000"
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: SecretStr | None = None
+    SMTP_FROM_EMAIL: str = "no-reply@business-suite.local"
+    SMTP_USE_TLS: bool = True
 
     @field_validator("DATABASE_URL", "MIGRATION_DATABASE_URL", mode="before")
     @classmethod
@@ -160,6 +173,8 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "JWT_SECRET_KEY must be set to a strong >=32-char secret in staging/production."
                 )
+            if self.EMAIL_BACKEND == "smtp" and not self.SMTP_HOST:
+                raise ValueError("SMTP_HOST must be configured when EMAIL_BACKEND is 'smtp'.")
         return self
 
 

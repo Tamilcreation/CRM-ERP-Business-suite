@@ -1,10 +1,12 @@
 """Security primitives: Argon2id, JWT access/refresh tokens, HttpOnly cookies, and CSRF."""
 
 import hashlib
+import ipaddress
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import jwt
@@ -212,9 +214,67 @@ def clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(settings.CSRF_COOKIE_NAME, path="/", domain=settings.COOKIE_DOMAIN)
 
 
-def verify_csrf_double_submit(request: Request) -> None:
-    """Validate matching CSRF cookie and header for cookie-authenticated state mutations."""
+def _extract_request_origin(raw_url: str) -> str | None:
+    parsed = urlsplit(raw_url.strip())
+    if not parsed.scheme or not parsed.netloc:
+        return None
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+
+
+def resolve_client_ip(request: Request | None) -> str:
+    """Resolve client IP securely, honoring forwarded headers only from trusted proxies."""
+    if request is None or request.client is None or not request.client.host:
+        return "unknown"
+
+    peer_raw = request.client.host.strip()
+    try:
+        peer_addr = ipaddress.ip_address(peer_raw)
+    except ValueError:
+        return "unknown"
+
     settings = get_settings()
+    trusted_nets = []
+    for cidr in settings.TRUSTED_PROXY_CIDRS:
+        try:
+            trusted_nets.append(ipaddress.ip_network(cidr, strict=False))
+        except ValueError:
+            continue
+
+    if not any(peer_addr in net for net in trusted_nets):
+        return str(peer_addr)
+
+    forwarded_for = request.headers.get("X-Forwarded-For")
+    if forwarded_for:
+        hops = [part.strip() for part in forwarded_for.split(",") if part.strip()]
+        for hop in reversed(hops):
+            try:
+                hop_addr = ipaddress.ip_address(hop)
+            except ValueError:
+                continue
+            if not any(hop_addr in net for net in trusted_nets):
+                return str(hop_addr)
+
+    real_ip = request.headers.get("X-Real-IP")
+    if real_ip:
+        try:
+            return str(ipaddress.ip_address(real_ip.strip()))
+        except ValueError:
+            pass
+
+    return str(peer_addr)
+
+
+def verify_csrf_double_submit(request: Request) -> None:
+    """Validate Origin/Referer allow-list and matching CSRF cookie and header."""
+    settings = get_settings()
+    allowed_origins = {origin.rstrip("/").lower() for origin in settings.ALLOWED_ORIGINS}
+
+    raw_origin = request.headers.get("Origin") or request.headers.get("Referer")
+    if raw_origin:
+        parsed_origin = _extract_request_origin(raw_origin)
+        if parsed_origin is None or parsed_origin not in allowed_origins:
+            raise ForbiddenError("Request origin is not permitted.")
+
     cookie_token = request.cookies.get(settings.CSRF_COOKIE_NAME)
     header_token = request.headers.get(settings.CSRF_HEADER_NAME)
     if (

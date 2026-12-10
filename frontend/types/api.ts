@@ -132,7 +132,7 @@ export interface Invitation {
   accepted_at: string | null;
   revoked_at: string | null;
   created_at: string;
-  invite_token?: string;
+  delivery_status?: string;
 }
 
 export interface PermissionItem {

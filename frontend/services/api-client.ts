@@ -4,6 +4,43 @@ import type { ApiErrorEnvelope, HealthResponse } from "@/types/api";
 const CSRF_COOKIE_NAME = "bs_csrf_token";
 const CSRF_HEADER_NAME = "X-CSRF-Token";
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const REFRESH_EXEMPT_PATHS = new Set([
+  "/auth/login",
+  "/auth/register",
+  "/auth/refresh",
+  "/auth/logout",
+]);
+
+let activeRefreshPromise: Promise<boolean> | null = null;
+
+async function runSingleFlightRefresh(): Promise<boolean> {
+  if (activeRefreshPromise) {
+    return activeRefreshPromise;
+  }
+
+  activeRefreshPromise = (async () => {
+    try {
+      const headers = new Headers();
+      const csrfToken = readCookieValue(CSRF_COOKIE_NAME);
+      if (csrfToken) {
+        headers.set(CSRF_HEADER_NAME, csrfToken);
+      }
+      const refreshUrl = `${clientEnv.apiBaseUrl}${clientEnv.apiPrefix}/auth/refresh`;
+      const res = await fetch(refreshUrl, {
+        method: "POST",
+        headers,
+        credentials: "include",
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      activeRefreshPromise = null;
+    }
+  })();
+
+  return activeRefreshPromise;
+}
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -52,6 +89,14 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {}
 ): Promise<T> {
+  return executeApiRequest<T>(path, options, false);
+}
+
+async function executeApiRequest<T>(
+  path: string,
+  options: ApiRequestOptions,
+  isRetry: boolean
+): Promise<T> {
   const { body, headers: customHeaders, method = "GET", tenantId, ...rest } = options;
   const normalizedMethod = method.toUpperCase();
   const headers = new Headers(customHeaders);
@@ -77,6 +122,17 @@ export async function apiRequest<T>(
     credentials: "include",
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+
+  if (
+    response.status === 401 &&
+    !isRetry &&
+    !REFRESH_EXEMPT_PATHS.has(path)
+  ) {
+    const refreshed = await runSingleFlightRefresh();
+    if (refreshed) {
+      return executeApiRequest<T>(path, options, true);
+    }
+  }
 
   if (!response.ok) {
     let errorEnvelope: ApiErrorEnvelope | null = null;

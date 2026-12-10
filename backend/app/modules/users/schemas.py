@@ -88,9 +88,9 @@ class InvitationRead(BaseSchema):
 
 
 class InvitationCreateResponse(InvitationRead):
-    """Invitation creation response containing one-time plaintext token for delivery."""
+    """Invitation creation response confirming email dispatch without exposing token."""
 
-    invite_token: str
+    delivery_status: str = "sent"
 
 
 class InvitationAcceptRequest(BaseSchema):

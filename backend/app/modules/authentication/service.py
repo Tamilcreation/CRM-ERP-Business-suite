@@ -21,7 +21,9 @@ from app.core.security import (
     create_refresh_token,
     decode_jwt_token,
     generate_csrf_token,
+    hash_password,
     hash_token_sha256,
+    resolve_client_ip,
     verify_password,
 )
 from app.modules.audit.service import record_audit_event
@@ -36,6 +38,7 @@ from app.modules.users.models import MembershipStatus, OrganizationMembership, U
 from app.modules.users.service import get_user_with_profile
 
 _INVALID_CREDENTIALS_MSG = "Invalid email or password."
+_DUMMY_PASSWORD_HASH = hash_password("Dummy#TimingEqualization2026!")
 logger = logging.getLogger(__name__)
 
 
@@ -107,7 +110,7 @@ async def login_with_password(
     request: Request,
 ) -> tuple[AuthContextResponse, IssuedSessionTokens]:
     """Authenticate user with Argon2id, create session, and issue rotated cookie tokens."""
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = resolve_client_ip(request)
     normalized_email = str(payload.email).strip().lower()
     await enforce_login_rate_limit(client_ip, normalized_email)
 
@@ -116,7 +119,12 @@ async def login_with_password(
             select(User).where(User.email == normalized_email, User.deleted_at.is_(None))
         )
     ).scalar_one_or_none()
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if user is None:
+        # AUTH-01: Equalize Argon2id work factor on missing accounts
+        verify_password(payload.password, _DUMMY_PASSWORD_HASH)
+        raise UnauthorizedError(_INVALID_CREDENTIALS_MSG)
+
+    if not verify_password(payload.password, user.password_hash):
         raise UnauthorizedError(_INVALID_CREDENTIALS_MSG)
 
     if user.status != UserStatus.ACTIVE.value:

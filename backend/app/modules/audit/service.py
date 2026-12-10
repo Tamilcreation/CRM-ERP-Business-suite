@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import request_id_ctx
+from app.core.security import resolve_client_ip
 from app.modules.audit.models import AuditLog
 
 _SENSITIVE_METADATA_KEYS = frozenset(
@@ -62,7 +63,8 @@ async def record_audit_event(
     ip_address: str | None = None
     user_agent: str | None = None
     if request is not None:
-        ip_address = request.client.host if request.client else None
+        resolved_ip = resolve_client_ip(request)
+        ip_address = None if resolved_ip == "unknown" else resolved_ip
         raw_ua = request.headers.get("User-Agent")
         user_agent = raw_ua[:512] if raw_ua else None
 

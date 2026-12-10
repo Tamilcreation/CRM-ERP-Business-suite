@@ -32,7 +32,6 @@ export default function UsersAndMembershipsPage() {
   const { context, hasPermission } = useAuth();
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRoleId, setInviteRoleId] = useState("");
-  const [lastIssuedToken, setLastIssuedToken] = useState<string | null>(null);
   const [acceptToken, setAcceptToken] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -67,8 +66,7 @@ export default function UsersAndMembershipsPage() {
     mutationFn: createInvitation,
     onSuccess: async (created) => {
       setInviteEmail("");
-      setLastIssuedToken(created.invite_token ?? null);
-      setFeedback(`Invitation created for ${created.email}.`);
+      setFeedback(`Invitation email dispatched to ${created.email}.`);
       await queryClient.invalidateQueries({ queryKey: ["users", "invitations", orgId] });
     },
     onError: (err) => {
@@ -176,12 +174,6 @@ export default function UsersAndMembershipsPage() {
                   Send Invitation
                 </Button>
               </form>
-              {lastIssuedToken ? (
-                <div className="rounded-md border bg-muted p-3 text-xs">
-                  <p className="font-medium">One-time Invitation Token:</p>
-                  <code className="break-all">{lastIssuedToken}</code>
-                </div>
-              ) : null}
             </CardContent>
           </Card>
         ) : null}

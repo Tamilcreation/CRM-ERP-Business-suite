@@ -18,8 +18,14 @@ from app.core.database import (
     set_invitation_token_context,
     set_tenant_context,
 )
+from app.core.email import send_invitation_email
 from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from app.core.security import hash_password, hash_token_sha256, validate_password_strength
+from app.core.security import (
+    hash_password,
+    hash_token_sha256,
+    resolve_client_ip,
+    validate_password_strength,
+)
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.rate_limit import enforce_invitation_accept_rate_limit
 from app.modules.organizations.models import Organization, OrganizationStatus
@@ -397,6 +403,10 @@ async def create_invitation(
     except IntegrityError as exc:
         raise ConflictError("An active pending invitation already exists for this email.") from exc
 
+    org_name = (
+        await session.execute(select(Organization.name).where(Organization.id == tenant_id))
+    ).scalar_one_or_none() or "Business Suite Organization"
+
     await record_audit_event(
         session,
         tenant_id=tenant_id,
@@ -408,6 +418,13 @@ async def create_invitation(
         request=request,
         metadata={"email": normalized_email, "role_id": str(payload.role_id)},
     )
+    await send_invitation_email(
+        to_email=normalized_email,
+        organization_name=org_name,
+        organization_id=tenant_id,
+        invitation_id=invitation.id,
+        invite_token=raw_token,
+    )
     return InvitationCreateResponse(
         id=invitation.id,
         tenant_id=invitation.tenant_id,
@@ -418,7 +435,7 @@ async def create_invitation(
         accepted_at=invitation.accepted_at,
         revoked_at=invitation.revoked_at,
         created_at=invitation.created_at,
-        invite_token=raw_token,
+        delivery_status="sent",
     )
 
 
@@ -521,7 +538,7 @@ async def accept_invitation(
     STEP D: Claim the invitation with a conditional UPDATE and mutate membership atomically so
         concurrent duplicate acceptance is rejected safely.
     """
-    client_ip = request.client.host if request and request.client else "unknown"
+    client_ip = resolve_client_ip(request)
     token_hash = hash_token_sha256(raw_token)
     await enforce_invitation_accept_rate_limit(
         ip_address=client_ip,

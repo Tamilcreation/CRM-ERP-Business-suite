@@ -28,6 +28,7 @@ from app.core.database import (
     set_invitation_token_context,
     set_tenant_context,
 )
+from app.core.email import clear_sent_invitation_emails, get_sent_invitation_emails
 from app.core.redis import close_redis_client, get_redis_client
 from app.core.security import hash_token_sha256
 from app.main import create_app
@@ -103,13 +104,20 @@ async def _invite(
     payload: dict[str, object] = {"email": email}
     if role_id is not None:
         payload["role_id"] = role_id
+    clear_sent_invitation_emails()
     resp = await client.post(
         "/api/v1/invitations",
         json=payload,
         headers=_csrf_headers(client),
     )
     assert resp.status_code == 201, resp.text
-    return dict(resp.json())
+    body = dict(resp.json())
+    assert "invite_token" not in body
+    assert body.get("delivery_status") == "sent"
+    sent = get_sent_invitation_emails()
+    assert len(sent) == 1
+    body["invite_token"] = sent[0].invite_token
+    return body
 
 
 async def _user_id_by_email(email: str) -> uuid.UUID:

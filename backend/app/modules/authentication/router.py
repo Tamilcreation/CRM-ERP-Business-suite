@@ -1,6 +1,5 @@
 """Authentication, session management, and organization-switching API endpoints."""
 
-from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -129,28 +128,40 @@ async def logout(
     response: Response,
     db: AsyncSession = Depends(get_db_session),
 ) -> Response:
-    """Revoke the current authentication session and expire cookies."""
+    """Revoke the current authentication session and expire cookies.
+
+    SESS-02: If the short-lived access token has already expired, fall back cleanly to
+    the refresh token to revoke the server-side session, and always clear auth cookies.
+    """
     settings = get_settings()
     raw_access = request.cookies.get(settings.ACCESS_COOKIE_NAME)
     raw_refresh = request.cookies.get(settings.REFRESH_COOKIE_NAME)
 
-    token_to_decode = raw_access or raw_refresh
-    if not token_to_decode:
-        raise UnauthorizedError("Authentication required.")
+    payload: dict[str, object] | None = None
+    if raw_access:
+        try:
+            payload = decode_jwt_token(raw_access, expected_type="access")
+        except UnauthorizedError:
+            payload = None
 
-    expected_type: Literal["access", "refresh"] = "access" if raw_access else "refresh"
-    payload = decode_jwt_token(token_to_decode, expected_type=expected_type)
-    user_id = UUID(str(payload["sub"]))
-    session_id = UUID(str(payload["sid"]))
+    if payload is None and raw_refresh:
+        try:
+            payload = decode_jwt_token(raw_refresh, expected_type="refresh")
+        except UnauthorizedError:
+            payload = None
 
-    await revoke_auth_session(
-        db,
-        session_id=session_id,
-        user_id=user_id,
-        reason="logout",
-        request=request,
-    )
-    await db.commit()
+    if payload is not None:
+        user_id = UUID(str(payload["sub"]))
+        session_id = UUID(str(payload["sid"]))
+        await revoke_auth_session(
+            db,
+            session_id=session_id,
+            user_id=user_id,
+            reason="logout",
+            request=request,
+        )
+        await db.commit()
+
     clear_auth_cookies(response)
     response.status_code = status.HTTP_204_NO_CONTENT
     return response

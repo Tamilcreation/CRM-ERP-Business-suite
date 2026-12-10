@@ -17,6 +17,7 @@ from app.core.database import (
     get_session_factory,
     set_tenant_context,
 )
+from app.core.email import clear_sent_invitation_emails, get_sent_invitation_emails
 from app.core.redis import close_redis_client, get_redis_client
 from app.core.security import decode_jwt_token
 from app.main import create_app
@@ -226,13 +227,16 @@ async def test_phase1_end_to_end_api_rls_isolation_and_audit_immutability() -> N
                     assert isinstance(delete_exc.value.orig, InsufficientPrivilege)
 
             # Invite User B into Org Beta
+            clear_sent_invitation_emails()
             invite = await client.post(
                 "/api/v1/invitations",
                 json={"email": member_email},
                 headers=_csrf_headers(client),
             )
             assert invite.status_code == 201, invite.text
-            invite_token = invite.json()["invite_token"]
+            assert "invite_token" not in invite.json()
+            assert invite.json()["delivery_status"] == "sent"
+            invite_token = get_sent_invitation_emails()[-1].invite_token
 
             # User B session cannot access Org Alpha via X-Tenant-ID or organization switching
             client.cookies.clear()
@@ -401,13 +405,15 @@ async def test_phase1_live_concurrency_refresh_invitation_and_last_admin_locks()
             )
 
             # INV-01: Duplicate pending invite rejected (409) by partial unique index
+            clear_sent_invitation_emails()
             inv_ok = await c1.post(
                 "/api/v1/invitations",
                 json={"email": invitee_email},
                 headers=_csrf_headers(c1),
             )
             assert inv_ok.status_code == 201
-            invite_token = inv_ok.json()["invite_token"]
+            assert "invite_token" not in inv_ok.json()
+            invite_token = get_sent_invitation_emails()[-1].invite_token
             inv_dup = await c1.post(
                 "/api/v1/invitations",
                 json={"email": invitee_email},
@@ -446,13 +452,15 @@ async def test_phase1_live_concurrency_refresh_invitation_and_last_admin_locks()
             assert acc_statuses[0] == 200 and acc_statuses[1] in (404, 409)
 
             # RBAC-02: Add second Organization Admin and test concurrent mutual suspension
+            clear_sent_invitation_emails()
             inv_a2 = await c1.post(
                 "/api/v1/invitations",
                 json={"email": second_admin_email, "role_id": admin_role_id},
                 headers=_csrf_headers(c1),
             )
             assert inv_a2.status_code == 201
-            inv_a2_token = inv_a2.json()["invite_token"]
+            assert "invite_token" not in inv_a2.json()
+            inv_a2_token = get_sent_invitation_emails()[-1].invite_token
 
             c2.cookies.clear()
             await c2.post(
@@ -553,13 +561,15 @@ async def test_phase1_live_inv02_rate_limit_role_preservation_suspended_org_and_
             assert role_a.status_code == 201
             role_a_id = role_a.json()["id"]
 
+            clear_sent_invitation_emails()
             inv_a = await client.post(
                 "/api/v1/invitations",
                 json={"email": member_email, "role_id": role_a_id},
                 headers=_csrf_headers(client),
             )
             assert inv_a.status_code == 201
-            token_a = inv_a.json()["invite_token"]
+            assert "invite_token" not in inv_a.json()
+            token_a = get_sent_invitation_emails()[-1].invite_token
 
             client.cookies.clear()
             await client.post(
@@ -601,13 +611,15 @@ async def test_phase1_live_inv02_rate_limit_role_preservation_suspended_org_and_
                 json={"status": "suspended"},
                 headers=_csrf_headers(client),
             )
+            clear_sent_invitation_emails()
             inv_default = await client.post(
                 "/api/v1/invitations",
                 json={"email": member_email},
                 headers=_csrf_headers(client),
             )
             assert inv_default.status_code == 201
-            token_default = inv_default.json()["invite_token"]
+            assert "invite_token" not in inv_default.json()
+            token_default = get_sent_invitation_emails()[-1].invite_token
 
             await client.patch(
                 "/api/v1/organizations/current",
