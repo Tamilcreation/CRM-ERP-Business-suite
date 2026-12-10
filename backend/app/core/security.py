@@ -1,6 +1,7 @@
 """Security primitives: Argon2id, JWT access/refresh tokens, HttpOnly cookies, and CSRF."""
 
 import hashlib
+import hmac
 import ipaddress
 import re
 import secrets
@@ -72,9 +73,23 @@ def hash_token_sha256(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
-def generate_csrf_token() -> str:
-    """Generate a cryptographically random CSRF double-submit token."""
-    return secrets.token_urlsafe(32)
+def _sign_csrf_token(nonce: str, *, session_id: UUID) -> str:
+    """Compute an HMAC-SHA256 binding a CSRF nonce to a specific session ID."""
+    settings = get_settings()
+    return hmac.new(
+        settings.effective_jwt_secret.encode("utf-8"),
+        f"{session_id}:{nonce}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def generate_csrf_token(*, session_id: UUID | None = None) -> str:
+    """Generate a CSRF double-submit token, HMAC-bound to `session_id` when provided."""
+    if session_id is None:
+        return secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(24)
+    sig = _sign_csrf_token(nonce, session_id=session_id)
+    return f"{nonce}.{sig}"
 
 
 def _clamp_expiry(default_exp: datetime, max_expires_at: datetime | None) -> datetime:
@@ -304,8 +319,31 @@ def resolve_client_ip(request: Request | None) -> str:
     return str(peer_addr)
 
 
+def _extract_session_id_from_cookies(request: Request) -> UUID | None:
+    """Extract verified `sid` from access or refresh cookie (allowing expired access on refresh)."""
+    settings = get_settings()
+    algorithm = _validated_jwt_algorithm(settings.JWT_ALGORITHM)
+    for cookie_name in (settings.ACCESS_COOKIE_NAME, settings.REFRESH_COOKIE_NAME):
+        raw_token = request.cookies.get(cookie_name)
+        if not raw_token:
+            continue
+        try:
+            payload = jwt.decode(
+                raw_token,
+                settings.effective_jwt_secret,
+                algorithms=[algorithm],
+                issuer=_JWT_ISSUER,
+                audience=settings.JWT_AUDIENCE,
+                options={"verify_exp": False, "require": ["iss", "aud", "sub", "sid"]},
+            )
+            return UUID(str(payload["sid"]))
+        except (jwt.PyJWTError, ValueError):
+            continue
+    return None
+
+
 def verify_csrf_double_submit(request: Request) -> None:
-    """Validate Origin/Referer allow-list and matching CSRF cookie and header."""
+    """Validate Origin/Referer allow-list, double-submit token, and session HMAC binding."""
     settings = get_settings()
     allowed_origins = {origin.rstrip("/").lower() for origin in settings.ALLOWED_ORIGINS}
 
@@ -323,6 +361,15 @@ def verify_csrf_double_submit(request: Request) -> None:
         or not secrets.compare_digest(cookie_token, header_token)
     ):
         raise ForbiddenError("CSRF token missing or invalid.")
+
+    session_id = _extract_session_id_from_cookies(request)
+    if session_id is not None:
+        if "." not in cookie_token:
+            raise ForbiddenError("CSRF token is not bound to the active session.")
+        nonce, presented_sig = cookie_token.split(".", 1)
+        expected_sig = _sign_csrf_token(nonce, session_id=session_id)
+        if not nonce or not secrets.compare_digest(presented_sig, expected_sig):
+            raise ForbiddenError("CSRF token is not bound to the active session.")
 
 
 async def require_csrf_protection(request: Request) -> None:

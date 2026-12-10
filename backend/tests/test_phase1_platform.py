@@ -1420,3 +1420,60 @@ async def test_sess03_token_and_cookie_expiry_clamped_to_session_expires_at(
                 target_organization_id=org_id,
                 request=dummy_req,
             )
+
+
+@pytest.mark.asyncio
+async def test_csrf01_session_binding_rejects_foreign_or_unbound_csrf_tokens(
+    phase1_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """CSRF-01: Double-submit CSRF tokens are HMAC-bound to the active session ID."""
+    client, _ = phase1_client
+    settings = get_settings()
+
+    await _register_and_login(client, email="csrf-b@example.com", full_name="CSRF User B")
+    foreign_csrf = client.cookies.get(settings.CSRF_COOKIE_NAME)
+    assert foreign_csrf and "." in foreign_csrf
+
+    client.cookies.clear()
+    await _register_and_login(client, email="csrf-a@example.com", full_name="CSRF User A")
+    own_csrf = client.cookies.get(settings.CSRF_COOKIE_NAME)
+    assert own_csrf and "." in own_csrf and own_csrf != foreign_csrf
+
+    # Unbound arbitrary matching cookie+header is rejected
+    client.cookies.delete(settings.CSRF_COOKIE_NAME)
+    client.cookies.set(settings.CSRF_COOKIE_NAME, "unbound-csrf-value")
+    unbound = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Unbound Org", "slug": "unbound-org"},
+        headers={settings.CSRF_HEADER_NAME: "unbound-csrf-value"},
+    )
+    assert unbound.status_code == 403
+
+    # Session B's valid CSRF token cannot be used on Session A (cookie-tossing defense)
+    client.cookies.delete(settings.CSRF_COOKIE_NAME)
+    client.cookies.set(settings.CSRF_COOKIE_NAME, foreign_csrf)
+    cross_session = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Foreign Org", "slug": "foreign-org"},
+        headers={settings.CSRF_HEADER_NAME: foreign_csrf},
+    )
+    assert cross_session.status_code == 403
+
+    # Session A's own bound CSRF token works for refresh and write endpoints
+    client.cookies.delete(settings.CSRF_COOKIE_NAME)
+    client.cookies.set(settings.CSRF_COOKIE_NAME, own_csrf)
+    ref_resp = await client.post(
+        "/api/v1/auth/refresh",
+        headers={settings.CSRF_HEADER_NAME: own_csrf},
+    )
+    assert ref_resp.status_code == 200
+    refreshed_csrf = ref_resp.cookies.get(settings.CSRF_COOKIE_NAME)
+    assert refreshed_csrf and "." in refreshed_csrf
+    client.cookies.delete(settings.CSRF_COOKIE_NAME)
+    client.cookies.set(settings.CSRF_COOKIE_NAME, refreshed_csrf)
+    org_resp = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Bound Org", "slug": "bound-org"},
+        headers=_csrf_headers(client),
+    )
+    assert org_resp.status_code == 201

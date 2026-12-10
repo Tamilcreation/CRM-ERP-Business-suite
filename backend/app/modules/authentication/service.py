@@ -162,7 +162,7 @@ async def login_with_password(
         organization_id=active_org_id,
         max_expires_at=session_expires_at,
     )
-    csrf_token = generate_csrf_token()
+    csrf_token = generate_csrf_token(session_id=session_id)
 
     user_agent = request.headers.get("User-Agent")
     auth_session = AuthSession(
@@ -308,7 +308,7 @@ async def rotate_refresh_session(
         organization_id=active_org_id,
         max_expires_at=expires_at,
     )
-    new_csrf = generate_csrf_token()
+    new_csrf = generate_csrf_token(session_id=auth_session.id)
 
     new_refresh_hash = hash_token_sha256(new_refresh)
     rotated = cast(
