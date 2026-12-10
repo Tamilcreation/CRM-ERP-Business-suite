@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import get_settings
 from app.core.database import set_tenant_context
+from app.core.windows_loop import configure_windows_event_loop
 from app.modules.crm.service import seed_default_lead_sources
 from app.modules.rbac.catalog import ALL_PERMISSIONS
 from app.modules.rbac.models import Permission
@@ -94,6 +95,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     tenant_ids = [UUID(t) for t in args.tenant_id]
+    configure_windows_event_loop()
     result = asyncio.run(run_backfill(tenant_ids=tenant_ids))
     print(f"Backfill complete: {result}")
 

@@ -7,6 +7,7 @@ from alembic import context
 from app.common.models import Base
 from app.core import idempotency as _idempotency_models  # noqa: F401
 from app.core.config import get_settings
+from app.core.windows_loop import configure_windows_event_loop
 from app.modules.audit import models as _audit_models  # noqa: F401
 from app.modules.authentication import models as _auth_models  # noqa: F401
 from app.modules.crm import models as _crm_models  # noqa: F401
@@ -78,6 +79,7 @@ async def run_async_migrations() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
+    configure_windows_event_loop()
     asyncio.run(run_async_migrations())
 
 
