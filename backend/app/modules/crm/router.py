@@ -99,9 +99,10 @@ async def post_lead_source(
     db: AsyncSession = Depends(get_db_session),
 ) -> LeadSourceRead:
     row = await create_lead_source(db, principal=principal, payload=payload, request=request)
-    await db.commit()
     await db.refresh(row)
-    return LeadSourceRead.model_validate(row)
+    result = LeadSourceRead.model_validate(row)
+    await db.commit()
+    return result
 
 
 @router.patch(
@@ -119,9 +120,10 @@ async def patch_lead_source(
     row = await update_lead_source(
         db, principal=principal, source_id=source_id, payload=payload, request=request
     )
-    await db.commit()
     await db.refresh(row)
-    return LeadSourceRead.model_validate(row)
+    result = LeadSourceRead.model_validate(row)
+    await db.commit()
+    return result
 
 
 @router.delete(
@@ -263,9 +265,10 @@ async def patch_lead(
     row = await update_lead(
         db, principal=principal, lead_id=lead_id, payload=payload, request=request
     )
-    await db.commit()
     await db.refresh(row)
-    return LeadRead.model_validate(row)
+    result = LeadRead.model_validate(row)
+    await db.commit()
+    return result
 
 
 @router.delete(
@@ -295,9 +298,10 @@ async def post_claim_lead(
     db: AsyncSession = Depends(get_db_session),
 ) -> LeadRead:
     row = await claim_lead(db, principal=principal, lead_id=lead_id, request=request)
-    await db.commit()
     await db.refresh(row)
-    return LeadRead.model_validate(row)
+    result = LeadRead.model_validate(row)
+    await db.commit()
+    return result
 
 
 @router.post(
@@ -366,9 +370,10 @@ async def post_account(
     db: AsyncSession = Depends(get_db_session),
 ) -> AccountRead:
     row = await create_account(db, principal=principal, payload=payload, request=request)
-    await db.commit()
     await db.refresh(row)
-    return AccountRead.model_validate(row)
+    result = AccountRead.model_validate(row)
+    await db.commit()
+    return result
 
 
 @router.get("/accounts/{account_id}", response_model=AccountRead)
@@ -396,9 +401,10 @@ async def patch_account(
     row = await update_account(
         db, principal=principal, account_id=account_id, payload=payload, request=request
     )
-    await db.commit()
     await db.refresh(row)
-    return AccountRead.model_validate(row)
+    result = AccountRead.model_validate(row)
+    await db.commit()
+    return result
 
 
 @router.delete(
@@ -457,9 +463,10 @@ async def post_contact(
     db: AsyncSession = Depends(get_db_session),
 ) -> ContactRead:
     row = await create_contact(db, principal=principal, payload=payload, request=request)
-    await db.commit()
     await db.refresh(row)
-    return ContactRead.model_validate(row)
+    result = ContactRead.model_validate(row)
+    await db.commit()
+    return result
 
 
 @router.get("/contacts/{contact_id}", response_model=ContactRead)
@@ -487,9 +494,10 @@ async def patch_contact(
     row = await update_contact(
         db, principal=principal, contact_id=contact_id, payload=payload, request=request
     )
-    await db.commit()
     await db.refresh(row)
-    return ContactRead.model_validate(row)
+    result = ContactRead.model_validate(row)
+    await db.commit()
+    return result
 
 
 @router.delete(
@@ -532,9 +540,10 @@ async def post_tag(
     db: AsyncSession = Depends(get_db_session),
 ) -> TagRead:
     row = await create_tag(db, principal=principal, payload=payload, request=request)
-    await db.commit()
     await db.refresh(row)
-    return TagRead.model_validate(row)
+    result = TagRead.model_validate(row)
+    await db.commit()
+    return result
 
 
 @router.delete(

@@ -321,6 +321,12 @@ async def test_crm_2a_live_concurrency_double_convert_and_claim() -> None:
                     "/api/v1/invitations/accept", json={"token": tok}, headers=_csrf(cl)
                 )
                 assert acc.status_code == 200
+                sw = await cl.post(
+                    "/api/v1/auth/switch-organization",
+                    json={"organization_id": org.json()["id"]},
+                    headers=_csrf(cl),
+                )
+                assert sw.status_code == 200
 
             # Two reps concurrently claim the same unassigned lead -> exactly [200, 409]
             claim_lead_resp = await c_mgr.post(
