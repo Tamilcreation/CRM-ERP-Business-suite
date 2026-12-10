@@ -9,6 +9,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     UniqueConstraint,
@@ -116,6 +117,7 @@ class OrganizationMembership(
     __tablename__ = "organization_memberships"
     __table_args__ = (
         UniqueConstraint("tenant_id", "user_id", name="uq_org_memberships_tenant_user"),
+        UniqueConstraint("tenant_id", "id", name="uq_org_memberships_tenant_id_id"),
         CheckConstraint(
             "status IN ('active', 'invited', 'suspended', 'revoked')",
             name="status_valid",
@@ -158,6 +160,12 @@ class OrganizationInvitation(Base, UUIDPrimaryKeyMixin, TenantScopedMixin, Times
         CheckConstraint(
             "status IN ('pending', 'accepted', 'revoked', 'expired')",
             name="status_valid",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "role_id"],
+            ["roles.tenant_id", "roles.id"],
+            name="fk_organization_invitations_tenant_role",
+            ondelete="RESTRICT",
         ),
         Index("ix_org_invitations_tenant_email", "tenant_id", "email"),
         Index(

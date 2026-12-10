@@ -697,3 +697,109 @@ async def test_phase1_live_inv02_rate_limit_role_preservation_suspended_org_and_
                 await get_redis_client().delete(*keys_after)
         await close_redis_client()
         await dispose_database_engine()
+
+
+async def test_rls01_composite_tenant_foreign_keys_block_cross_tenant_refs() -> None:
+    """RLS-01: Composite (tenant_id, role_id/membership_id) FKs block cross-tenant inserts."""
+    from psycopg.errors import ForeignKeyViolation
+    from sqlalchemy.exc import IntegrityError
+
+    await dispose_database_engine()
+    await close_redis_client()
+    get_settings.cache_clear()
+
+    app = create_app()
+    transport = ASGITransport(app=app)
+    suffix = uuid.uuid4().hex[:8]
+    try:
+        async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+            await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "email": f"rls01-{suffix}@example.com",
+                    "password": STRONG_PASSWORD,
+                    "full_name": "RLS01 Owner",
+                },
+            )
+            await client.post(
+                "/api/v1/auth/login",
+                json={"email": f"rls01-{suffix}@example.com", "password": STRONG_PASSWORD},
+            )
+            org_a = await client.post(
+                "/api/v1/organizations",
+                json={"name": "RLS01 A", "slug": f"rls01-a-{suffix}"},
+                headers=_csrf_headers(client),
+            )
+            assert org_a.status_code == 201
+            org_a_id = uuid.UUID(org_a.json()["id"])
+            roles_a = (await client.get("/api/v1/roles")).json()["items"]
+            role_a_id = uuid.UUID(roles_a[0]["id"])
+
+            org_b = await client.post(
+                "/api/v1/organizations",
+                json={"name": "RLS01 B", "slug": f"rls01-b-{suffix}"},
+                headers=_csrf_headers(client),
+            )
+            assert org_b.status_code == 201
+            org_b_id = uuid.UUID(org_b.json()["id"])
+
+        session_factory = get_session_factory()
+        async with session_factory() as db:
+            async with db.begin():
+                await set_tenant_context(db, org_b_id)
+                membership_b_id = (
+                    await db.execute(
+                        text("SELECT id FROM organization_memberships WHERE tenant_id = :tid"),
+                        {"tid": str(org_b_id)},
+                    )
+                ).scalar_one()
+
+                # Cross-tenant role_id in organization_invitations must fail FK check
+                with pytest.raises(IntegrityError) as inv_fk_exc:
+                    async with db.begin_nested():
+                        await db.execute(
+                            text(
+                                """
+                                INSERT INTO organization_invitations
+                                    (id, tenant_id, email, role_id, token_hash, status, expires_at)
+                                VALUES (
+                                    :id, :tid, :email, :role_id, :th,
+                                    'pending', now() + interval '1 day'
+                                )
+                                """
+                            ),
+                            {
+                                "id": str(uuid.uuid4()),
+                                "tid": str(org_b_id),
+                                "email": f"cross-{suffix}@example.com",
+                                "role_id": str(role_a_id),
+                                "th": uuid.uuid4().hex + uuid.uuid4().hex,
+                            },
+                        )
+                assert isinstance(inv_fk_exc.value.orig, ForeignKeyViolation)
+
+                # Cross-tenant role_id in membership_role_assignments must fail FK check
+                with pytest.raises(IntegrityError) as mra_fk_exc:
+                    async with db.begin_nested():
+                        await db.execute(
+                            text(
+                                """
+                                INSERT INTO membership_role_assignments
+                                    (id, tenant_id, membership_id, role_id)
+                                VALUES (:id, :tid, :mid, :rid)
+                                """
+                            ),
+                            {
+                                "id": str(uuid.uuid4()),
+                                "tid": str(org_b_id),
+                                "mid": str(membership_b_id),
+                                "rid": str(role_a_id),
+                            },
+                        )
+                assert isinstance(mra_fk_exc.value.orig, ForeignKeyViolation)
+
+                # Confirm org_a_id != org_b_id
+                assert org_a_id != org_b_id
+    finally:
+        await close_redis_client()
+        await dispose_database_engine()

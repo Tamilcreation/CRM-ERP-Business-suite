@@ -7,6 +7,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     UniqueConstraint,
@@ -45,6 +46,7 @@ class Role(Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMixin, AuditUs
     __tablename__ = "roles"
     __table_args__ = (
         UniqueConstraint("tenant_id", "slug", name="uq_roles_tenant_slug"),
+        UniqueConstraint("tenant_id", "id", name="uq_roles_tenant_id_id"),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -65,6 +67,12 @@ class RolePermission(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
     __tablename__ = "role_permissions"
     __table_args__ = (
         UniqueConstraint("role_id", "permission_id", name="uq_role_permissions_role_perm"),
+        ForeignKeyConstraint(
+            ["tenant_id", "role_id"],
+            ["roles.tenant_id", "roles.id"],
+            name="fk_role_permissions_tenant_role",
+            ondelete="CASCADE",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -75,7 +83,6 @@ class RolePermission(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
     )
     role_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("roles.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -98,6 +105,18 @@ class MembershipRoleAssignment(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
     __tablename__ = "membership_role_assignments"
     __table_args__ = (
         UniqueConstraint("membership_id", "role_id", name="uq_membership_role_unique"),
+        ForeignKeyConstraint(
+            ["tenant_id", "membership_id"],
+            ["organization_memberships.tenant_id", "organization_memberships.id"],
+            name="fk_membership_role_assignments_tenant_membership",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "role_id"],
+            ["roles.tenant_id", "roles.id"],
+            name="fk_membership_role_assignments_tenant_role",
+            ondelete="CASCADE",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -108,13 +127,11 @@ class MembershipRoleAssignment(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
     )
     membership_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("organization_memberships.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     role_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("roles.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
