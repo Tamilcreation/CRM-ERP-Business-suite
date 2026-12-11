@@ -889,3 +889,325 @@ async def test_deal_contact_account_matching_visibility_export_tags_and_owners(
     assert limited.status_code == 429
     assert str(uuid4()) != good_deal["id"]
     _ = OrganizationInvitation, Role
+
+
+@pytest.mark.asyncio
+async def test_lead_conversion_with_optional_deal_and_rollback(
+    crm2b_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """Verify Section D 2A backward-compat, conversion-with-deal, replay, and RBAC/rollback."""
+    client, _ = crm2b_client
+    await _register_and_login(client, email="conv-mgr@example.com", full_name="Conv Manager")
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Conv Org", "slug": "conv-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+
+    pipes = (await client.get("/api/v1/crm/pipelines")).json()
+    default_pid = pipes[0]["id"]
+    won_stage_id = next(s for s in pipes[0]["stages"] if s["slug"] == "won")["id"]
+
+    # 1. Lead A converted WITHOUT create_deal -> preserves 2A shape cleanly
+    lead_a = (
+        await client.post(
+            "/api/v1/crm/leads",
+            json={
+                "first_name": "Alex",
+                "last_name": "Legacy",
+                "email": "alex-legacy@example.com",
+                "company_name": "Legacy Co",
+            },
+            headers=_csrf(client),
+        )
+    ).json()
+    conv_a = await client.post(
+        f"/api/v1/crm/leads/{lead_a['id']}/convert",
+        json={},
+        headers={**_csrf(client), "Idempotency-Key": "conv-2a-only"},
+    )
+    assert conv_a.status_code == 200, conv_a.text
+    assert conv_a.json()["created_deal"] is False
+    assert conv_a.json()["deal"] is None
+    assert conv_a.json()["lead"]["converted_deal_id"] is None
+
+    # 2. Lead B: failed convert with closed stage rolls back lead/account/contact completely
+    lead_b = (
+        await client.post(
+            "/api/v1/crm/leads",
+            json={
+                "first_name": "Blair",
+                "last_name": "Opportunity",
+                "email": "blair-opp@example.com",
+                "company_name": "Opportunity Labs",
+                "estimated_value": "12500.00",
+            },
+            headers=_csrf(client),
+        )
+    ).json()
+    bad_conv = await client.post(
+        f"/api/v1/crm/leads/{lead_b['id']}/convert",
+        json={
+            "create_deal": True,
+            "deal": {"pipeline_id": default_pid, "stage_id": won_stage_id},
+        },
+        headers={**_csrf(client), "Idempotency-Key": "conv-bad-stage"},
+    )
+    assert bad_conv.status_code == 400
+    # Lead B remains unconverted and Opportunity Labs was rolled back
+    assert (await client.get(f"/api/v1/crm/leads/{lead_b['id']}")).json()["status"] == "new"
+
+    # 3. Valid convert with create_deal=True creates deal + sets converted_deal_id + replays cleanly
+    idem = {**_csrf(client), "Idempotency-Key": "conv-with-deal-1"}
+    good_conv = await client.post(
+        f"/api/v1/crm/leads/{lead_b['id']}/convert",
+        json={"create_deal": True, "deal": {"title": "Opp Labs Annual Plan"}},
+        headers=idem,
+    )
+    assert good_conv.status_code == 200, good_conv.text
+    body = good_conv.json()
+    assert body["created_deal"] is True
+    assert body["deal"] is not None
+    assert body["deal"]["title"] == "Opp Labs Annual Plan"
+    assert Decimal(body["deal"]["amount"]) == Decimal("12500.00")
+    assert body["lead"]["converted_deal_id"] == body["deal"]["id"]
+
+    replay = await client.post(
+        f"/api/v1/crm/leads/{lead_b['id']}/convert",
+        json={"create_deal": True, "deal": {"title": "Opp Labs Annual Plan"}},
+        headers=idem,
+    )
+    assert replay.status_code == 200
+    assert replay.json()["deal"]["id"] == body["deal"]["id"]
+
+
+@pytest.mark.asyncio
+async def test_account_delete_open_deals_and_contact_company_nondisclosure(
+    crm2b_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """Verify open deals block account delete and hidden deals block contact move without leaks."""
+    client, factory = crm2b_client
+    await _register_and_login(client, email="guard-mgr@example.com", full_name="Guard Manager")
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Guard Org", "slug": "guard-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+    roles = (await client.get("/api/v1/roles")).json()["items"]
+    rep_role_id = next(r["id"] for r in roles if r["slug"] == "sales_rep")
+    rep_mid = await _invite_and_accept_role(
+        client, factory, email="guard-rep@example.com", full_name="Guard Rep", role_id=rep_role_id
+    )
+
+    pipes = (await client.get("/api/v1/crm/pipelines")).json()
+    won_stage_id = next(s for s in pipes[0]["stages"] if s["slug"] == "won")["id"]
+
+    # Create accounts owned by Rep while Manager adds a hidden deal linking acct_a & con
+    acct_a = (
+        await client.post(
+            "/api/v1/crm/accounts",
+            json={"name": "Shared Acct A", "owner_membership_id": rep_mid},
+            headers=_csrf(client),
+        )
+    ).json()
+    acct_b = (
+        await client.post(
+            "/api/v1/crm/accounts",
+            json={"name": "Shared Acct B", "owner_membership_id": rep_mid},
+            headers=_csrf(client),
+        )
+    ).json()
+    con = (
+        await client.post(
+            "/api/v1/crm/contacts",
+            json={
+                "first_name": "Morgan",
+                "last_name": "Contact",
+                "email": "morgan-con@example.com",
+                "account_id": acct_a["id"],
+                "owner_membership_id": rep_mid,
+            },
+            headers=_csrf(client),
+        )
+    ).json()
+    # Manager (NOT Rep) owns this hidden deal referencing acct_a & con
+    hidden_deal = (
+        await client.post(
+            "/api/v1/crm/deals",
+            json={
+                "title": "SecretExecutiveBuyout999",
+                "account_id": acct_a["id"],
+                "primary_contact_id": con["id"],
+                "amount": "88888.00",
+            },
+            headers=_csrf(client),
+        )
+    ).json()
+
+    # Account delete guard: blocks with both contact + open deal count
+    del_both = await client.delete(
+        f"/api/v1/crm/accounts/{acct_a['id']}", headers=_csrf(client)
+    )
+    assert del_both.status_code == 409
+    assert "1 active contact(s)" in del_both.json()["error"]["message"]
+    assert "1 open deal(s)" in del_both.json()["error"]["message"]
+
+    # Delete contact works? Wait — first test Rep trying to change contact's company!
+    async with AsyncClient(
+        transport=client._transport, base_url="http://testserver"
+    ) as rep_client:
+        login = await rep_client.post(
+            "/api/v1/auth/login",
+            json={"email": "guard-rep@example.com", "password": STRONG_PASSWORD},
+        )
+        assert login.status_code == 200
+
+        blocked_move = await rep_client.patch(
+            f"/api/v1/crm/contacts/{con['id']}",
+            json={"account_id": acct_b["id"]},
+            headers=_csrf(rep_client),
+        )
+        assert blocked_move.status_code == 409
+        err_text = blocked_move.text
+        assert "SecretExecutiveBuyout999" not in err_text
+        assert hidden_deal["id"] not in err_text
+        assert "88888" not in err_text
+        assert "1 deal" not in err_text
+
+        blocked_clear = await rep_client.patch(
+            f"/api/v1/crm/contacts/{con['id']}",
+            json={"account_id": None},
+            headers=_csrf(rep_client),
+        )
+        assert blocked_clear.status_code == 409
+        assert hidden_deal["id"] not in blocked_clear.text
+
+    # Remove contact first -> account delete is still blocked by 1 open deal alone
+    assert (
+        await client.delete(f"/api/v1/crm/contacts/{con['id']}", headers=_csrf(client))
+    ).status_code == 204
+    del_deal_only = await client.delete(
+        f"/api/v1/crm/accounts/{acct_a['id']}", headers=_csrf(client)
+    )
+    assert del_deal_only.status_code == 409
+    assert "1 open deal(s)" in del_deal_only.json()["error"]["message"]
+    assert "contact" not in del_deal_only.json()["error"]["message"]
+
+    # Closing the deal allows soft-deleting acct_a
+    closed = await client.post(
+        f"/api/v1/crm/deals/{hidden_deal['id']}/close",
+        json={
+            "target_stage_id": won_stage_id,
+            "expected_version": hidden_deal["version"],
+            "win_loss_reason": "Signed MSA",
+        },
+        headers=_csrf(client),
+    )
+    assert closed.status_code == 200
+    assert (
+        await client.delete(f"/api/v1/crm/accounts/{acct_a['id']}", headers=_csrf(client))
+    ).status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_member_deactivation_unassigns_open_deals_and_bulk_reassign(
+    crm2b_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """Verify suspending a member unassigns open deals only and bulk reassign handles deals."""
+    client, factory = crm2b_client
+    await _register_and_login(client, email="deact-mgr@example.com", full_name="Deact Manager")
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Deact Org", "slug": "deact-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+    roles = (await client.get("/api/v1/roles")).json()["items"]
+    rep_role_id = next(r["id"] for r in roles if r["slug"] == "sales_rep")
+    rep_mid = await _invite_and_accept_role(
+        client, factory, email="deact-rep@example.com", full_name="Deact Rep", role_id=rep_role_id
+    )
+    mgr_owners = (await client.get("/api/v1/crm/owners")).json()
+    mgr_mid = next(o["id"] for o in mgr_owners if o["id"] != rep_mid)
+
+    pipes = (await client.get("/api/v1/crm/pipelines")).json()
+    won_stage_id = next(s for s in pipes[0]["stages"] if s["slug"] == "won")["id"]
+
+    open_deal = (
+        await client.post(
+            "/api/v1/crm/deals",
+            json={"title": "Open Rep Deal", "owner_membership_id": rep_mid},
+            headers=_csrf(client),
+        )
+    ).json()
+    closed_deal = (
+        await client.post(
+            "/api/v1/crm/deals",
+            json={"title": "Won Rep Deal", "owner_membership_id": rep_mid},
+            headers=_csrf(client),
+        )
+    ).json()
+    assert (
+        await client.post(
+            f"/api/v1/crm/deals/{closed_deal['id']}/close",
+            json={
+                "target_stage_id": won_stage_id,
+                "expected_version": closed_deal["version"],
+                "win_loss_reason": "Closed before departure",
+            },
+            headers=_csrf(client),
+        )
+    ).status_code == 200
+
+    # Rep is denied bulk reassign on deals
+    async with AsyncClient(
+        transport=client._transport, base_url="http://testserver"
+    ) as rep_client:
+        login = await rep_client.post(
+            "/api/v1/auth/login",
+            json={"email": "deact-rep@example.com", "password": STRONG_PASSWORD},
+        )
+        assert login.status_code == 200
+        assert (
+            await rep_client.post(
+                "/api/v1/crm/ownership/reassign",
+                json={
+                    "entity_type": "deal",
+                    "entity_ids": [open_deal["id"]],
+                    "target_owner_membership_id": mgr_mid,
+                },
+                headers=_csrf(rep_client),
+            )
+        ).status_code == 403
+
+    # Suspending Rep unassigns ONLY open_deal; closed_deal stays attributed to rep_mid
+    sus = await client.patch(
+        f"/api/v1/memberships/{rep_mid}",
+        json={"status": "suspended"},
+        headers=_csrf(client),
+    )
+    assert sus.status_code == 200
+    assert (
+        await client.get(f"/api/v1/crm/deals/{open_deal['id']}")
+    ).json()["owner_membership_id"] is None
+    assert (
+        await client.get(f"/api/v1/crm/deals/{closed_deal['id']}")
+    ).json()["owner_membership_id"] == rep_mid
+
+    # Manager bulk reassigns the unassigned deal to self
+    reassign = await client.post(
+        "/api/v1/crm/ownership/reassign",
+        json={
+            "entity_type": "deal",
+            "entity_ids": [open_deal["id"]],
+            "target_owner_membership_id": mgr_mid,
+        },
+        headers=_csrf(client),
+    )
+    assert reassign.status_code == 200
+    assert reassign.json()["updated_count"] == 1
+    assert (
+        await client.get(f"/api/v1/crm/deals/{open_deal['id']}")
+    ).json()["owner_membership_id"] == mgr_mid

@@ -2,6 +2,7 @@
 
 import re
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, cast
 from uuid import UUID
 
@@ -31,6 +32,7 @@ from app.modules.crm.models import (
     CrmAccountTag,
     CrmContact,
     CrmContactTag,
+    CrmDeal,
     CrmDealTag,
     CrmLead,
     CrmLeadSource,
@@ -48,6 +50,7 @@ from app.modules.crm.schemas import (
     ContactRead,
     ContactUpdate,
     CrmOwnerRead,
+    DealRead,
     DuplicateWarningRead,
     LeadConvertRequest,
     LeadConvertResponse,
@@ -465,10 +468,27 @@ async def delete_account(
             )
         ).scalar_one()
     )
+    open_deals = int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(CrmDeal)
+                .where(
+                    CrmDeal.tenant_id == principal.active_organization_id,
+                    CrmDeal.account_id == account.id,
+                    CrmDeal.deleted_at.is_(None),
+                    CrmDeal.closed_at.is_(None),
+                )
+            )
+        ).scalar_one()
+    )
+    blockers: list[str] = []
     if active_contacts > 0:
-        raise ConflictError(
-            f"Cannot delete account while it has {active_contacts} active contact(s)."
-        )
+        blockers.append(f"{active_contacts} active contact(s)")
+    if open_deals > 0:
+        blockers.append(f"{open_deals} open deal(s)")
+    if blockers:
+        raise ConflictError(f"Cannot delete account while it has {' and '.join(blockers)}.")
 
     account.deleted_at = datetime.now(UTC)
     account.updated_by = principal.user_id
@@ -617,8 +637,29 @@ async def update_contact(
     request: Request | None = None,
 ) -> CrmContact:
     contact = await get_contact(session, principal=principal, contact_id=contact_id)
-    if payload.account_id is not None:
-        await get_account(session, principal=principal, account_id=payload.account_id)
+    if "account_id" in payload.model_fields_set:
+        if payload.account_id is not None:
+            await get_account(session, principal=principal, account_id=payload.account_id)
+        if payload.account_id != contact.account_id:
+            # Check tenant-wide non-deleted deals without disclosing hidden counts/details
+            conflicting_deal = (
+                await session.execute(
+                    select(CrmDeal.id)
+                    .where(
+                        CrmDeal.tenant_id == principal.active_organization_id,
+                        CrmDeal.primary_contact_id == contact.id,
+                        CrmDeal.deleted_at.is_(None),
+                        CrmDeal.account_id.is_not(None),
+                        CrmDeal.account_id.is_distinct_from(payload.account_id),
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if conflicting_deal is not None:
+                raise ConflictError(
+                    "Cannot change contact company while linked deals reference this contact "
+                    "under another company."
+                )
     changed = _apply_patch_fields(
         contact,
         payload,
@@ -1502,9 +1543,11 @@ async def convert_lead(
     idempotency_key: str | None,
     request: Request | None = None,
 ) -> LeadConvertResponse:
-    """Atomically convert a lead into a contact and account (2A) per Section D lock order."""
+    """Atomically convert a lead into account, contact, and optional deal (Section D)."""
     if not idempotency_key or not idempotency_key.strip():
         raise BadRequestError("Idempotency-Key header is required for lead conversion.")
+    if payload.create_deal and "crm:deals:create" not in principal.permissions:
+        raise ForbiddenError("Creating a deal during conversion requires crm:deals:create.")
 
     tenant_id = principal.active_organization_id
     idem_id, replay = await begin_idempotency(
@@ -1620,12 +1663,80 @@ async def convert_lead(
             ) from exc
         created_contact = True
 
+    # Lock order 5 (2B): optional deal creation when create_deal=true
+    created_deal = False
+    deal_obj: CrmDeal | None = None
+    if payload.create_deal:
+        if contact.account_id is not None and contact.account_id != account.id:
+            raise BadRequestError(
+                "Target contact belongs to a different account than the converted account."
+            )
+        from app.modules.crm.deals_service import (
+            next_stage_bottom_rank,
+            resolve_open_pipeline_and_stage,
+        )
+
+        deal_cfg = payload.deal
+        pipeline, stage = await resolve_open_pipeline_and_stage(
+            session,
+            tenant_id=tenant_id,
+            pipeline_id=deal_cfg.pipeline_id if deal_cfg else None,
+            stage_id=deal_cfg.stage_id if deal_cfg else None,
+        )
+        default_title = f"{account.name} — {lead.first_name} {lead.last_name}".strip()[:200]
+        deal_title = (
+            deal_cfg.title.strip() if deal_cfg and deal_cfg.title else default_title
+        )
+        deal_amount = (
+            deal_cfg.amount
+            if deal_cfg and deal_cfg.amount is not None
+            else (lead.estimated_value if lead.estimated_value is not None else Decimal("0.00"))
+        )
+        deal_currency = (
+            deal_cfg.currency if deal_cfg and deal_cfg.currency else lead.currency
+        )
+        deal_rank = await next_stage_bottom_rank(
+            session, tenant_id=tenant_id, pipeline_id=pipeline.id, stage_id=stage.id
+        )
+        deal_obj = CrmDeal(
+            tenant_id=tenant_id,
+            pipeline_id=pipeline.id,
+            stage_id=stage.id,
+            account_id=account.id,
+            primary_contact_id=contact.id,
+            owner_membership_id=owner_id,
+            branch_id=lead.branch_id,
+            title=deal_title,
+            amount=deal_amount,
+            currency=deal_currency,
+            expected_close_date=deal_cfg.expected_close_date if deal_cfg else None,
+            kanban_rank=deal_rank,
+            version=1,
+            created_by=principal.user_id,
+            updated_by=principal.user_id,
+        )
+        session.add(deal_obj)
+        await session.flush()
+        created_deal = True
+        await record_audit_event(
+            session,
+            tenant_id=tenant_id,
+            action="crm.deal.created",
+            resource_type="crm_deal",
+            resource_id=deal_obj.id,
+            actor_user_id=principal.user_id,
+            actor_membership_id=principal.membership_id,
+            request=request,
+            metadata={"source_lead_id": str(lead.id), "pipeline_id": str(pipeline.id)},
+        )
+
     # Finalize lead conversion
     lead.status = LeadStatus.CONVERTED.value
     lead.converted_at = datetime.now(UTC)
     lead.converted_by_membership_id = principal.membership_id
     lead.converted_account_id = account.id
     lead.converted_contact_id = contact.id
+    lead.converted_deal_id = deal_obj.id if deal_obj is not None else None
     if lead.owner_membership_id is None:
         lead.owner_membership_id = owner_id
     lead.updated_by = principal.user_id
@@ -1643,21 +1754,27 @@ async def convert_lead(
         metadata={
             "converted_account_id": str(account.id),
             "converted_contact_id": str(contact.id),
+            "converted_deal_id": str(deal_obj.id) if deal_obj is not None else None,
             "created_account": created_account,
             "created_contact": created_contact,
+            "created_deal": created_deal,
         },
     )
 
     await session.refresh(lead)
     await session.refresh(account)
     await session.refresh(contact)
+    if deal_obj is not None:
+        await session.refresh(deal_obj)
 
     result = LeadConvertResponse(
         lead=LeadRead.model_validate(lead),
         account=AccountRead.model_validate(account),
         contact=ContactRead.model_validate(contact),
+        deal=DealRead.model_validate(deal_obj) if deal_obj is not None else None,
         created_account=created_account,
         created_contact=created_contact,
+        created_deal=created_deal,
     )
     await complete_idempotency(
         session,
@@ -1715,10 +1832,28 @@ async def unassign_crm_records_for_membership(
             .values(owner_membership_id=None, updated_by=actor_user_id)
         ),
     )
+    deals_res = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(CrmDeal)
+            .where(
+                CrmDeal.tenant_id == tenant_id,
+                CrmDeal.owner_membership_id == target_membership_id,
+                CrmDeal.deleted_at.is_(None),
+                CrmDeal.closed_at.is_(None),
+            )
+            .values(
+                owner_membership_id=None,
+                updated_by=actor_user_id,
+                version=CrmDeal.version + 1,
+            )
+        ),
+    )
     counts = {
         "leads": int(leads_res.rowcount or 0),
         "accounts": int(accounts_res.rowcount or 0),
         "contacts": int(contacts_res.rowcount or 0),
+        "deals": int(deals_res.rowcount or 0),
     }
     if any(counts.values()):
         await record_audit_event(
@@ -1742,10 +1877,13 @@ async def bulk_reassign_ownership(
     payload: BulkOwnershipReassignRequest,
     request: Request | None = None,
 ) -> BulkOwnershipReassignResponse:
-    """Reassign ownership of leads, accounts, or contacts in one locked transaction."""
-    required_perm = (
-        "crm:leads:assign" if payload.entity_type == "lead" else "crm:accounts:assign"
-    )
+    """Reassign ownership of leads, accounts, contacts, or deals in one locked transaction."""
+    required_perm = {
+        "lead": "crm:leads:assign",
+        "account": "crm:accounts:assign",
+        "contact": "crm:accounts:assign",
+        "deal": "crm:deals:assign",
+    }[payload.entity_type]
     if required_perm not in principal.permissions:
         raise ForbiddenError(f"Missing required permission: {required_perm}")
 
@@ -1757,7 +1895,7 @@ async def bulk_reassign_ownership(
     )
 
     unique_ids = sorted(set(payload.entity_ids), key=str)
-    locked_rows: list[CrmLead | CrmAccount | CrmContact]
+    locked_rows: list[CrmLead | CrmAccount | CrmContact | CrmDeal]
     if payload.entity_type == "lead":
         locked_rows = list(
             (
@@ -1793,7 +1931,7 @@ async def bulk_reassign_ownership(
             .scalars()
             .all()
         )
-    else:
+    elif payload.entity_type == "contact":
         locked_rows = list(
             (
                 await session.execute(
@@ -1810,10 +1948,29 @@ async def bulk_reassign_ownership(
             .scalars()
             .all()
         )
+    else:
+        locked_rows = list(
+            (
+                await session.execute(
+                    select(CrmDeal)
+                    .where(
+                        CrmDeal.tenant_id == tenant_id,
+                        CrmDeal.id.in_(unique_ids),
+                        CrmDeal.deleted_at.is_(None),
+                    )
+                    .order_by(CrmDeal.id.asc())
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
 
     for row in locked_rows:
         row.owner_membership_id = payload.target_owner_membership_id
         row.updated_by = principal.user_id
+        if isinstance(row, CrmDeal):
+            row.version += 1
 
     await session.flush()
     await record_audit_event(
