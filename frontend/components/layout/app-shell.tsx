@@ -1,12 +1,15 @@
 "use client";
 
 import {
+  Briefcase,
   Building2,
+  Contact,
   LayoutDashboard,
   LogOut,
   Menu,
   ScrollText,
   ShieldCheck,
+  Target,
   UserCircle2,
   Users,
 } from "lucide-react";
@@ -27,28 +30,60 @@ interface NavItem {
   requiredPermission?: string;
 }
 
-const NAVIGATION_ITEMS: NavItem[] = [
-  { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Organizations", href: "/settings/organizations", icon: Building2 },
+interface NavSection {
+  title?: string;
+  items: NavItem[];
+}
+
+const NAVIGATION_SECTIONS: NavSection[] = [
   {
-    label: "Users & Invites",
-    href: "/settings/users",
-    icon: Users,
-    requiredPermission: "users:membership:read",
+    items: [
+      { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
+      { label: "Organizations", href: "/settings/organizations", icon: Building2 },
+      {
+        label: "Users & Invites",
+        href: "/settings/users",
+        icon: Users,
+        requiredPermission: "users:membership:read",
+      },
+      {
+        label: "Roles & RBAC",
+        href: "/settings/roles",
+        icon: ShieldCheck,
+        requiredPermission: "rbac:role:read",
+      },
+      {
+        label: "Audit Logs",
+        href: "/settings/audit-logs",
+        icon: ScrollText,
+        requiredPermission: "audit:log:read",
+      },
+      { label: "Profile & Sessions", href: "/settings/profile", icon: UserCircle2 },
+    ],
   },
   {
-    label: "Roles & RBAC",
-    href: "/settings/roles",
-    icon: ShieldCheck,
-    requiredPermission: "rbac:role:read",
+    title: "CRM",
+    items: [
+      {
+        label: "Leads",
+        href: "/crm/leads",
+        icon: Target,
+        requiredPermission: "crm:leads:read",
+      },
+      {
+        label: "Contacts",
+        href: "/crm/contacts",
+        icon: Contact,
+        requiredPermission: "crm:contacts:read",
+      },
+      {
+        label: "Companies",
+        href: "/crm/accounts",
+        icon: Briefcase,
+        requiredPermission: "crm:accounts:read",
+      },
+    ],
   },
-  {
-    label: "Audit Logs",
-    href: "/settings/audit-logs",
-    icon: ScrollText,
-    requiredPermission: "audit:log:read",
-  },
-  { label: "Profile & Sessions", href: "/settings/profile", icon: UserCircle2 },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -104,26 +139,44 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Button>
         </div>
 
-        <nav className="flex-1 space-y-1 p-2">
-          {NAVIGATION_ITEMS.filter(
-            (item) => !item.requiredPermission || hasPermission(item.requiredPermission)
-          ).map((item) => {
-            const Icon = item.icon;
-            const isActive = pathname === item.href;
+        <nav className="flex-1 space-y-4 overflow-y-auto p-2" aria-label="Workspace Navigation">
+          {NAVIGATION_SECTIONS.map((section, idx) => {
+            const visibleItems = section.items.filter(
+              (item) => !item.requiredPermission || hasPermission(item.requiredPermission)
+            );
+            if (visibleItems.length === 0) {
+              return null;
+            }
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
-                  isActive
-                    ? "bg-accent font-medium text-accent-foreground"
-                    : "text-muted-foreground"
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                {!sidebarCollapsed ? <span>{item.label}</span> : null}
-              </Link>
+              <div key={section.title ?? `section-${idx}`} className="space-y-1">
+                {section.title && !sidebarCollapsed ? (
+                  <p className="px-2.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {section.title}
+                  </p>
+                ) : null}
+                {visibleItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    pathname === item.href ||
+                    (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      aria-current={isActive ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
+                        isActive
+                          ? "bg-accent font-medium text-accent-foreground"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      {!sidebarCollapsed ? <span>{item.label}</span> : null}
+                    </Link>
+                  );
+                })}
+              </div>
             );
           })}
         </nav>
