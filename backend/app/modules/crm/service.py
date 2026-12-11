@@ -101,6 +101,24 @@ def escape_csv_cell(value: object) -> str:
     return text
 
 
+def _apply_patch_fields(
+    target: Any,
+    payload: Any,
+    fields: tuple[str, ...],
+) -> list[str]:
+    """Apply explicitly supplied PATCH fields using Pydantic model_fields_set."""
+    changed: list[str] = []
+    for field in fields:
+        if field not in payload.model_fields_set:
+            continue
+        val = getattr(payload, field)
+        if isinstance(val, str):
+            val = val.strip()
+        setattr(target, field, val)
+        changed.append(field)
+    return changed
+
+
 async def _default_org_currency(session: AsyncSession, tenant_id: UUID) -> str:
     row = (
         await session.execute(
@@ -441,22 +459,21 @@ async def update_account(
             session, tenant_id=principal.active_organization_id, branch_id=payload.branch_id
         )
 
-    changed: list[str] = []
-    for field in (
-        "name",
-        "industry",
-        "website",
-        "phone",
-        "billing_address",
-        "annual_revenue",
-        "currency",
-        "branch_id",
-    ):
-        val = getattr(payload, field)
-        if val is not None:
-            setattr(account, field, val.strip() if isinstance(val, str) else val)
-            changed.append(field)
-    if payload.status is not None:
+    changed = _apply_patch_fields(
+        account,
+        payload,
+        (
+            "name",
+            "industry",
+            "website",
+            "phone",
+            "billing_address",
+            "annual_revenue",
+            "currency",
+            "branch_id",
+        ),
+    )
+    if "status" in payload.model_fields_set and payload.status is not None:
         account.status = payload.status.value
         changed.append("status")
 
@@ -655,14 +672,13 @@ async def update_contact(
     contact = await get_contact(session, principal=principal, contact_id=contact_id)
     if payload.account_id is not None:
         await get_account(session, principal=principal, account_id=payload.account_id)
-    changed: list[str] = []
-    for field in ("first_name", "last_name", "phone", "job_title", "account_id", "is_primary"):
-        val = getattr(payload, field)
-        if val is not None:
-            setattr(contact, field, val.strip() if isinstance(val, str) else val)
-            changed.append(field)
-    if payload.email is not None:
-        contact.email = _normalize_email(str(payload.email))
+    changed = _apply_patch_fields(
+        contact,
+        payload,
+        ("first_name", "last_name", "phone", "job_title", "account_id", "is_primary"),
+    )
+    if "email" in payload.model_fields_set:
+        contact.email = _normalize_email(str(payload.email)) if payload.email is not None else None
         changed.append("email")
     contact.updated_by = principal.user_id
     try:
@@ -1007,8 +1023,30 @@ async def update_lead(
     if lead.status == LeadStatus.CONVERTED.value:
         raise ConflictError("Converted leads are immutable and cannot be edited.")
 
+    if "source_id" in payload.model_fields_set and payload.source_id is not None:
+        src = (
+            await session.execute(
+                select(CrmLeadSource.id).where(
+                    CrmLeadSource.tenant_id == principal.active_organization_id,
+                    CrmLeadSource.id == payload.source_id,
+                    CrmLeadSource.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if src is None:
+            raise BadRequestError("Lead source not found in this organization.")
+
+    if "branch_id" in payload.model_fields_set and payload.branch_id is not None:
+        await _validate_branch(
+            session, tenant_id=principal.active_organization_id, branch_id=payload.branch_id
+        )
+
     changed: list[str] = []
-    if payload.status is not None and payload.status.value != lead.status:
+    if (
+        "status" in payload.model_fields_set
+        and payload.status is not None
+        and payload.status.value != lead.status
+    ):
         current_status = LeadStatus(lead.status)
         if payload.status not in ALLOWED_LEAD_TRANSITIONS[current_status]:
             raise BadRequestError(
@@ -1021,24 +1059,26 @@ async def update_lead(
             lead.disqualification_reason = None
         changed.append("status")
 
-    for field in (
-        "first_name",
-        "last_name",
-        "phone",
-        "company_name",
-        "job_title",
-        "source_id",
-        "branch_id",
-        "estimated_value",
-        "currency",
-        "disqualification_reason",
-    ):
-        val = getattr(payload, field)
-        if val is not None:
-            setattr(lead, field, val.strip() if isinstance(val, str) else val)
-            changed.append(field)
-    if payload.email is not None:
-        lead.email = _normalize_email(str(payload.email))
+    changed.extend(
+        _apply_patch_fields(
+            lead,
+            payload,
+            (
+                "first_name",
+                "last_name",
+                "phone",
+                "company_name",
+                "job_title",
+                "source_id",
+                "branch_id",
+                "estimated_value",
+                "currency",
+                "disqualification_reason",
+            ),
+        )
+    )
+    if "email" in payload.model_fields_set:
+        lead.email = _normalize_email(str(payload.email)) if payload.email is not None else None
         changed.append("email")
 
     lead.updated_by = principal.user_id

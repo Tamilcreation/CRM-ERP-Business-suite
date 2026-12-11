@@ -556,3 +556,134 @@ async def test_export_leads_csv_escapes_all_formula_prefixes(
         "'\rCrInject",
     ):
         assert expected in cells
+
+
+@pytest.mark.asyncio
+async def test_patch_clears_optional_fields_preserves_omitted_and_rejects_required_null(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """PATCH on leads, accounts, and contacts uses model_fields_set semantics."""
+    client, _ = crm_client
+    await _register_and_login(
+        client, email="patch-null@example.com", full_name="Patch Null User"
+    )
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Patch Org", "slug": "patch-null-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+    source_id = (await client.get("/api/v1/crm/lead-sources")).json()[0]["id"]
+
+    # 1. Lead PATCH
+    lead = await client.post(
+        "/api/v1/crm/leads",
+        json={
+            "first_name": "Pat",
+            "last_name": "Nullable",
+            "email": "pat@null.example.com",
+            "phone": "+1-555-1111",
+            "company_name": "Old Co",
+            "job_title": "Director",
+            "source_id": source_id,
+            "estimated_value": "500.00",
+        },
+        headers=_csrf(client),
+    )
+    assert lead.status_code == 201
+    lead_id = lead.json()["id"]
+
+    lead_patch = await client.patch(
+        f"/api/v1/crm/leads/{lead_id}",
+        json={"phone": None, "company_name": None, "email": None, "source_id": None},
+        headers=_csrf(client),
+    )
+    assert lead_patch.status_code == 200
+    body = lead_patch.json()
+    assert body["phone"] is None
+    assert body["company_name"] is None
+    assert body["email"] is None
+    assert body["source_id"] is None
+    # Omitted fields stay unchanged
+    assert body["first_name"] == "Pat"
+    assert body["job_title"] == "Director"
+    assert body["estimated_value"] == "500.00"
+    # Required fields reject explicit null
+    for bad_field in ("first_name", "last_name", "status", "currency"):
+        bad = await client.patch(
+            f"/api/v1/crm/leads/{lead_id}",
+            json={bad_field: None},
+            headers=_csrf(client),
+        )
+        assert bad.status_code == 422
+
+    # 2. Account PATCH
+    acct = await client.post(
+        "/api/v1/crm/accounts",
+        json={
+            "name": "Acme Clear",
+            "industry": "Software",
+            "website": "https://acme.example.com",
+            "phone": "+1-555-2222",
+            "annual_revenue": "10000.00",
+        },
+        headers=_csrf(client),
+    )
+    assert acct.status_code == 201
+    acct_id = acct.json()["id"]
+
+    acct_patch = await client.patch(
+        f"/api/v1/crm/accounts/{acct_id}",
+        json={"industry": None, "website": None, "annual_revenue": None},
+        headers=_csrf(client),
+    )
+    assert acct_patch.status_code == 200
+    acct_body = acct_patch.json()
+    assert acct_body["industry"] is None
+    assert acct_body["website"] is None
+    assert acct_body["annual_revenue"] is None
+    assert acct_body["name"] == "Acme Clear"
+    assert acct_body["phone"] == "+1-555-2222"
+    for bad_field in ("name", "billing_address", "currency", "status"):
+        bad = await client.patch(
+            f"/api/v1/crm/accounts/{acct_id}",
+            json={bad_field: None},
+            headers=_csrf(client),
+        )
+        assert bad.status_code == 422
+
+    # 3. Contact PATCH
+    contact = await client.post(
+        "/api/v1/crm/contacts",
+        json={
+            "first_name": "Con",
+            "last_name": "Tact",
+            "email": "con@tact.example.com",
+            "phone": "+1-555-3333",
+            "job_title": "VP",
+            "account_id": acct_id,
+        },
+        headers=_csrf(client),
+    )
+    assert contact.status_code == 201
+    contact_id = contact.json()["id"]
+
+    contact_patch = await client.patch(
+        f"/api/v1/crm/contacts/{contact_id}",
+        json={"email": None, "phone": None, "account_id": None},
+        headers=_csrf(client),
+    )
+    assert contact_patch.status_code == 200
+    c_body = contact_patch.json()
+    assert c_body["email"] is None
+    assert c_body["phone"] is None
+    assert c_body["account_id"] is None
+    assert c_body["first_name"] == "Con"
+    assert c_body["job_title"] == "VP"
+    for bad_field in ("first_name", "last_name", "is_primary"):
+        bad = await client.patch(
+            f"/api/v1/crm/contacts/{contact_id}",
+            json={bad_field: None},
+            headers=_csrf(client),
+        )
+        assert bad.status_code == 422

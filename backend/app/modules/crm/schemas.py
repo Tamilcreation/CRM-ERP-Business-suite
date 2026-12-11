@@ -6,6 +6,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import EmailStr, Field, field_validator
+from pydantic_core import PydanticCustomError
 
 from app.common.schemas import BaseSchema
 from app.modules.crm.models import AccountStatus, LeadStatus
@@ -17,6 +18,13 @@ _ISO_4217_CURRENCIES = frozenset(
         "USD", "ZAR",
     }
 )
+
+
+def _reject_explicit_null(value: Any) -> Any:
+    """Reject JSON null on non-nullable PATCH fields while still permitting omission."""
+    if value is None:
+        raise PydanticCustomError("null_not_allowed", "Field cannot be null.")
+    return value
 
 
 def validate_iso_currency(value: str | None) -> str | None:
@@ -78,6 +86,11 @@ class AccountUpdate(BaseSchema):
     status: AccountStatus | None = None
     branch_id: UUID | None = None
 
+    @field_validator("name", "billing_address", "currency", "status", mode="before")
+    @classmethod
+    def _non_null_required(cls, v: Any) -> Any:
+        return _reject_explicit_null(v)
+
     @field_validator("currency")
     @classmethod
     def _check_currency(cls, v: str | None) -> str | None:
@@ -120,6 +133,11 @@ class ContactUpdate(BaseSchema):
     job_title: str | None = Field(default=None, max_length=120)
     account_id: UUID | None = None
     is_primary: bool | None = None
+
+    @field_validator("first_name", "last_name", "is_primary", mode="before")
+    @classmethod
+    def _non_null_required(cls, v: Any) -> Any:
+        return _reject_explicit_null(v)
 
 
 class ContactRead(BaseSchema):
@@ -177,6 +195,11 @@ class LeadUpdate(BaseSchema):
     estimated_value: Decimal | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     disqualification_reason: str | None = Field(default=None, max_length=255)
+
+    @field_validator("first_name", "last_name", "status", "currency", mode="before")
+    @classmethod
+    def _non_null_required(cls, v: Any) -> Any:
+        return _reject_explicit_null(v)
 
     @field_validator("currency")
     @classmethod
