@@ -94,6 +94,10 @@ describe("CRM 2A foundation", () => {
     const orgBContext = makeAuthContext("org-b", ["crm:leads:read"]);
 
     queryClient.setQueryData(AUTH_QUERY_KEY, orgAContext);
+    const oldDealKey = ["crm", "org-a", "deals", "old-deal"];
+    const oldBoardKey = ["crm", "org-a", "kanban", "old-pipeline"];
+    queryClient.setQueryData(oldDealKey, { title: "Old tenant deal" });
+    queryClient.setQueryData(oldBoardKey, { columns: [{ deals: ["Old tenant deal"] }] });
     document.cookie = "bs_csrf_token=csrf-123; path=/";
 
     const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -162,6 +166,8 @@ describe("CRM 2A foundation", () => {
       expect(screen.getByTestId("active-org")).toHaveTextContent("org-b");
       expect(screen.getByTestId("lead-name")).toHaveTextContent("LeadInorg-b");
     });
+    expect(queryClient.getQueryData(oldDealKey)).toBeUndefined();
+    expect(queryClient.getQueryData(oldBoardKey)).toBeUndefined();
     expect(queryClient.getQueryData(crmQueryKeys.leads("org-a", {}))).toBeUndefined();
   });
 

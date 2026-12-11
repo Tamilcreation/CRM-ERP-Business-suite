@@ -34,11 +34,14 @@ export function useAuth() {
 
   const switchOrgMutation = useMutation({
     mutationFn: (orgId: string) => switchActiveOrganization(orgId),
+    onMutate: () => queryClient.cancelQueries({
+      predicate: (query) => query.queryKey[0] !== "auth",
+    }),
     onSuccess: (updated) => {
-      queryClient.setQueryData(AUTH_QUERY_KEY, updated);
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== "auth",
       });
+      queryClient.setQueryData(AUTH_QUERY_KEY, updated);
     },
   });
 

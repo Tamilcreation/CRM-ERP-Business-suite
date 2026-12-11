@@ -7,10 +7,12 @@ import { useAuth } from "@/hooks/use-auth";
 
 export function CrmRouteGuard({
   permission,
+  alternativePermission,
   title,
   children,
 }: {
   permission: string;
+  alternativePermission?: string;
   title: string;
   children: ReactNode;
 }) {
@@ -25,7 +27,7 @@ export function CrmRouteGuard({
     );
   }
 
-  if (!hasPermission(permission)) {
+  if (!hasPermission(permission) && !(alternativePermission && hasPermission(alternativePermission))) {
     return <CrmAccessDenied title={title} requiredPermission={permission} />;
   }
 

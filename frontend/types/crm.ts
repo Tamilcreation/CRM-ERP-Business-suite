@@ -7,7 +7,7 @@ export type LeadStatus =
 
 export type AccountStatus = "active" | "inactive";
 
-export type CrmTagEntityType = "lead" | "account" | "contact";
+export type CrmTagEntityType = "lead" | "account" | "contact" | "deal";
 
 export interface LeadSource {
   id: string;
@@ -134,6 +134,7 @@ export interface CrmLead {
   converted_by_membership_id: string | null;
   converted_account_id: string | null;
   converted_contact_id: string | null;
+  converted_deal_id?: string | null;
   created_at: string;
   updated_at: string;
   duplicate_warnings: DuplicateWarning[];
@@ -174,6 +175,15 @@ export interface LeadConvertPayload {
   account_name?: string | null;
   existing_contact_id?: string | null;
   contact_is_primary?: boolean;
+  create_deal?: boolean;
+  deal?: {
+    title?: string;
+    pipeline_id?: string;
+    stage_id?: string;
+    amount?: string;
+    currency?: string;
+    expected_close_date?: string;
+  };
 }
 
 export interface LeadConvertResponse {
@@ -182,6 +192,8 @@ export interface LeadConvertResponse {
   contact: CrmContact;
   created_account: boolean;
   created_contact: boolean;
+  deal?: import("@/services/deals").Deal | null;
+  created_deal?: boolean;
 }
 
 export interface CrmTag {

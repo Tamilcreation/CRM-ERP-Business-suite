@@ -2,6 +2,7 @@
 
 import {
   Briefcase,
+  Handshake,
   Building2,
   Contact,
   LayoutDashboard,
@@ -83,6 +84,18 @@ const NAVIGATION_SECTIONS: NavSection[] = [
         href: "/crm/accounts",
         icon: Briefcase,
         requiredPermission: "crm:accounts:read",
+      },
+      {
+        label: "Deals",
+        href: "/crm/deals",
+        icon: Handshake,
+        requiredAnyPermissions: ["crm:deals:read", "crm:deals:read_all"],
+      },
+      {
+        label: "Pipelines",
+        href: "/crm/settings/pipelines",
+        icon: SlidersHorizontal,
+        requiredPermission: "crm:pipelines:manage",
       },
       {
         label: "Sources & Tags",
@@ -246,7 +259,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-6">{children}</main>
+        <main key={context?.active_organization?.id} className="flex-1 p-6">
+          {isSwitchingOrganization ? <p role="status">Switching organization...</p> : children}
+        </main>
       </div>
     </div>
   );

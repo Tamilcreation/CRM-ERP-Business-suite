@@ -116,6 +116,13 @@ describe("Permission-aware CRM navigation and direct access guards", () => {
     expect(screen.queryByRole("link", { name: "Contacts" })).not.toBeInTheDocument();
   });
 
+  it("shows deals and hides pipeline settings for a Sales Rep", () => {
+    mockPermissions(["crm:deals:read", "crm:deals:close"]);
+    render(<AppShell><div>Body</div></AppShell>);
+    expect(screen.getByRole("link", { name: "Deals" })).toHaveAttribute("href", "/crm/deals");
+    expect(screen.queryByRole("link", { name: "Pipelines" })).not.toBeInTheDocument();
+  });
+
   it("shows explicit access-restricted message on direct URL access without permission", () => {
     mockPermissions(["crm:contacts:read"]);
     const client = new QueryClient({
