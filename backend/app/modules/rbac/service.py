@@ -102,7 +102,9 @@ async def bootstrap_organization_roles(
         tenant_id=tenant_id,
         name="Sales Manager",
         slug="sales_manager",
-        description="Manages all tenant CRM leads, accounts, contacts, assignments, and exports.",
+        description=(
+            "Manages all tenant CRM leads, accounts, contacts, pipelines, deals, and exports."
+        ),
         is_system=True,
         created_by=actor_user_id,
         updated_by=actor_user_id,
@@ -111,7 +113,7 @@ async def bootstrap_organization_roles(
         tenant_id=tenant_id,
         name="Sales Rep",
         slug="sales_rep",
-        description="Manages own CRM records and claims unassigned leads.",
+        description="Manages own CRM records, closes own deals, and claims unassigned leads.",
         is_system=True,
         created_by=actor_user_id,
         updated_by=actor_user_id,
@@ -150,13 +152,13 @@ async def bootstrap_organization_roles(
     return admin_role, member_role
 
 
-async def backfill_organization_rbac_2a(
+async def _sync_default_crm_roles(
     session: AsyncSession,
     *,
     tenant_id: UUID,
     actor_user_id: UUID | None = None,
 ) -> dict[str, int]:
-    """Idempotently grant 2A CRM permissions to existing org admin and CRM roles."""
+    """Idempotently ensure default CRM roles exist and hold current catalog grants."""
     await set_tenant_context(session, tenant_id)
     perm_map = await ensure_permissions_seeded(session)
 
@@ -179,13 +181,13 @@ async def backfill_organization_rbac_2a(
         (
             "sales_manager",
             "Sales Manager",
-            "Manages all tenant CRM leads, accounts, contacts, assignments, and exports.",
+            "Manages all tenant CRM leads, accounts, contacts, pipelines, deals, and exports.",
             SALES_MANAGER_PERMISSION_CODES,
         ),
         (
             "sales_rep",
             "Sales Rep",
-            "Manages own CRM records and claims unassigned leads.",
+            "Manages own CRM records, closes own deals, and claims unassigned leads.",
             SALES_REP_PERMISSION_CODES,
         ),
         (
@@ -241,6 +243,34 @@ async def backfill_organization_rbac_2a(
 
     await session.flush()
     return {"roles_created": roles_created, "grants_added": grants_added}
+
+
+async def backfill_organization_rbac_2a(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID | None = None,
+) -> dict[str, int]:
+    """Idempotently grant 2A CRM permissions to existing org admin and CRM roles."""
+    return await _sync_default_crm_roles(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+    )
+
+
+async def backfill_organization_rbac_2b(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID | None = None,
+) -> dict[str, int]:
+    """Idempotently grant 2B CRM permissions to existing org admin and CRM roles."""
+    return await _sync_default_crm_roles(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+    )
 
 
 async def get_membership_effective_permissions(

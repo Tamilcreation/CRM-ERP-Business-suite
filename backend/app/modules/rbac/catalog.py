@@ -179,7 +179,57 @@ CRM_2A_PERMISSIONS: tuple[PermissionSpec, ...] = (
     ),
 )
 
-ALL_PERMISSIONS: tuple[PermissionSpec, ...] = PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS
+CRM_2B_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "crm:pipelines:manage",
+        "crm",
+        "pipelines",
+        "manage",
+        "Create, update, reorder, archive, and delete CRM pipelines and stages.",
+    ),
+    PermissionSpec("crm:deals:read", "crm", "deals", "read", "View owned CRM deals."),
+    PermissionSpec(
+        "crm:deals:read_all", "crm", "deals", "read_all", "View all tenant CRM deals."
+    ),
+    PermissionSpec("crm:deals:create", "crm", "deals", "create", "Create CRM deals."),
+    PermissionSpec("crm:deals:update", "crm", "deals", "update", "Update CRM deal fields."),
+    PermissionSpec("crm:deals:delete", "crm", "deals", "delete", "Soft-delete CRM deals."),
+    PermissionSpec(
+        "crm:deals:assign", "crm", "deals", "assign", "Reassign CRM deal ownership."
+    ),
+    PermissionSpec(
+        "crm:deals:move_stage",
+        "crm",
+        "deals",
+        "move_stage",
+        "Move open CRM deals across open pipeline stages.",
+    ),
+    PermissionSpec(
+        "crm:deals:close",
+        "crm",
+        "deals",
+        "close",
+        "Close open CRM deals as won or lost with a win/loss reason.",
+    ),
+    PermissionSpec(
+        "crm:deals:reopen",
+        "crm",
+        "deals",
+        "reopen",
+        "Reopen closed CRM deals back into an open pipeline stage.",
+    ),
+    PermissionSpec(
+        "crm:deals:export",
+        "crm",
+        "deals",
+        "export",
+        "Export visible CRM deals to CSV.",
+    ),
+)
+
+ALL_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS
+)
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
 
@@ -214,6 +264,17 @@ SALES_MANAGER_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + 
     "crm:contacts:delete",
     "crm:lead_sources:manage",
     "crm:tags:manage",
+    "crm:pipelines:manage",
+    "crm:deals:read",
+    "crm:deals:read_all",
+    "crm:deals:create",
+    "crm:deals:update",
+    "crm:deals:delete",
+    "crm:deals:assign",
+    "crm:deals:move_stage",
+    "crm:deals:close",
+    "crm:deals:reopen",
+    "crm:deals:export",
 )
 
 SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -228,6 +289,11 @@ SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "crm:contacts:read",
     "crm:contacts:create",
     "crm:contacts:update",
+    "crm:deals:read",
+    "crm:deals:create",
+    "crm:deals:update",
+    "crm:deals:move_stage",
+    "crm:deals:close",
 )
 
 READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -237,4 +303,6 @@ READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "crm:accounts:read_all",
     "crm:contacts:read",
     "crm:contacts:read_all",
+    "crm:deals:read",
+    "crm:deals:read_all",
 )
