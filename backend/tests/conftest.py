@@ -342,8 +342,15 @@ def crm_permission_scenario():
             clients = {}
             members = {}
             for role in ("single", "sales_rep", "read_only"):
+                address = f"2001:db8:{suffix[:4]}:{suffix[4:8]}::{len(clients) + 1}"
                 member = await stack.enter_async_context(
-                    AsyncClient(transport=admin._transport, base_url="http://testserver")
+                    AsyncClient(
+                        transport=ASGITransport(
+                            app=admin._transport.app,
+                            client=(address, 12345),
+                        ),
+                        base_url="http://testserver",
+                    )
                 )
                 email = f"{role.replace('_', '-')}-{suffix}@example.com"
                 await authenticate(member, email)
@@ -504,5 +511,44 @@ def check_crm_pipeline_permission(crm_permission_scenario):
                 for col in rep_board.json()["columns"]
             )
             assert (await clients["read_only"].get(kanban)).status_code == 200
+
+    return check
+
+
+@pytest.fixture
+def check_crm_owner_permission(crm_permission_scenario):
+    async def check(admin):
+        from contextlib import aclosing
+
+        async with aclosing(
+            crm_permission_scenario(admin, permission="crm:deals:read_all")
+        ) as setup:
+            csrf, clients, members, _, _, _, foreign_owner = await anext(setup)
+            base = "/api/v1/crm"
+            hidden = await admin.post(
+                f"{base}/deals", json={"title": "Admin-only deal"}, headers=csrf(admin)
+            )
+            assert hidden.status_code == 201, hidden.text
+            deal = hidden.json()
+            assert (await clients["sales_rep"].get(f"{base}/deals/{deal['id']}")).status_code == 404
+            for member in clients.values():
+                owners = await member.get(f"{base}/owners")
+                assert owners.status_code == 200, owners.text
+                data = owners.json()
+                assert all(set(row) == {"id", "display_name"} for row in data)
+                assert {row["id"] for row in data} == {
+                    *members.values(),
+                    deal["owner_membership_id"],
+                }
+                assert foreign_owner not in {row["id"] for row in data}
+
+            rep_id = members["sales_rep"]
+            suspended = await admin.patch(
+                f"/api/v1/memberships/{rep_id}", json={"status": "suspended"}, headers=csrf(admin)
+            )
+            assert suspended.status_code == 200, suspended.text
+            owners = await clients["single"].get(f"{base}/owners")
+            assert owners.status_code == 200
+            assert rep_id not in {row["id"] for row in owners.json()}
 
     return check

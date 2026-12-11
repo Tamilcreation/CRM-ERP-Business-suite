@@ -684,3 +684,9 @@ async def test_live_pipeline_definitions_permission(
     run_live_crm_permission_check, check_crm_pipeline_permission
 ):
     await run_live_crm_permission_check(check_crm_pipeline_permission)
+
+
+async def test_live_owners_read_all_permission(
+    run_live_crm_permission_check, check_crm_owner_permission
+):
+    await run_live_crm_permission_check(check_crm_owner_permission)

@@ -1276,3 +1276,9 @@ async def test_pipeline_definitions_permission(
 ):
     admin, _ = crm2b_client
     await check_crm_pipeline_permission(admin, permission)
+
+
+@pytest.mark.asyncio
+async def test_owners_read_all_permission(crm2b_client, check_crm_owner_permission):
+    admin, _ = crm2b_client
+    await check_crm_owner_permission(admin)
