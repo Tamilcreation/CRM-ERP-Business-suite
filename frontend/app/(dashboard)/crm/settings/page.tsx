@@ -281,7 +281,7 @@ export default function CrmSettingsPage() {
                   id="tagColor"
                   value={tagColor}
                   onChange={(e) => setTagColor(e.target.value)}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
                   {TAG_COLOR_OPTIONS.map((color) => (
                     <option key={color} value={color}>

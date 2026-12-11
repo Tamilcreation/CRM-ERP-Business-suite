@@ -271,7 +271,7 @@ export default function CrmLeadsPage() {
                     setStatusFilter(e.target.value as LeadStatus | "")
                   )
                 }
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">All statuses</option>
                 {LEAD_STATUS_OPTIONS.map((status) => (
@@ -290,7 +290,7 @@ export default function CrmLeadsPage() {
                 onChange={(e) =>
                   resetPaginationAndApply(() => setSourceFilter(e.target.value))
                 }
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">All sources</option>
                 {(sourcesQuery.data ?? []).map((src) => (
@@ -311,7 +311,7 @@ export default function CrmLeadsPage() {
                 onChange={(e) =>
                   resetPaginationAndApply(() => setOwnerFilter(e.target.value))
                 }
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
+                className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
               >
                 <option value="">All visible owners</option>
                 {myMembershipId ? (
@@ -335,7 +335,7 @@ export default function CrmLeadsPage() {
                 onChange={(e) =>
                   resetPaginationAndApply(() => setTagFilter(e.target.value))
                 }
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">All tags</option>
                 {(tagsQuery.data ?? []).map((tag) => (
@@ -447,7 +447,7 @@ export default function CrmLeadsPage() {
           </section>
         ) : (
           <div className="crm-table-shell">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-left text-sm" aria-label="CRM Leads">
               <thead className="crm-table-head text-xs uppercase tracking-wide">
                 <tr>
                   <th scope="col" className="px-4 py-3">Lead</th>

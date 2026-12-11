@@ -430,7 +430,7 @@ export default function CrmLeadDetailPage() {
                         id="attachLeadTag"
                         value={selectedTagId}
                         onChange={(e) => setSelectedTagId(e.target.value)}
-                        className="flex h-9 rounded-md border border-input bg-background px-2 text-sm"
+                        className="crm-focus-ring flex h-9 rounded-md border border-input bg-background px-2 text-sm"
                       >
                         <option value="">Select tag...</option>
                         {(allTagsQuery.data ?? []).map((tag) => (
@@ -465,7 +465,7 @@ export default function CrmLeadDetailPage() {
                           id="reassignOwnerSelect"
                           value={assignTargetId}
                           onChange={(e) => setAssignTargetId(e.target.value)}
-                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                          className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                           required
                         >
                           <option value="">Select active member...</option>
@@ -525,7 +525,7 @@ export default function CrmLeadDetailPage() {
                             id="convertExistingAccount"
                             value={existingAccountId}
                             onChange={(e) => setExistingAccountId(e.target.value)}
-                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                            className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                           >
                             <option value="">Create new company</option>
                             {accountsQuery.data.items.map((acc) => (

@@ -236,7 +236,7 @@ export default function CrmContactDetailPage() {
                     id="editConAccount"
                     value={accountId}
                     onChange={(e) => setAccountId(e.target.value)}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                   >
                     <option value="">Unlinked</option>
                     {(accountsQuery.data?.items ?? []).map((acc) => (

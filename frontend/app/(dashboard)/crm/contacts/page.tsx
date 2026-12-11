@@ -229,7 +229,7 @@ export default function CrmContactsPage() {
                     id="contactAccountSelect"
                     value={accountId}
                     onChange={(e) => setAccountId(e.target.value)}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                   >
                     <option value="">No company linked</option>
                     {(accountsQuery.data?.items ?? []).map((acc) => (
@@ -293,7 +293,7 @@ export default function CrmContactsPage() {
                     setOffset(0);
                     setAccountFilter(e.target.value);
                   }}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
                   <option value="">All companies</option>
                   {(accountsQuery.data?.items ?? []).map((acc) => (
@@ -315,7 +315,7 @@ export default function CrmContactsPage() {
                     setOffset(0);
                     setTagFilter(e.target.value);
                   }}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
                   <option value="">All tags</option>
                   {(tagsQuery.data ?? []).map((tag) => (
@@ -358,7 +358,7 @@ export default function CrmContactsPage() {
           </section>
         ) : (
           <div className="crm-table-shell">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-left text-sm" aria-label="CRM Contacts">
               <thead className="crm-table-head text-xs uppercase tracking-wide">
                 <tr>
                   <th scope="col" className="px-4 py-3">Contact</th>

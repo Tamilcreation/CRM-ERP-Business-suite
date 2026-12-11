@@ -195,7 +195,7 @@ export default function CrmAccountDetailPage() {
                   id="editAccStatus"
                   value={status}
                   onChange={(e) => setStatus(e.target.value as AccountStatus)}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
                   <option value="active">active</option>
                   <option value="inactive">inactive</option>

@@ -362,7 +362,7 @@ export function LeadForm({
             disabled={isConverted}
             aria-invalid={Boolean(fieldErrors.source_id)}
             onChange={(e) => setSourceId(e.target.value)}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
           >
             <option value="">None</option>
             {(sourcesQuery.data ?? []).map((src) => (
@@ -389,7 +389,7 @@ export function LeadForm({
                 disabled={isConverted}
                 aria-invalid={Boolean(fieldErrors.owner_membership_id)}
                 onChange={(e) => setOwnerMembershipId(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">
                   {mode === "create" ? "Leave unassigned" : "Keep current owner"}
@@ -464,7 +464,7 @@ export function LeadForm({
                 id="leadStatus"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as LeadStatus)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 {allowedStatuses.map((option) => (
                   <option key={option} value={option}>
