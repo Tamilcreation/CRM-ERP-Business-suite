@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 
 import CrmLeadsPage from "@/app/(dashboard)/crm/leads/page";
@@ -117,8 +118,15 @@ describe("Permission-aware CRM navigation and direct access guards", () => {
 
   it("shows explicit access-restricted message on direct URL access without permission", () => {
     mockPermissions(["crm:contacts:read"]);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
 
-    render(<CrmLeadsPage />);
+    render(
+      <QueryClientProvider client={client}>
+        <CrmLeadsPage />
+      </QueryClientProvider>
+    );
 
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(
