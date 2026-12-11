@@ -1,7 +1,11 @@
 # Phase 2 — Sub-Phase 2B Implementation Plan: Pipelines, Stages, Deals & Kanban
 
-> **Status:** Planning Only (Baseline commit `ace4920`, Alembic head `20261211_0011`).
-> **Scope Boundary:** This document designs **Sub-Phase 2B only** (Pipelines, Stages, Deals, Kanban, Conversion-with-Deal, Account Delete Guard Update, and Membership/Reassign Deal Hooks). Zero application code, migrations, or RLS policies are modified in this step. Every table strictly conforms to [docs/tenant-safe-schema-pattern.md](../tenant-safe-schema-pattern.md).
+> **Status:** Planning Only (Plan baseline pushed at `5993861`, Alembic head `20261211_0011`).
+> **Non-Negotiable Constraints:**
+> - Zero application code, migrations, or RLS policies are modified in this planning step.
+> - **Never edit existing migrations or existing RLS policies.** New tables get `ENABLE` + `FORCE ROW LEVEL SECURITY` in new migrations only (`20261211_0012+`), conforming strictly to [docs/tenant-safe-schema-pattern.md](../tenant-safe-schema-pattern.md).
+> - Backfills are **idempotent scripts** executed with explicit transaction-local `set_tenant_context(session, tenant_id)` per organization (never inside migrations).
+> - **CI must be green after every push**, not only after migration commits.
 
 ---
 
@@ -220,13 +224,17 @@ erDiagram
 - **Normal moves touch only 1 row.** No multi-row renumbering occurs on ordinary drag-and-drop.
 - **Automatic Stage Rebalancing:** If `(next_rank - prev_rank) < Decimal("0.0001")` or `prepend` falls below `Decimal("0.0001")`, lock all active deals in `(tenant_id, pipeline_id, stage_id)` (`ORDER BY kanban_rank ASC, id ASC FOR UPDATE`) and re-space sequentially (`1000.0`, `2000.0`, `3000.0`, ...) in the same transaction before placing the moved card.
 
-### 3.2 Concurrent Moves & Optimistic Versioning
-- `POST /api/v1/crm/deals/{id}/move-stage` requires `expected_version: int` (current card `version` known to the client) and neighbor placement (`after_deal_id: UUID | None`, `before_deal_id: UUID | None`).
+### 3.2 Concurrent Moves, Optimistic Versioning & Hidden-Deal Non-Disclosure
+- `POST /api/v1/crm/deals/{id}/move-stage` requires `expected_version: int` (current card `version` known to the client) and optional visible neighbor placement (`after_deal_id: UUID | None`, `before_deal_id: UUID | None`).
+- **Strict Hidden-Deal Non-Disclosure Rule:**
+  - Any `after_deal_id` or `before_deal_id` supplied by the caller MUST pass `apply_crm_visibility_filter(..., CrmDeal, principal, read_all_permission="crm:deals:read_all")`. If either neighbor does not exist OR belongs to another user hidden from the caller, reject identically with `404 Not Found` (never confirming existence of hidden deals).
+  - The move request and response **must never expose hidden deals** — neither IDs, names/titles, amounts/values, owners, nor stage counts. `POST /crm/deals/{id}/move-stage` returns only the moved `DealRead` object.
+  - When a Sales Rep moves a card relative to visible neighbors (`after_deal_id` / `before_deal_id`) and **hidden deals sit between those visible cards** in PostgreSQL rank order, internal midpoint calculation / stage rebalancing respects the full stage order cleanly without rejecting the move or disclosing any hidden deal metadata.
 - **Locking & Conflict Detection:**
   1. Lock target deal row (`SELECT ... FROM crm_deals WHERE tenant_id = :tid AND id = :deal_id AND deleted_at IS NULL FOR UPDATE`, filtered by `apply_crm_visibility_filter`).
   2. If `deal.version != payload.expected_version`, raise **`409 Conflict`** (`"Deal was updated by another user; refresh the board and try again."`).
-  3. Lock target stage (`FOR SHARE`) and optional neighbor deals (`after_deal_id`, `before_deal_id` sorted by ID `FOR UPDATE` inside target `(pipeline_id, stage_id)` to avoid deadlocks). If either neighbor is missing/moved to a different stage since the drag started, fall back to top/bottom placement OR return `409 Conflict` if neighbor disappeared (recommend: return `409 Conflict` if explicit neighbor no longer resides in target stage so position stays deterministic).
-  4. Apply stage rules (`closed_at`, `win_loss_reason`), update `stage_id`, `kanban_rank`, increment `version = deal.version + 1`, flush, emit audit event.
+  3. Lock target stage (`FOR SHARE`) and optional visible neighbor deals (`after_deal_id`, `before_deal_id`, validated via `apply_crm_visibility_filter`, sorted by ID `FOR UPDATE` inside target `(pipeline_id, stage_id)`). If a specified visible neighbor moved out of the target stage before lock acquisition, return `409 Conflict` so relative placement stays deterministic.
+  4. Apply stage rules (`closed_at`, `win_loss_reason`), update `stage_id`, `kanban_rank`, increment `version = deal.version + 1`, flush, emit audit event, and return only the updated `DealRead`.
 - `PATCH /api/v1/crm/deals/{id}` also supports optional `expected_version` (and always increments `version = version + 1`), returning `409 Conflict` on mismatch.
 
 ### 3.3 Fast Kanban Board API (`GET /api/v1/crm/pipelines/{pipeline_id}/kanban`)
@@ -344,6 +352,7 @@ Added to [rbac/catalog.py](file:///C:/Business-Suite/backend/app/modules/rbac/ca
   7. Linked `account_id` / `primary_contact_id` checks on `POST` / `PATCH /crm/deals`: a rep linking an `account_id` or `primary_contact_id` to a deal must also have visibility to that account/contact (`404` if hidden from the caller)!
   8. Future Sub-Phase 2D `GET /api/v1/crm/reports/*` deal funnel & revenue rollups.
 - **`GET /api/v1/crm/owners`:** Broaden permission check from `("crm:leads:assign", "crm:leads:read")` to `("crm:leads:assign", "crm:leads:read", "crm:deals:assign", "crm:deals:read")` while continuing to return strictly `{ id, display_name }` of active members.
+- **Contact Company Reassignment Guard (`PATCH /crm/contacts/{id}`):** If changing or clearing a contact's `account_id` is blocked because existing deals link both `primary_contact_id == contact.id` and `account_id == current_account_id`, return `409 Conflict` with a generic, non-disclosing error message (`"Cannot change contact company while linked deals remain active on the current company."`) — **never expose blocking deal IDs, titles, values, owners, or counts** so hidden deals owned by other reps are never revealed.
 
 ---
 
@@ -440,8 +449,8 @@ Reuses [AppShell](file:///C:/Business-Suite/frontend/components/layout/app-shell
 
 | Layer | Mandatory Test Coverage |
 | :--- | :--- |
-| **Backend Unit & API (SQLite/FastAPI)** | Pipeline/stage CRUD + slug/position/probability validation; closed-stage `win_loss_reason` required + reopen clears `closed_at`; stage/pipeline `409` delete guards; `POST /crm/deals` idempotency replay (`201`), payload mismatch (`422`), in-flight (`409`); `PATCH /crm/deals/{id}` `model_fields_set` null clearing & required-field rejection; `move-stage` version conflict (`409`) & rebalancing trigger; `convert_lead` with & without `create_deal` + `crm:deals:create` RBAC gate; `delete_account` blocked by open deals & contacts; `unassign_crm_records_for_membership` & `bulk_reassign_ownership` for deals; Sales Rep visibility across `get`, `list`, `search`, `kanban`, `tags`, `export`; `crm:deals:*` & `crm:pipelines:manage` RBAC matrix |
-| **Live PostgreSQL (`app_runtime`, `FORCE RLS`)** | Cross-tenant composite FK rejection on `crm_pipelines`, `crm_pipeline_stages` (including wrong-pipeline stage attempt!), `crm_deals`, `crm_deal_tags`, and `crm_leads.converted_deal_id`; live concurrent double `move-stage` with same `expected_version` (exactly 1 succeeds, 1 returns `409`, final rank/version consistent); live concurrent double `convert_lead` with `create_deal=true`; live Sales Rep Kanban & deal isolation (rep never sees peer's deal count/totals); live `delete_account` open-deal `409`; `backfill_crm_2b.py` idempotency under tenant context; migration `0012` `upgrade -> downgrade -> upgrade` reversibility |
+| **Backend Unit & API (SQLite/FastAPI)** | Pipeline/stage CRUD + slug/position/probability validation; closed-stage `win_loss_reason` required + reopen clears `closed_at`; stage/pipeline `409` delete guards; `POST /crm/deals` idempotency replay (`201`), payload mismatch (`422`), in-flight (`409`); `PATCH /crm/deals/{id}` `model_fields_set` null clearing & required-field rejection; `move-stage` version conflict (`409`), rebalancing trigger, Sales Rep card move when hidden deals sit between visible cards + `404` on hidden neighbor IDs + zero hidden metadata in responses; `PATCH /crm/contacts/{id}` `account_id` change blocked by hidden deals returns generic `409` with zero deal details/counts leaked; `convert_lead` with & without `create_deal` + `crm:deals:create` RBAC gate; `delete_account` blocked by open deals & contacts; `unassign_crm_records_for_membership` & `bulk_reassign_ownership` for deals; Sales Rep visibility across `get`, `list`, `search`, `kanban`, `tags`, `export`; `crm:deals:*` & `crm:pipelines:manage` RBAC matrix |
+| **Live PostgreSQL (`app_runtime`, `FORCE RLS`)** | Cross-tenant composite FK rejection on `crm_pipelines`, `crm_pipeline_stages` (including wrong-pipeline stage attempt!), `crm_deals`, `crm_deal_tags`, and `crm_leads.converted_deal_id`; live concurrent double `move-stage` with same `expected_version` (exactly 1 succeeds, 1 returns `409`, final rank/version consistent); live Sales Rep Kanban card move with interleaved hidden deals under `app_runtime` + non-disclosing contact company `409`; live concurrent double `convert_lead` with `create_deal=true`; live Sales Rep Kanban & deal isolation (rep never sees peer's deal count/totals); live `delete_account` open-deal `409`; `backfill_crm_2b.py` idempotency under tenant context; migration `0012` `upgrade -> downgrade -> upgrade` reversibility |
 | **Frontend (Jest / RTL)** | Permission-gated CRM sidebar/routes (`/crm/deals`, pipeline settings); Kanban board render + `"Load more"` pagination + keyboard-accessible stage move + Win/Loss reason dialog + `409` version-conflict banner; `/crm/deals/new` `Idempotency-Key` header + `/crm/deals/[id]` null-clearing `PATCH` + tag detach; `/crm/leads/[id]` conversion `"Create deal"` toggle & `"View Converted Deal"` link; tenant-switch query cache isolation |
 
 ### 8.5 Migration Order, Preflight & Reversibility (`20261211_0012_crm_pipelines_and_deals`)
