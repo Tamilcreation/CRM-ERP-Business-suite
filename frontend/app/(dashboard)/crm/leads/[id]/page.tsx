@@ -29,6 +29,19 @@ import {
 import { ApiClientError } from "@/services/api-client";
 import { parseCrmApiError } from "@/services/crm";
 import type { LeadConvertPayload } from "@/types/crm";
+import { DealValueFields, PipelineFields } from "@/components/crm/deal-fields";
+import { DealFeedback } from "@/components/crm/deal-feedback";
+import { usePipelines } from "@/hooks/use-deals";
+
+function ConversionDealFields() {
+  const pipelines = usePipelines(true);
+  return <fieldset className="crm-panel space-y-3">
+    <legend>Deal details</legend>
+    <DealFeedback error={pipelines.error} />
+    <PipelineFields pipelines={pipelines.data ?? []} required={false} />
+    <DealValueFields optionalTitle />
+  </fieldset>;
+}
 
 function createIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -72,6 +85,9 @@ export default function CrmLeadDetailPage() {
   const [existingAccountId, setExistingAccountId] = useState("");
   const [accountNameOverride, setAccountNameOverride] = useState("");
   const [contactIsPrimary, setContactIsPrimary] = useState(true);
+  const [createDeal, setCreateDeal] = useState(false);
+  const [convertedDealId, setConvertedDealId] = useState<string | null>(null);
+  const canCreateDeal = hasPermission("crm:deals:create");
 
   const [feedback, setFeedback] = useState<{
     kind: "success" | "warning" | "error";
@@ -101,8 +117,18 @@ export default function CrmLeadDetailPage() {
     return ownerMap.get(ownerId) ?? ownerId;
   }
 
-  function buildConvertPayload(): LeadConvertPayload {
+  function buildConvertPayload(form: HTMLFormElement): LeadConvertPayload {
+    const data = new FormData(form);
+    const field = (name: string) => String(data.get(name) ?? "").trim() || undefined;
     return {
+      ...(createDeal && canCreateDeal ? {
+        create_deal: true,
+        deal: {
+          title: field("title"), pipeline_id: field("pipeline_id"), stage_id: field("stage_id"),
+          amount: field("amount"), currency: field("currency"),
+          expected_close_date: field("expected_close_date"),
+        },
+      } : {}),
       existing_account_id: existingAccountId || null,
       account_name: accountNameOverride.trim() || null,
       contact_is_primary: contactIsPrimary,
@@ -111,7 +137,7 @@ export default function CrmLeadDetailPage() {
 
   function getOrReuseIdempotencyKey(payload: LeadConvertPayload): string {
     const signature = JSON.stringify(payload);
-    if (!idempotencyRef.current) {
+    if (idempotencyRef.current?.payloadSignature !== signature) {
       idempotencyRef.current = {
         key: createIdempotencyKey(),
         payloadSignature: signature,
@@ -212,13 +238,13 @@ export default function CrmLeadDetailPage() {
     }
   }
 
-  async function handleConvert(event?: FormEvent<HTMLFormElement>) {
-    if (event) event.preventDefault();
+  async function handleConvert(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!lead) return;
     setFeedback(null);
     setConvertMismatch(false);
 
-    const payload = buildConvertPayload();
+    const payload = buildConvertPayload(event.currentTarget);
     const idempotencyKey = getOrReuseIdempotencyKey(payload);
 
     try {
@@ -227,6 +253,7 @@ export default function CrmLeadDetailPage() {
         idempotencyKey,
       });
       idempotencyRef.current = null;
+      setConvertedDealId(response.deal?.id ?? response.lead.converted_deal_id ?? null);
       setFeedback({
         kind: "success",
         text: `Lead converted cleanly. Linked company "${response.account.name}" and contact "${response.contact.first_name} ${response.contact.last_name}".`,
@@ -235,7 +262,7 @@ export default function CrmLeadDetailPage() {
       if (error instanceof ApiClientError && error.status === 409) {
         setFeedback({
           kind: "warning",
-          text: `${error.message} Keep the same options and click Retry Conversion to reuse the idempotency key safely.`,
+          text: error.message,
         });
         return;
       }
@@ -243,7 +270,7 @@ export default function CrmLeadDetailPage() {
         setConvertMismatch(true);
         setFeedback({
           kind: "error",
-          text: `${error.message} Conversion options differed from the previous attempt using this idempotency key. Reset the key before submitting new options.`,
+          text: error.message,
         });
         return;
       }
@@ -409,6 +436,11 @@ export default function CrmLeadDetailPage() {
                         View Converted Company
                       </Link>
                     ) : null}
+                    {(lead.converted_deal_id ?? convertedDealId) &&
+                      (hasPermission("crm:deals:read") || hasPermission("crm:deals:read_all")) &&
+                      <Link className="underline" href={`/crm/deals/${lead.converted_deal_id ?? convertedDealId}`}>
+                        View Converted Deal
+                      </Link>}
                     {lead.converted_contact_id ? (
                       <Link
                         href={`/crm/contacts/${lead.converted_contact_id}`}
@@ -569,6 +601,11 @@ export default function CrmLeadDetailPage() {
                         <span>Set created contact as primary</span>
                       </label>
 
+                      {canCreateDeal && <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={createDeal} onChange={(event) => setCreateDeal(event.target.checked)} />
+                        Also create a deal
+                      </label>}
+                      {canCreateDeal && createDeal && <ConversionDealFields />}
                       <Button
                         type="submit"
                         className="w-full"

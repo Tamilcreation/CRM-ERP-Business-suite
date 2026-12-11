@@ -112,7 +112,7 @@ describe("CRM Lead detail and idempotent conversion", () => {
     jest.restoreAllMocks();
   });
 
-  it("reuses the exact same Idempotency-Key across retry after 409 in-progress and locks lead after conversion", async () => {
+  it.each([false, true])("reuses the conversion key on retry (with deal: %s)", async (withDeal) => {
     document.cookie = "bs_csrf_token=csrf-conv; path=/";
     let currentLead: CrmLead = { ...LEAD_QUALIFIED };
     let convertAttempt = 0;
@@ -120,6 +120,11 @@ describe("CRM Lead detail and idempotent conversion", () => {
 
     const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes("/crm/pipelines")) return {
+        ok: true, status: 200, json: async () => [{id: "p1", name: "Sales", stages: [
+          {id: "s1", name: "Open", is_closed: false},
+        ]}],
+      } as Response;
       if (
         url.includes("/crm/lead-sources") ||
         url.includes("/crm/tags") ||
@@ -132,6 +137,9 @@ describe("CRM Lead detail and idempotent conversion", () => {
       }
       if (url.endsWith("/crm/leads/lead-1/convert") && init?.method === "POST") {
         convertAttempt += 1;
+        if (withDeal) expect(JSON.parse(String(init.body))).toMatchObject({
+          create_deal: true, deal: { title: "Opportunity", pipeline_id: "p1", stage_id: "s1" },
+        });
         const headers = init.headers as Headers;
         sentIdempotencyKeys.push(headers.get("Idempotency-Key") ?? "");
         if (convertAttempt === 1) {
@@ -152,6 +160,7 @@ describe("CRM Lead detail and idempotent conversion", () => {
           converted_at: "2026-12-11T01:00:00Z",
           converted_account_id: "acc-55",
           converted_contact_id: "con-77",
+          converted_deal_id: withDeal ? "deal-1" : null,
         };
         return {
           ok: true,
@@ -201,12 +210,20 @@ describe("CRM Lead detail and idempotent conversion", () => {
       "crm:leads:read",
       "crm:leads:update",
       "crm:leads:convert",
+      ...(withDeal ? ["crm:deals:create", "crm:deals:read"] : []),
     ]);
 
     await waitFor(() => {
       expect(screen.getByText("Taylor Reed")).toBeInTheDocument();
     });
 
+    if (withDeal) {
+      fireEvent.click(screen.getByRole("checkbox", {name: "Also create a deal"}));
+      await screen.findByRole("option", {name: "Sales"});
+      fireEvent.change(screen.getByLabelText("Pipeline"), {target: {value: "p1"}});
+      fireEvent.change(screen.getByLabelText("Stage"), {target: {value: "s1"}});
+      fireEvent.change(screen.getByLabelText("Deal title"), {target: {value: "Opportunity"}});
+    }
     fireEvent.click(screen.getByRole("button", { name: "Convert Lead" }));
 
     await waitFor(() => {
@@ -222,6 +239,8 @@ describe("CRM Lead detail and idempotent conversion", () => {
       expect(screen.getByText("Converted (Read-Only)")).toBeInTheDocument();
     });
 
+    if (withDeal) expect(screen.getByRole("link", {name: "View Converted Deal"}))
+      .toHaveAttribute("href", "/crm/deals/deal-1");
     expect(sentIdempotencyKeys).toHaveLength(2);
     expect(sentIdempotencyKeys[0]).not.toBe("");
     expect(sentIdempotencyKeys[0]).toBe(sentIdempotencyKeys[1]);
