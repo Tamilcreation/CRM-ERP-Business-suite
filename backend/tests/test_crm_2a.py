@@ -908,3 +908,170 @@ async def test_detach_tag_checks_visibility_update_permission_and_audits(
             .all()
         )
         assert "crm.tag.detached" in actions
+
+
+@pytest.mark.asyncio
+async def test_lead_sources_and_tags_permissions_and_entity_visibility(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """GET /lead-sources, /tags, /tags/entity accept matching CRM permissions & keep visibility."""
+    from app.core.email import clear_sent_invitation_emails, get_sent_invitation_emails
+
+    client, _ = crm_client
+    await _register_and_login(
+        client, email="perm-admin@example.com", full_name="Perm Admin"
+    )
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Perm Matrix Org", "slug": "perm-matrix-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+    org_id = org.json()["id"]
+
+    # Admin creates baseline tag, invisible lead, account, and contact
+    tag_id = (
+        await client.post(
+            "/api/v1/crm/tags",
+            json={"name": "SharedTag", "color": "blue"},
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+    admin_acct_id = (
+        await client.post(
+            "/api/v1/crm/accounts",
+            json={"name": "Admin Acct"},
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+    admin_con_id = (
+        await client.post(
+            "/api/v1/crm/contacts",
+            json={"first_name": "Admin", "last_name": "Contact", "account_id": admin_acct_id},
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+    admin_lead_id = (
+        await client.post(
+            "/api/v1/crm/leads",
+            json={"first_name": "Admin", "last_name": "Lead"},
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+
+    role_specs = [
+        ("src-only@example.com", "src_mgr", ["crm:lead_sources:manage"]),
+        ("acct-only@example.com", "acct_reader", ["crm:accounts:read", "crm:accounts:create"]),
+        ("con-only@example.com", "con_reader", ["crm:contacts:read", "crm:contacts:create"]),
+        ("tag-only@example.com", "tag_mgr", ["crm:tags:manage"]),
+        ("none-crm@example.com", "no_crm", ["rbac:role:read"]),
+    ]
+
+    role_ids: dict[str, str] = {}
+    clear_sent_invitation_emails()
+    for user_email, slug, perms in role_specs:
+        r = await client.post(
+            "/api/v1/roles",
+            json={"name": slug, "slug": slug, "permission_codes": perms},
+            headers=_csrf(client),
+        )
+        assert r.status_code == 201, r.text
+        role_ids[slug] = r.json()["id"]
+        inv = await client.post(
+            "/api/v1/invitations",
+            json={"email": user_email, "role_id": role_ids[slug]},
+            headers=_csrf(client),
+        )
+        assert inv.status_code == 201
+
+    tokens = [e.invite_token for e in get_sent_invitation_emails()]
+
+    async def _login_as(idx: int) -> str:
+        user_email = role_specs[idx][0]
+        client.cookies.clear()
+        await _register_and_login(client, email=user_email, full_name=user_email)
+        acc = await client.post(
+            "/api/v1/invitations/accept", json={"token": tokens[idx]}, headers=_csrf(client)
+        )
+        assert acc.status_code == 200
+        assert (
+            await client.post(
+                "/api/v1/auth/switch-organization",
+                json={"organization_id": org_id},
+                headers=_csrf(client),
+            )
+        ).status_code == 200
+        return str(acc.json()["membership_id"])
+
+    # 1. crm:lead_sources:manage only -> 200 on lead-sources, 403 on tags
+    await _login_as(0)
+    assert (await client.get("/api/v1/crm/lead-sources")).status_code == 200
+    assert (await client.get("/api/v1/crm/tags")).status_code == 403
+
+    # 2. crm:accounts:read only -> 200 on tags + own account tags, 404 invisible acct, 403 lead tags
+    await _login_as(1)
+    assert (await client.get("/api/v1/crm/lead-sources")).status_code == 403
+    assert (await client.get("/api/v1/crm/tags")).status_code == 200
+    own_acct = await client.post(
+        "/api/v1/crm/accounts", json={"name": "Own Acct"}, headers=_csrf(client)
+    )
+    assert own_acct.status_code == 201
+    own_acct_id = own_acct.json()["id"]
+    assert (
+        await client.get(
+            f"/api/v1/crm/tags/entity?entity_type=account&entity_id={own_acct_id}"
+        )
+    ).status_code == 200
+    assert (
+        await client.get(
+            f"/api/v1/crm/tags/entity?entity_type=account&entity_id={admin_acct_id}"
+        )
+    ).status_code == 404
+    assert (
+        await client.get(
+            f"/api/v1/crm/tags/entity?entity_type=lead&entity_id={admin_lead_id}"
+        )
+    ).status_code == 403
+
+    # 3. crm:contacts:read only -> 200 on tags + own contact tags, 404 invisible contact
+    await _login_as(2)
+    assert (await client.get("/api/v1/crm/lead-sources")).status_code == 403
+    assert (await client.get("/api/v1/crm/tags")).status_code == 200
+    own_con = await client.post(
+        "/api/v1/crm/contacts",
+        json={"first_name": "Own", "last_name": "Con"},
+        headers=_csrf(client),
+    )
+    assert own_con.status_code == 201
+    own_con_id = own_con.json()["id"]
+    assert (
+        await client.get(
+            f"/api/v1/crm/tags/entity?entity_type=contact&entity_id={own_con_id}"
+        )
+    ).status_code == 200
+    assert (
+        await client.get(
+            f"/api/v1/crm/tags/entity?entity_type=contact&entity_id={admin_con_id}"
+        )
+    ).status_code == 404
+
+    # 4. crm:tags:manage only -> 200 on tags and can inspect lead/account/contact tags
+    await _login_as(3)
+    assert (await client.get("/api/v1/crm/tags")).status_code == 200
+    assert (await client.get("/api/v1/crm/lead-sources")).status_code == 403
+    assert (
+        await client.get(
+            f"/api/v1/crm/tags/entity?entity_type=lead&entity_id={admin_lead_id}"
+        )
+    ).status_code == 404  # No read_all and admin_lead is owned by admin -> visibility enforced!
+
+    # 5. No CRM permissions -> 403 on all three
+    await _login_as(4)
+    assert (await client.get("/api/v1/crm/lead-sources")).status_code == 403
+    assert (await client.get("/api/v1/crm/tags")).status_code == 403
+    assert (
+        await client.get(
+            f"/api/v1/crm/tags/entity?entity_type=account&entity_id={admin_acct_id}"
+        )
+    ).status_code == 403
+    assert tag_id is not None

@@ -189,3 +189,19 @@ def require_permission(
         return principal
 
     return _dependency
+
+
+def require_any_permission(
+    *permission_codes: str,
+) -> Callable[[TenantPrincipalContext], Awaitable[TenantPrincipalContext]]:
+    """Build a FastAPI dependency requiring at least one listed permission."""
+
+    async def _dependency(
+        principal: TenantPrincipalContext = Depends(require_active_organization),
+    ) -> TenantPrincipalContext:
+        if not any(code in principal.permissions for code in permission_codes):
+            joined = ", ".join(permission_codes)
+            raise ForbiddenError(f"Missing any required permission: {joined}")
+        return principal
+
+    return _dependency

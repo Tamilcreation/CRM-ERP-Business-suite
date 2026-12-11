@@ -12,6 +12,7 @@ from app.core.security import require_csrf_protection
 from app.modules.authentication.dependencies import (
     TenantPrincipalContext,
     require_active_organization,
+    require_any_permission,
     require_permission,
 )
 from app.modules.crm.schemas import (
@@ -78,7 +79,15 @@ router = APIRouter(prefix="/crm", tags=["CRM"])
 @router.get("/lead-sources", response_model=list[LeadSourceRead])
 async def get_lead_sources(
     include_inactive: bool = False,
-    principal: TenantPrincipalContext = Depends(require_permission("crm:leads:read")),
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission(
+            "crm:leads:read",
+            "crm:leads:read_all",
+            "crm:leads:create",
+            "crm:leads:update",
+            "crm:lead_sources:manage",
+        )
+    ),
     db: AsyncSession = Depends(get_db_session),
 ) -> list[LeadSourceRead]:
     rows = await list_lead_sources(
@@ -525,7 +534,17 @@ async def remove_contact(
 
 @router.get("/tags", response_model=list[TagRead])
 async def get_tags(
-    principal: TenantPrincipalContext = Depends(require_permission("crm:leads:read")),
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission(
+            "crm:leads:read",
+            "crm:leads:read_all",
+            "crm:accounts:read",
+            "crm:accounts:read_all",
+            "crm:contacts:read",
+            "crm:contacts:read_all",
+            "crm:tags:manage",
+        )
+    ),
     db: AsyncSession = Depends(get_db_session),
 ) -> list[TagRead]:
     rows = await list_tags(db, tenant_id=principal.active_organization_id)
@@ -609,7 +628,17 @@ async def post_attach_tag(
 async def get_tags_for_entity(
     entity_type: Literal["lead", "account", "contact"],
     entity_id: UUID,
-    principal: TenantPrincipalContext = Depends(require_permission("crm:leads:read")),
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission(
+            "crm:leads:read",
+            "crm:leads:read_all",
+            "crm:accounts:read",
+            "crm:accounts:read_all",
+            "crm:contacts:read",
+            "crm:contacts:read_all",
+            "crm:tags:manage",
+        )
+    ),
     db: AsyncSession = Depends(get_db_session),
 ) -> list[TagRead]:
     rows = await list_entity_tags(

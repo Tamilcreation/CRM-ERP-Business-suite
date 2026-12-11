@@ -1475,6 +1475,14 @@ async def list_entity_tags(
     entity_id: UUID,
 ) -> list[CrmTag]:
     tenant_id = principal.active_organization_id
+    required_by_entity = {
+        "lead": ("crm:leads:read", "crm:leads:read_all", "crm:tags:manage"),
+        "account": ("crm:accounts:read", "crm:accounts:read_all", "crm:tags:manage"),
+        "contact": ("crm:contacts:read", "crm:contacts:read_all", "crm:tags:manage"),
+    }[entity_type]
+    if not any(code in principal.permissions for code in required_by_entity):
+        raise ForbiddenError(f"Missing required permission for {entity_type} tags.")
+
     if entity_type == "lead":
         await get_lead(session, principal=principal, lead_id=entity_id)
         stmt = (
