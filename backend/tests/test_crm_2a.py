@@ -310,6 +310,19 @@ async def test_sales_rep_visibility_matrix_claim_export_and_deactivation(
     )
     assert rep_a_lead.status_code == 201
     rep_a_lead_id = rep_a_lead.json()["id"]
+    assert rep_a_lead.json()["owner_membership_id"] == rep_a_mid
+
+    # Rep A cannot create a lead assigned to another member without crm:leads:assign (403)
+    rep_assign_other = await client.post(
+        "/api/v1/crm/leads",
+        json={
+            "first_name": "Forbidden",
+            "last_name": "Assign",
+            "owner_membership_id": rep_b_mid,
+        },
+        headers=_csrf(client),
+    )
+    assert rep_assign_other.status_code == 403
 
     # Rep A claims unassigned lead; Rep B cannot claim it afterward (409)
     claim_a = await client.post(f"/api/v1/crm/leads/{unassigned_id}/claim", headers=_csrf(client))
