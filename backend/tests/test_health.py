@@ -115,3 +115,15 @@ def test_sanitize_db_error_detail_explains_proactor_loop() -> None:
     detail = _sanitize_db_error_detail(err)
     assert "ProactorEventLoop" in detail
     assert "run_server.py" in detail
+
+
+def test_selector_event_loop_factory_returns_selector_loop() -> None:
+    import asyncio
+
+    from app.core.windows_loop import selector_event_loop_factory
+
+    loop = selector_event_loop_factory()
+    try:
+        assert isinstance(loop, asyncio.SelectorEventLoop)
+    finally:
+        loop.close()
