@@ -560,6 +560,39 @@ async def test_crm_2a_live_sales_rep_visibility_matrix() -> None:
             assert (await c_b.get("/api/v1/crm/contacts")).json()["meta"]["total"] == 0
             assert (await c_b.get("/api/v1/crm/leads/export")).status_code == 403
 
+            # Manager creates one unassigned lead; Rep B creates an owned lead
+            unassigned_live = await c_mgr.post(
+                "/api/v1/crm/leads",
+                json={
+                    "first_name": "LiveOpen",
+                    "last_name": "Pool",
+                    "email": f"live-open-{suffix}@example.com",
+                },
+                headers=_csrf(c_mgr),
+            )
+            assert unassigned_live.status_code == 201
+            unassigned_live_id = unassigned_live.json()["id"]
+
+            rep_b_lead = await c_b.post(
+                "/api/v1/crm/leads",
+                json={"first_name": "RepB", "last_name": "Owned"},
+                headers=_csrf(c_b),
+            )
+            assert rep_b_lead.status_code == 201
+            rep_b_mid = rep_b_lead.json()["owner_membership_id"]
+
+            # Rep B querying unassigned=true sees only the unassigned lead
+            rep_b_unassigned = await c_b.get("/api/v1/crm/leads?unassigned=true")
+            assert rep_b_unassigned.status_code == 200
+            assert rep_b_unassigned.json()["meta"]["total"] == 1
+            assert rep_b_unassigned.json()["items"][0]["id"] == unassigned_live_id
+
+            # Rep B cannot combine unassigned=true with owner_membership_id
+            rep_b_conflict = await c_b.get(
+                f"/api/v1/crm/leads?unassigned=true&owner_membership_id={rep_b_mid}"
+            )
+            assert rep_b_conflict.status_code == 400
+
             # Rep A still reaches their own lead/account/contact across all paths
             assert (await c_a.get(f"/api/v1/crm/leads/{lead_a_id}")).status_code == 200
             assert (await c_a.get(f"/api/v1/crm/leads?tag_id={tag_id}")).json()["meta"][

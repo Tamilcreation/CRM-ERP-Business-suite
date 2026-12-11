@@ -734,9 +734,15 @@ def _lead_filtered_query(
     status: str | None = None,
     source_id: UUID | None = None,
     owner_membership_id: UUID | None = None,
+    unassigned: bool | None = None,
     tag_id: UUID | None = None,
     q: str | None = None,
 ) -> Select[Any]:
+    if unassigned is True and owner_membership_id is not None:
+        raise BadRequestError(
+            "Cannot combine 'unassigned=true' with 'owner_membership_id'."
+        )
+
     base = select(CrmLead).where(
         CrmLead.tenant_id == principal.active_organization_id,
         CrmLead.deleted_at.is_(None),
@@ -754,6 +760,10 @@ def _lead_filtered_query(
         base = base.where(CrmLead.source_id == source_id)
     if owner_membership_id is not None:
         base = base.where(CrmLead.owner_membership_id == owner_membership_id)
+    elif unassigned is True:
+        base = base.where(CrmLead.owner_membership_id.is_(None))
+    elif unassigned is False:
+        base = base.where(CrmLead.owner_membership_id.is_not(None))
     if q:
         pattern = f"%{q.strip()}%"
         base = base.where(
@@ -781,6 +791,7 @@ async def list_leads(
     status: str | None = None,
     source_id: UUID | None = None,
     owner_membership_id: UUID | None = None,
+    unassigned: bool | None = None,
     tag_id: UUID | None = None,
     q: str | None = None,
     sort_by: str = "created_at",
@@ -793,6 +804,7 @@ async def list_leads(
         status=status,
         source_id=source_id,
         owner_membership_id=owner_membership_id,
+        unassigned=unassigned,
         tag_id=tag_id,
         q=q,
     )
@@ -1186,6 +1198,7 @@ async def export_leads_csv(
     status: str | None = None,
     source_id: UUID | None = None,
     owner_membership_id: UUID | None = None,
+    unassigned: bool | None = None,
     tag_id: UUID | None = None,
     q: str | None = None,
     request: Request | None = None,
@@ -1204,6 +1217,7 @@ async def export_leads_csv(
         status=status,
         source_id=source_id,
         owner_membership_id=owner_membership_id,
+        unassigned=unassigned,
         tag_id=tag_id,
         q=q,
     )

@@ -687,3 +687,60 @@ async def test_patch_clears_optional_fields_preserves_omitted_and_rejects_requir
             headers=_csrf(client),
         )
         assert bad.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_leads_unassigned_filter_and_export_conflict_guard(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """unassigned=true filters owner_membership_id IS NULL and rejects owner_membership_id."""
+    client, _ = crm_client
+    await _register_and_login(
+        client, email="unassigned-mgr@example.com", full_name="Unassigned Mgr"
+    )
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Unassigned Org", "slug": "unassigned-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+    me = await client.get("/api/v1/auth/me")
+    mgr_mid = me.json()["active_organization"]["membership_id"]
+
+    lead_open = await client.post(
+        "/api/v1/crm/leads",
+        json={"first_name": "Open", "last_name": "Pool", "email": "pool@example.com"},
+        headers=_csrf(client),
+    )
+    assert lead_open.status_code == 201
+    lead_owned = await client.post(
+        "/api/v1/crm/leads",
+        json={
+            "first_name": "Owned",
+            "last_name": "Mgr",
+            "email": "owned@example.com",
+            "owner_membership_id": mgr_mid,
+        },
+        headers=_csrf(client),
+    )
+    assert lead_owned.status_code == 201
+
+    only_unassigned = await client.get("/api/v1/crm/leads?unassigned=true")
+    assert only_unassigned.status_code == 200
+    assert only_unassigned.json()["meta"]["total"] == 1
+    assert only_unassigned.json()["items"][0]["id"] == lead_open.json()["id"]
+
+    export_unassigned = await client.get("/api/v1/crm/leads/export?unassigned=true")
+    assert export_unassigned.status_code == 200
+    assert "pool@example.com" in export_unassigned.text
+    assert "owned@example.com" not in export_unassigned.text
+
+    conflict_list = await client.get(
+        f"/api/v1/crm/leads?unassigned=true&owner_membership_id={mgr_mid}"
+    )
+    assert conflict_list.status_code == 400
+
+    conflict_export = await client.get(
+        f"/api/v1/crm/leads/export?unassigned=true&owner_membership_id={mgr_mid}"
+    )
+    assert conflict_export.status_code == 400
