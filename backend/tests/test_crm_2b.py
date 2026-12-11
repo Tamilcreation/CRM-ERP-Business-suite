@@ -1211,3 +1211,16 @@ async def test_member_deactivation_unassigns_open_deals_and_bulk_reassign(
     assert (
         await client.get(f"/api/v1/crm/deals/{open_deal['id']}")
     ).json()["owner_membership_id"] == mgr_mid
+
+
+@pytest.mark.asyncio
+async def test_stage_reorder_positions(crm2b_client, check_stage_reorder):
+    client, factory = crm2b_client
+    await _register_and_login(client, email="reorder@example.com", full_name="Stage Admin")
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Reorder Org", "slug": "reorder-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201, org.text
+    await check_stage_reorder(client, factory, UUID(org.json()["id"]), live=False)

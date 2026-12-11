@@ -259,7 +259,7 @@ class LeadConvertRequest(BaseSchema):
 class PipelineStageCreate(BaseSchema):
     name: str = Field(min_length=2, max_length=80)
     slug: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_]*$")
-    position: int = Field(default=0, ge=0)
+    position: int = Field(default=0, ge=0, le=1000)
     probability_pct: int = Field(default=0, ge=0, le=100)
     is_closed: bool = False
     is_won: bool = False
@@ -275,7 +275,7 @@ class PipelineStageCreate(BaseSchema):
 
 class PipelineStageUpdate(BaseSchema):
     name: str | None = Field(default=None, min_length=2, max_length=80)
-    position: int | None = Field(default=None, ge=0)
+    position: int | None = Field(default=None, ge=0, le=1000)
     probability_pct: int | None = Field(default=None, ge=0, le=100)
     is_closed: bool | None = None
     is_won: bool | None = None

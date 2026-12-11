@@ -612,3 +612,36 @@ async def test_crm_2b_live_sales_rep_kanban_interleaved_and_contact_nondisclosur
     finally:
         await close_redis_client()
         await dispose_database_engine()
+
+
+async def test_stage_reorder_positions_and_concurrent_create(check_stage_reorder):
+    await dispose_database_engine()
+    await close_redis_client()
+    get_settings.cache_clear()
+    suffix = uuid.uuid4().hex[:8]
+    email = f"reorder-{suffix}@example.com"
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=create_app()), base_url="http://testserver"
+        ) as client:
+            registered = await client.post(
+                "/api/v1/auth/register",
+                json={"email": email, "password": STRONG_PASSWORD, "full_name": "Stage Admin"},
+            )
+            assert registered.status_code == 201, registered.text
+            login = await client.post(
+                "/api/v1/auth/login", json={"email": email, "password": STRONG_PASSWORD}
+            )
+            assert login.status_code == 200, login.text
+            org = await client.post(
+                "/api/v1/organizations",
+                json={"name": "Reorder Org", "slug": f"reorder-{suffix}"},
+                headers=_csrf(client),
+            )
+            assert org.status_code == 201, org.text
+            await check_stage_reorder(
+                client, get_session_factory(), uuid.UUID(org.json()["id"]), live=True
+            )
+    finally:
+        await close_redis_client()
+        await dispose_database_engine()

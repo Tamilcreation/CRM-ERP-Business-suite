@@ -577,14 +577,25 @@ async def reorder_stages(
         .all()
     )
     stage_by_id = {s.id: s for s in stages}
+    requested_ids = set(payload.stage_ids)
+    if len(requested_ids) == len(payload.stage_ids) and requested_ids < stage_by_id.keys():
+        raise ConflictError("Pipeline stages have changed. Reload the stages and retry.")
     if len(payload.stage_ids) != len(stages) or set(payload.stage_ids) != set(stage_by_id):
         raise BadRequestError(
             "stage_ids must contain every active stage in the pipeline exactly once."
         )
 
-    # Shift positions out of collision range before assigning final 0..N-1 positions
+    offset = max(stage.position for stage in stages) + len(stages) + 1
+    if offset + len(stages) - 1 > 2**31 - 1:
+        # Legacy INTEGER positions can already reach the database maximum.
+        # Find a free contiguous range above the final positions in that case.
+        offset = len(stages)
+        for position in sorted(stage.position for stage in stages):
+            if position >= offset + len(stages):
+                break
+            offset = max(offset, position + 1)
     for idx, st in enumerate(stages):
-        st.position = 10000 + idx
+        st.position = offset + idx
     await session.flush()
 
     for idx, sid in enumerate(payload.stage_ids):
