@@ -353,8 +353,30 @@ async def test_sales_rep_visibility_matrix_claim_export_and_deactivation(
     )
     assert rep_b_own.status_code == 201
     assert rep_b_own.json()["duplicate_warnings"] == []
-    # Rep B cannot export CSV (403)
+    # Rep B cannot export CSV (403) or bulk reassign ownership (403)
     assert (await client.get("/api/v1/crm/leads/export")).status_code == 403
+    assert (
+        await client.post(
+            "/api/v1/crm/ownership/reassign",
+            json={
+                "entity_type": "lead",
+                "entity_ids": [rep_a_lead_id],
+                "target_owner_membership_id": rep_b_mid,
+            },
+            headers=_csrf(client),
+        )
+    ).status_code == 403
+    assert (
+        await client.post(
+            "/api/v1/crm/ownership/reassign",
+            json={
+                "entity_type": "account",
+                "entity_ids": [rep_a_lead_id],
+                "target_owner_membership_id": rep_b_mid,
+            },
+            headers=_csrf(client),
+        )
+    ).status_code == 403
 
     # Manager CSV export escapes formula prefixes and respects row cap
     client.cookies.clear()
