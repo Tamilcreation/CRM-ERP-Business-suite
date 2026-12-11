@@ -9,6 +9,7 @@ import {
   Menu,
   ScrollText,
   ShieldCheck,
+  SlidersHorizontal,
   Target,
   UserCircle2,
   Users,
@@ -28,6 +29,7 @@ interface NavItem {
   href: string;
   icon: ComponentType<{ className?: string }>;
   requiredPermission?: string;
+  requiredAnyPermissions?: readonly string[];
 }
 
 interface NavSection {
@@ -81,6 +83,12 @@ const NAVIGATION_SECTIONS: NavSection[] = [
         href: "/crm/accounts",
         icon: Briefcase,
         requiredPermission: "crm:accounts:read",
+      },
+      {
+        label: "Sources & Tags",
+        href: "/crm/settings",
+        icon: SlidersHorizontal,
+        requiredAnyPermissions: ["crm:lead_sources:manage", "crm:tags:manage"],
       },
     ],
   },
@@ -141,9 +149,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav className="flex-1 space-y-4 overflow-y-auto p-2" aria-label="Workspace Navigation">
           {NAVIGATION_SECTIONS.map((section, idx) => {
-            const visibleItems = section.items.filter(
-              (item) => !item.requiredPermission || hasPermission(item.requiredPermission)
-            );
+            const visibleItems = section.items.filter((item) => {
+              if (item.requiredPermission && !hasPermission(item.requiredPermission)) {
+                return false;
+              }
+              if (
+                item.requiredAnyPermissions &&
+                !item.requiredAnyPermissions.some((code) => hasPermission(code))
+              ) {
+                return false;
+              }
+              return true;
+            });
             if (visibleItems.length === 0) {
               return null;
             }
