@@ -245,6 +245,7 @@ async def test_pipeline_stage_crud_reorder_and_delete_guards(
 
 @pytest.mark.asyncio
 async def test_deal_idempotency_patch_transfer_and_close_reopen_permissions(
+    check_deal_owner_patch,
     crm2b_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
 ) -> None:
     """Verify optional deal idempotency, PATCH null/transfer rules, and close/reopen separation."""
@@ -303,6 +304,10 @@ async def test_deal_idempotency_patch_transfer_and_close_reopen_permissions(
             json={"email": "deal-rep@example.com", "password": STRONG_PASSWORD},
         )
         assert login.status_code == 200
+
+        await check_deal_owner_patch(
+            client, rep_client, factory, UUID(org.json()["id"]), live=False
+        )
 
         # 1. Optional Idempotency-Key on POST /crm/deals
         d1 = await rep_client.post(

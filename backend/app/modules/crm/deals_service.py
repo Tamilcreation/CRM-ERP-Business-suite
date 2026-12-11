@@ -1174,6 +1174,28 @@ async def update_deal(
             raise ConflictError("Deal was modified concurrently; refresh and retry.")
 
     fields_set = payload.model_fields_set
+    previous_owner = deal.owner_membership_id
+    next_owner = payload.owner_membership_id
+    owner_changed = "owner_membership_id" in fields_set and next_owner != previous_owner
+    if owner_changed:
+        if "crm:deals:assign" not in principal.permissions:
+            raise ForbiddenError("Missing permission: crm:deals:assign")
+        if next_owner is not None:
+            try:
+                await validate_active_membership(
+                    session, tenant_id=tenant_id, membership_id=next_owner
+                )
+            except BadRequestError:
+                raise NotFoundError("Deal owner not found.") from None
+
+    editable_fields = (
+        "title", "amount", "currency", "account_id", "primary_contact_id",
+        "branch_id", "expected_close_date",
+    )
+    changed_fields = tuple(
+        field for field in editable_fields
+        if field in fields_set and getattr(payload, field) != getattr(deal, field)
+    )
     transferring_pipeline = "pipeline_id" in fields_set and payload.pipeline_id != deal.pipeline_id
     if transferring_pipeline:
         if "stage_id" not in fields_set or "expected_version" not in fields_set:
@@ -1225,7 +1247,7 @@ async def update_deal(
         else deal.primary_contact_id
     )
     next_branch_id = payload.branch_id if "branch_id" in fields_set else deal.branch_id
-    if any(k in fields_set for k in ("account_id", "primary_contact_id", "branch_id")):
+    if {"account_id", "primary_contact_id", "branch_id"}.intersection(changed_fields):
         await validate_deal_linked_entities(
             session,
             principal=principal,
@@ -1234,21 +1256,18 @@ async def update_deal(
             branch_id=next_branch_id,
         )
 
-    changed = apply_patch_fields(
-        deal,
-        payload,
-        (
-            "title",
-            "amount",
-            "currency",
-            "account_id",
-            "primary_contact_id",
-            "branch_id",
-            "expected_close_date",
-        ),
-    )
+    changed = apply_patch_fields(deal, payload, changed_fields)
+    metadata: dict[str, Any] = {"changed_fields": changed}
+    if owner_changed:
+        deal.owner_membership_id = next_owner
+        changed.append("owner_membership_id")
+        metadata["old_owner_membership_id"] = str(previous_owner) if previous_owner else None
+        metadata["new_owner_membership_id"] = str(next_owner) if next_owner else None
     if transferring_pipeline:
         changed.extend(["pipeline_id", "stage_id"])
+    if not changed:
+        return deal
+
     deal.version += 1
     deal.updated_by = principal.user_id
     await session.flush()
@@ -1261,7 +1280,7 @@ async def update_deal(
         actor_user_id=principal.user_id,
         actor_membership_id=principal.membership_id,
         request=request,
-        metadata={"changed_fields": changed},
+        metadata=metadata,
     )
     await session.refresh(deal)
     return deal

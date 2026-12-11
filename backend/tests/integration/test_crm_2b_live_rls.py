@@ -391,7 +391,9 @@ async def test_crm_2b_live_concurrency_double_move_and_convert_with_deal() -> No
         await dispose_database_engine()
 
 
-async def test_crm_2b_live_sales_rep_kanban_interleaved_and_contact_nondisclosure() -> None:
+async def test_crm_2b_live_sales_rep_kanban_interleaved_and_contact_nondisclosure(
+    check_deal_owner_patch,
+) -> None:
     """Verify live PostgreSQL Sales Rep Kanban ordering across hidden deals and contact 409."""
     await dispose_database_engine()
     await close_redis_client()
@@ -458,6 +460,10 @@ async def test_crm_2b_live_sales_rep_kanban_interleaved_and_contact_nondisclosur
                         headers=_csrf(cl),
                     )
                 ).status_code == 200
+
+            await check_deal_owner_patch(
+                c_mgr, c_ra, get_session_factory(), uuid.UUID(org_id), live=True
+            )
 
             pipes = (await c_mgr.get("/api/v1/crm/pipelines")).json()
             pid = pipes[0]["id"]

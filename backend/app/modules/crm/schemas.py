@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import EmailStr, Field, StringConstraints, ValidationInfo, field_validator
+from pydantic import ConfigDict, EmailStr, Field, StringConstraints, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.common.schemas import BaseSchema
@@ -241,7 +241,11 @@ class LeadRead(BaseSchema):
     duplicate_warnings: list[DuplicateWarningRead] = Field(default_factory=list)
 
 
-class LeadConvertDealInput(BaseSchema):
+class Crm2BRequest(BaseSchema):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LeadConvertDealInput(Crm2BRequest):
     title: DealTitle | None = None
     pipeline_id: UUID | None = None
     stage_id: UUID | None = None
@@ -255,7 +259,7 @@ class LeadConvertDealInput(BaseSchema):
         return validate_iso_currency(v)
 
 
-class LeadConvertRequest(BaseSchema):
+class LeadConvertRequest(Crm2BRequest):
     existing_account_id: UUID | None = None
     account_name: str | None = Field(default=None, min_length=2, max_length=160)
     existing_contact_id: UUID | None = None
@@ -264,7 +268,7 @@ class LeadConvertRequest(BaseSchema):
     deal: LeadConvertDealInput | None = None
 
 
-class PipelineStageCreate(BaseSchema):
+class PipelineStageCreate(Crm2BRequest):
     name: PipelineOrStageName
     slug: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_]*$")
     position: int = Field(default=0, ge=0, le=1000)
@@ -281,7 +285,7 @@ class PipelineStageCreate(BaseSchema):
         return v
 
 
-class PipelineStageUpdate(BaseSchema):
+class PipelineStageUpdate(Crm2BRequest):
     name: PipelineOrStageName | None = None
     position: int | None = Field(default=None, ge=0, le=1000)
     probability_pct: int | None = Field(default=None, ge=0, le=100)
@@ -312,12 +316,11 @@ class PipelineStageRead(BaseSchema):
     updated_at: datetime
 
 
-class PipelineStageReorderRequest(BaseSchema):
-    # Every legacy position is a unique, nonnegative PostgreSQL INTEGER.
-    stage_ids: list[UUID] = Field(max_length=2**31)
+class PipelineStageReorderRequest(Crm2BRequest):
+    stage_ids: list[UUID] = Field(max_length=500)
 
 
-class PipelineCreate(BaseSchema):
+class PipelineCreate(Crm2BRequest):
     name: PipelineOrStageName
     description: str | None = Field(default=None, max_length=255)
     is_default: bool = False
@@ -327,7 +330,7 @@ class PipelineCreate(BaseSchema):
     )
 
 
-class PipelineUpdate(BaseSchema):
+class PipelineUpdate(Crm2BRequest):
     name: PipelineOrStageName | None = None
     description: str | None = Field(default=None, max_length=255)
     is_default: bool | None = None
@@ -351,7 +354,7 @@ class PipelineRead(BaseSchema):
     updated_at: datetime
 
 
-class DealCreate(BaseSchema):
+class DealCreate(Crm2BRequest):
     pipeline_id: UUID | None = None
     stage_id: UUID | None = None
     account_id: UUID | None = None
@@ -369,7 +372,8 @@ class DealCreate(BaseSchema):
         return validate_iso_currency(v)
 
 
-class DealUpdate(BaseSchema):
+class DealUpdate(Crm2BRequest):
+    owner_membership_id: UUID | None = None
     title: DealTitle | None = None
     amount: Money | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
@@ -381,7 +385,8 @@ class DealUpdate(BaseSchema):
     stage_id: UUID | None = None
     expected_version: int | None = Field(default=None, ge=1)
 
-    @field_validator("title", "amount", "currency", "pipeline_id", "stage_id", mode="before")
+    @field_validator("title", "amount", "currency", "pipeline_id", "stage_id", "expected_version",
+        mode="before")
     @classmethod
     def _non_null_required(cls, v: Any) -> Any:
         return _reject_explicit_null(v)
@@ -392,14 +397,14 @@ class DealUpdate(BaseSchema):
         return validate_iso_currency(v)
 
 
-class DealMoveStageRequest(BaseSchema):
+class DealMoveStageRequest(Crm2BRequest):
     target_stage_id: UUID
     expected_version: int = Field(ge=1)
     after_deal_id: UUID | None = None
     before_deal_id: UUID | None = None
 
 
-class DealCloseRequest(BaseSchema):
+class DealCloseRequest(Crm2BRequest):
     target_stage_id: UUID
     expected_version: int = Field(ge=1)
     win_loss_reason: str = Field(min_length=3, max_length=255)
@@ -413,7 +418,7 @@ class DealCloseRequest(BaseSchema):
         return trimmed
 
 
-class DealReopenRequest(BaseSchema):
+class DealReopenRequest(Crm2BRequest):
     target_stage_id: UUID
     expected_version: int = Field(ge=1)
     reason: str | None = Field(default=None, max_length=255)
@@ -469,7 +474,7 @@ class LeadConvertResponse(BaseSchema):
     created_deal: bool = False
 
 
-class TagCreate(BaseSchema):
+class TagCreate(Crm2BRequest):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]
     color: Color = "slate"
 
@@ -482,13 +487,13 @@ class TagRead(BaseSchema):
     created_at: datetime
 
 
-class TagAttachRequest(BaseSchema):
+class TagAttachRequest(Crm2BRequest):
     entity_type: Literal["lead", "account", "contact", "deal"]
     entity_id: UUID
     tag_id: UUID
 
 
-class BulkOwnershipReassignRequest(BaseSchema):
+class BulkOwnershipReassignRequest(Crm2BRequest):
     entity_type: Literal["lead", "account", "contact", "deal"]
     entity_ids: list[UUID] = Field(min_length=1, max_length=200)
     target_owner_membership_id: UUID

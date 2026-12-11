@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("LOG_FORMAT", "console")
@@ -16,6 +16,7 @@ os.environ.setdefault("LOG_FORMAT", "console")
 from app.core.config import get_settings  # noqa: E402
 from app.core.database import set_tenant_context  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.modules.audit.models import AuditLog  # noqa: E402
 from app.modules.crm.models import CrmPipelineStage  # noqa: E402
 
 
@@ -144,6 +145,10 @@ def check_stage_capacity():
         closed = {s["id"]: s["is_won"] for s in current if s["is_closed"]}
         assert set(closed.values()) == {True, False}
         ids = [s["id"] for s in reversed(current)]
+        too_many = await client.post(
+            f"{path}/reorder", json={"stage_ids": [ids[0]] * 501}, headers=headers
+        )
+        assert too_many.status_code == 422
         for invalid in (ids[:-1], ids[:-1] + [ids[0]], ids + [str(uuid4())], []):
             failure = await client.post(
                 f"{path}/reorder", json={"stage_ids": invalid}, headers=headers
@@ -191,5 +196,94 @@ def check_stage_capacity():
         restored = await client.patch(f"{url}/{pid}", json={"is_active": True}, headers=headers)
         assert restored.status_code == 200
         assert len(restored.json()["stages"]) == 50
+
+    return check
+
+
+@pytest.fixture
+def check_deal_owner_patch():
+    async def check(admin, rep, factory, tenant_id, *, live):
+        admin_headers = {"X-CSRF-Token": admin.cookies.get("bs_csrf_token", "")}
+        rep_headers = {"X-CSRF-Token": rep.cookies.get("bs_csrf_token", "")}
+        created = await rep.post(
+            "/api/v1/crm/deals", json={"title": "Ownership test"}, headers=rep_headers
+        )
+        assert created.status_code == 201, created.text
+        deal = created.json()
+        path = f"/api/v1/crm/deals/{deal['id']}"
+        owner = deal["owner_membership_id"]
+        admin_id = next(
+            x["id"] for x in (await admin.get("/api/v1/crm/owners")).json() if x["id"] != owner
+        )
+
+        async def patch(client, headers, body, version, status=200):
+            response = await client.patch(
+                path, headers=headers, json={**body, "expected_version": version}
+            )
+            assert response.status_code == status, response.text
+            return response.json()
+
+        for new_owner in (admin_id, None):
+            await patch(rep, rep_headers, {"owner_membership_id": new_owner}, 1, 403)
+        assert (await admin.get(path)).json() == deal
+        await patch(admin, admin_headers, {"unexpected": True}, 1, 422)
+        same = await patch(rep, rep_headers, {"owner_membership_id": owner, "title": "Renamed"}, 1)
+        assert (same["owner_membership_id"], same["version"]) == (owner, 2)
+        omitted = await patch(rep, rep_headers, {"title": "Renamed again"}, 2)
+        assert (omitted["owner_membership_id"], omitted["version"]) == (owner, 3)
+        for body in ({}, {"owner_membership_id": owner}, {"title": " Renamed again "}):
+            assert await patch(rep, rep_headers, body, 3) == omitted
+
+        foreign = await admin.post(
+            "/api/v1/organizations",
+            json={"name": "Foreign Owner", "slug": f"owner-{uuid4().hex[:10]}"},
+            headers=admin_headers,
+        )
+        assert foreign.status_code == 201, foreign.text
+        foreign_owner = (await admin.get("/api/v1/crm/owners")).json()[0]["id"]
+        switched = await admin.post(
+            "/api/v1/auth/switch-organization",
+            json={"organization_id": str(tenant_id)},
+            headers={"X-CSRF-Token": admin.cookies.get("bs_csrf_token", "")},
+        )
+        assert switched.status_code == 200, switched.text
+        admin_headers = {"X-CSRF-Token": admin.cookies.get("bs_csrf_token", "")}
+        errors = [
+            await patch(admin, admin_headers, {"owner_membership_id": mid}, 3, 404)
+            for mid in (foreign_owner, str(uuid4()))
+        ]
+        assert [e["error"]["message"] for e in errors] == ["Deal owner not found."] * 2
+        assert (await admin.get(path)).json() == omitted
+
+        cleared = await patch(admin, admin_headers, {"owner_membership_id": None}, 3)
+        assert (cleared["owner_membership_id"], cleared["version"]) == (None, 4)
+        assert (await admin.get(path)).json() == cleared
+        assigned = await patch(admin, admin_headers, {"owner_membership_id": admin_id}, 4)
+        assert (assigned["owner_membership_id"], assigned["version"]) == (admin_id, 5)
+        assert (await admin.get(path)).json() == assigned
+
+        async with factory.begin() as session:
+            if live:
+                await set_tenant_context(session, tenant_id)
+                assert await session.scalar(text("SELECT current_user")) == "app_runtime"
+            events = (
+                await session.scalars(
+                    select(AuditLog.metadata_json).where(
+                        AuditLog.resource_id == deal["id"],
+                        AuditLog.action == "crm.deal.updated",
+                    )
+                )
+            ).all()
+        assert len(events) == 4
+        assert {
+            (event["old_owner_membership_id"], event["new_owner_membership_id"])
+            for event in events
+            if "old_owner_membership_id" in event
+        } == {
+            (owner, None),
+            (None, admin_id),
+        }
+        assert (await admin.delete(path, headers=admin_headers)).status_code == 204
+
 
     return check
