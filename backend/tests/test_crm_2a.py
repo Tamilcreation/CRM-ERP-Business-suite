@@ -122,6 +122,19 @@ async def test_crm_2a_lead_sources_duplicates_conversion_and_account_delete_guar
     )
     assert dup_blocked.status_code == 409
 
+    dup_allowed = await client.post(
+        "/api/v1/crm/leads",
+        json={
+            "first_name": "Alice2",
+            "last_name": "Dup",
+            "email": "ALICE@prospect.com",
+            "allow_duplicate": True,
+        },
+        headers=_csrf(client),
+    )
+    assert dup_allowed.status_code == 201
+    assert dup_allowed.json()["email"] == "alice@prospect.com"
+
     # Phone/company match creates record with non-blocking duplicate_warnings
     phone_dup = await client.post(
         "/api/v1/crm/leads",
