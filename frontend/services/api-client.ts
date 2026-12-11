@@ -80,6 +80,7 @@ export function readCookieValue(name: string, cookieString?: string): string | n
 export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   tenantId?: string | null;
+  responseType?: "json" | "text";
 }
 
 /**
@@ -155,6 +156,10 @@ async function executeApiRequest<T>(
 
   if (response.status === 204) {
     return undefined as T;
+  }
+
+  if (options.responseType === "text") {
+    return (await response.text()) as T;
   }
 
   return (await response.json()) as T;

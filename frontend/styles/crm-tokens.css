@@ -1,0 +1,297 @@
+/* Centralized Sub-Phase 2A CRM design tokens.
+ * Adjust colors, radius, spacing, and shadows here so all CRM views restyle together.
+ */
+:root {
+  /* Surface & Border */
+  --crm-surface: hsl(var(--card));
+  --crm-surface-subtle: hsl(var(--muted) / 0.55);
+  --crm-surface-hover: hsl(var(--accent) / 0.65);
+  --crm-border: hsl(var(--border));
+  --crm-border-strong: hsl(var(--input));
+
+  /* Typography & Accent */
+  --crm-text: hsl(var(--foreground));
+  --crm-text-muted: hsl(var(--muted-foreground));
+  --crm-accent: hsl(var(--primary));
+  --crm-accent-foreground: hsl(var(--primary-foreground));
+
+  /* Radius Scale */
+  --crm-radius-sm: calc(var(--radius) - 4px);
+  --crm-radius-md: var(--radius);
+  --crm-radius-lg: calc(var(--radius) + 4px);
+  --crm-radius-pill: 9999px;
+
+  /* Spacing Scale */
+  --crm-space-xs: 0.25rem;
+  --crm-space-sm: 0.5rem;
+  --crm-space-md: 1rem;
+  --crm-space-lg: 1.5rem;
+  --crm-space-xl: 2rem;
+
+  /* Elevation & Focus */
+  --crm-shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+  --crm-shadow-elevated: 0 8px 20px -6px rgb(15 23 42 / 0.12);
+  --crm-shadow-focus: 0 0 0 2px hsl(var(--background)), 0 0 0 4px hsl(var(--ring));
+
+  /* Lead & Account Status Semantics */
+  --crm-status-new-bg: #e0f2fe;
+  --crm-status-new-fg: #0369a1;
+  --crm-status-new-border: #bae6fd;
+
+  --crm-status-contacted-bg: #eef2ff;
+  --crm-status-contacted-fg: #4338ca;
+  --crm-status-contacted-border: #c7d2fe;
+
+  --crm-status-qualified-bg: #ecfdf5;
+  --crm-status-qualified-fg: #047857;
+  --crm-status-qualified-border: #a7f3d0;
+
+  --crm-status-unqualified-bg: #fef2f2;
+  --crm-status-unqualified-fg: #b91c1c;
+  --crm-status-unqualified-border: #fecaca;
+
+  --crm-status-converted-bg: #f3e8ff;
+  --crm-status-converted-fg: #6d28d9;
+  --crm-status-converted-border: #ddd6fe;
+
+  --crm-status-active-bg: #ecfdf5;
+  --crm-status-active-fg: #047857;
+  --crm-status-active-border: #a7f3d0;
+
+  --crm-status-inactive-bg: #f1f5f9;
+  --crm-status-inactive-fg: #475569;
+  --crm-status-inactive-border: #cbd5e1;
+
+  /* Alert Semantics */
+  --crm-warning-bg: #fffbeb;
+  --crm-warning-fg: #92400e;
+  --crm-warning-border: #fde68a;
+
+  --crm-danger-bg: #fef2f2;
+  --crm-danger-fg: #b91c1c;
+  --crm-danger-border: #fecaca;
+
+  --crm-success-bg: #ecfdf5;
+  --crm-success-fg: #065f46;
+  --crm-success-border: #a7f3d0;
+
+  /* Tag Colors */
+  --crm-tag-slate-bg: #f1f5f9;
+  --crm-tag-slate-fg: #334155;
+  --crm-tag-blue-bg: #dbeafe;
+  --crm-tag-blue-fg: #1d4ed8;
+  --crm-tag-emerald-bg: #d1fae5;
+  --crm-tag-emerald-fg: #065f46;
+  --crm-tag-amber-bg: #fef3c7;
+  --crm-tag-amber-fg: #92400e;
+  --crm-tag-rose-bg: #ffe4e6;
+  --crm-tag-rose-fg: #be123c;
+  --crm-tag-violet-bg: #ede9fe;
+  --crm-tag-violet-fg: #5b21b6;
+}
+
+.dark {
+  --crm-shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.35);
+  --crm-shadow-elevated: 0 10px 24px -6px rgb(0 0 0 / 0.5);
+
+  --crm-status-new-bg: rgb(14 165 233 / 0.16);
+  --crm-status-new-fg: #7dd3fc;
+  --crm-status-new-border: rgb(14 165 233 / 0.35);
+
+  --crm-status-contacted-bg: rgb(99 102 241 / 0.18);
+  --crm-status-contacted-fg: #a5b4fc;
+  --crm-status-contacted-border: rgb(99 102 241 / 0.35);
+
+  --crm-status-qualified-bg: rgb(16 185 129 / 0.18);
+  --crm-status-qualified-fg: #6ee7b7;
+  --crm-status-qualified-border: rgb(16 185 129 / 0.35);
+
+  --crm-status-unqualified-bg: rgb(239 68 68 / 0.18);
+  --crm-status-unqualified-fg: #fca5a5;
+  --crm-status-unqualified-border: rgb(239 68 68 / 0.35);
+
+  --crm-status-converted-bg: rgb(139 92 246 / 0.2);
+  --crm-status-converted-fg: #c4b5fd;
+  --crm-status-converted-border: rgb(139 92 246 / 0.35);
+
+  --crm-status-active-bg: rgb(16 185 129 / 0.18);
+  --crm-status-active-fg: #6ee7b7;
+  --crm-status-active-border: rgb(16 185 129 / 0.35);
+
+  --crm-status-inactive-bg: rgb(148 163 184 / 0.16);
+  --crm-status-inactive-fg: #cbd5e1;
+  --crm-status-inactive-border: rgb(148 163 184 / 0.3);
+
+  --crm-warning-bg: rgb(245 158 11 / 0.15);
+  --crm-warning-fg: #fcd34d;
+  --crm-warning-border: rgb(245 158 11 / 0.35);
+
+  --crm-danger-bg: rgb(239 68 68 / 0.18);
+  --crm-danger-fg: #fca5a5;
+  --crm-danger-border: rgb(239 68 68 / 0.35);
+
+  --crm-success-bg: rgb(16 185 129 / 0.18);
+  --crm-success-fg: #6ee7b7;
+  --crm-success-border: rgb(16 185 129 / 0.35);
+}
+
+.crm-surface {
+  background-color: var(--crm-surface);
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius-lg);
+  box-shadow: var(--crm-shadow-card);
+  padding: var(--crm-space-lg);
+}
+
+.crm-panel {
+  background-color: var(--crm-surface-subtle);
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius-md);
+  padding: var(--crm-space-md);
+}
+
+.crm-table-shell {
+  background-color: var(--crm-surface);
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius-lg);
+  box-shadow: var(--crm-shadow-card);
+  overflow-x: auto;
+}
+
+.crm-table-head {
+  background-color: var(--crm-surface-subtle);
+  border-bottom: 1px solid var(--crm-border);
+  color: var(--crm-text-muted);
+}
+
+.crm-table-row {
+  border-bottom: 1px solid var(--crm-border);
+  transition: background-color 150ms ease;
+}
+
+.crm-table-row:last-child {
+  border-bottom: 0;
+}
+
+.crm-table-row:hover {
+  background-color: var(--crm-surface-hover);
+}
+
+.crm-status-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--crm-radius-pill);
+  border: 1px solid transparent;
+  padding: 0.125rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-transform: capitalize;
+}
+
+.crm-status-badge[data-status="new"] {
+  background-color: var(--crm-status-new-bg);
+  color: var(--crm-status-new-fg);
+  border-color: var(--crm-status-new-border);
+}
+
+.crm-status-badge[data-status="contacted"] {
+  background-color: var(--crm-status-contacted-bg);
+  color: var(--crm-status-contacted-fg);
+  border-color: var(--crm-status-contacted-border);
+}
+
+.crm-status-badge[data-status="qualified"] {
+  background-color: var(--crm-status-qualified-bg);
+  color: var(--crm-status-qualified-fg);
+  border-color: var(--crm-status-qualified-border);
+}
+
+.crm-status-badge[data-status="unqualified"] {
+  background-color: var(--crm-status-unqualified-bg);
+  color: var(--crm-status-unqualified-fg);
+  border-color: var(--crm-status-unqualified-border);
+}
+
+.crm-status-badge[data-status="converted"] {
+  background-color: var(--crm-status-converted-bg);
+  color: var(--crm-status-converted-fg);
+  border-color: var(--crm-status-converted-border);
+}
+
+.crm-status-badge[data-status="active"] {
+  background-color: var(--crm-status-active-bg);
+  color: var(--crm-status-active-fg);
+  border-color: var(--crm-status-active-border);
+}
+
+.crm-status-badge[data-status="inactive"] {
+  background-color: var(--crm-status-inactive-bg);
+  color: var(--crm-status-inactive-fg);
+  border-color: var(--crm-status-inactive-border);
+}
+
+.crm-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--crm-radius-pill);
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  background-color: var(--crm-tag-slate-bg);
+  color: var(--crm-tag-slate-fg);
+}
+
+.crm-tag-chip[data-color="blue"] {
+  background-color: var(--crm-tag-blue-bg);
+  color: var(--crm-tag-blue-fg);
+}
+
+.crm-tag-chip[data-color="emerald"] {
+  background-color: var(--crm-tag-emerald-bg);
+  color: var(--crm-tag-emerald-fg);
+}
+
+.crm-tag-chip[data-color="amber"] {
+  background-color: var(--crm-tag-amber-bg);
+  color: var(--crm-tag-amber-fg);
+}
+
+.crm-tag-chip[data-color="rose"] {
+  background-color: var(--crm-tag-rose-bg);
+  color: var(--crm-tag-rose-fg);
+}
+
+.crm-tag-chip[data-color="violet"] {
+  background-color: var(--crm-tag-violet-bg);
+  color: var(--crm-tag-violet-fg);
+}
+
+.crm-alert-warning {
+  background-color: var(--crm-warning-bg);
+  color: var(--crm-warning-fg);
+  border: 1px solid var(--crm-warning-border);
+  border-radius: var(--crm-radius-md);
+  padding: var(--crm-space-md);
+}
+
+.crm-alert-danger {
+  background-color: var(--crm-danger-bg);
+  color: var(--crm-danger-fg);
+  border: 1px solid var(--crm-danger-border);
+  border-radius: var(--crm-radius-md);
+  padding: var(--crm-space-md);
+}
+
+.crm-alert-success {
+  background-color: var(--crm-success-bg);
+  color: var(--crm-success-fg);
+  border: 1px solid var(--crm-success-border);
+  border-radius: var(--crm-radius-md);
+  padding: var(--crm-space-md);
+}
+
+.crm-focus-ring:focus-visible {
+  outline: none;
+  box-shadow: var(--crm-shadow-focus);
+}

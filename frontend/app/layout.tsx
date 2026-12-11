@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { Providers } from "@/components/providers";
 import "@/styles/globals.css";
+import "@/styles/crm-tokens.css";
 
 export const metadata: Metadata = {
   title: "Business Suite | Enterprise ERP + CRM",

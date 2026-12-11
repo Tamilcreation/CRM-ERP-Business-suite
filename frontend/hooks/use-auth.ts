@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+import { hasPermission } from "@/lib/permissions";
 import {
   fetchCurrentAuthContext,
   logoutAccount,
@@ -35,7 +36,7 @@ export function useAuth() {
     mutationFn: (orgId: string) => switchActiveOrganization(orgId),
     onSuccess: (updated) => {
       queryClient.setQueryData(AUTH_QUERY_KEY, updated);
-      void queryClient.invalidateQueries({
+      queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== "auth",
       });
     },
@@ -49,12 +50,10 @@ export function useAuth() {
     },
   });
 
-  const permissions = new Set(authQuery.data?.permissions ?? []);
-
   return {
     ...authQuery,
     context: authQuery.data ?? null,
-    hasPermission: (code: string) => permissions.has(code),
+    hasPermission: (code: string) => hasPermission(authQuery.data, code),
     switchOrganization: switchOrgMutation.mutateAsync,
     isSwitchingOrganization: switchOrgMutation.isPending,
     logout: logoutMutation.mutateAsync,
