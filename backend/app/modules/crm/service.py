@@ -8,7 +8,7 @@ from typing import Any, cast
 from uuid import UUID
 
 from fastapi import Request
-from sqlalchemy import Select, func, or_, select, update
+from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1409,6 +1409,61 @@ async def attach_tag_to_entity(
         actor_membership_id=principal.membership_id,
         request=request,
         metadata={"tag_id": str(tag.id)},
+    )
+
+
+async def detach_tag_from_entity(
+    session: AsyncSession,
+    *,
+    principal: TenantPrincipalContext,
+    entity_type: str,
+    entity_id: UUID,
+    tag_id: UUID,
+    request: Request | None = None,
+) -> None:
+    """Detach a tag from a visible lead/account/contact after verifying update permission."""
+    required_update_perm = f"crm:{entity_type}s:update"
+    if required_update_perm not in principal.permissions:
+        raise ForbiddenError(f"Missing required permission: {required_update_perm}")
+
+    tenant_id = principal.active_organization_id
+    if entity_type == "lead":
+        await get_lead(session, principal=principal, lead_id=entity_id)
+        del_stmt = delete(CrmLeadTag).where(
+            CrmLeadTag.tenant_id == tenant_id,
+            CrmLeadTag.lead_id == entity_id,
+            CrmLeadTag.tag_id == tag_id,
+        )
+    elif entity_type == "account":
+        await get_account(session, principal=principal, account_id=entity_id)
+        del_stmt = delete(CrmAccountTag).where(
+            CrmAccountTag.tenant_id == tenant_id,
+            CrmAccountTag.account_id == entity_id,
+            CrmAccountTag.tag_id == tag_id,
+        )
+    else:
+        await get_contact(session, principal=principal, contact_id=entity_id)
+        del_stmt = delete(CrmContactTag).where(
+            CrmContactTag.tenant_id == tenant_id,
+            CrmContactTag.contact_id == entity_id,
+            CrmContactTag.tag_id == tag_id,
+        )
+
+    result = cast(CursorResult[Any], await session.execute(del_stmt))
+    if result.rowcount != 1:
+        raise NotFoundError("Tag attachment not found.")
+
+    await session.flush()
+    await record_audit_event(
+        session,
+        tenant_id=tenant_id,
+        action="crm.tag.detached",
+        resource_type=f"crm_{entity_type}",
+        resource_id=entity_id,
+        actor_user_id=principal.user_id,
+        actor_membership_id=principal.membership_id,
+        request=request,
+        metadata={"tag_id": str(tag_id)},
     )
 
 

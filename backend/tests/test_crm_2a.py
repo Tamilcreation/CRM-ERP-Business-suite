@@ -23,7 +23,15 @@ STRONG_PASSWORD = "Enterprise#Pass2026!"
 
 
 @pytest_asyncio.fixture
-async def crm_client() -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[AsyncSession]]]:
+async def crm_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[AsyncSession]]]:
+    from app.modules.authentication import rate_limit
+
+    def _offline_redis() -> object:
+        raise RuntimeError("SQLite unit tests use in-process rate-limit windows")
+
+    monkeypatch.setattr(rate_limit, "get_redis_client", _offline_redis)
     get_settings.cache_clear()
     reset_local_rate_limits()
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -744,3 +752,159 @@ async def test_leads_unassigned_filter_and_export_conflict_guard(
         f"/api/v1/crm/leads/export?unassigned=true&owner_membership_id={mgr_mid}"
     )
     assert conflict_export.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_detach_tag_checks_visibility_update_permission_and_audits(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """DELETE /crm/tags/attach checks update permission, entity visibility, and writes audit."""
+    from app.core.email import clear_sent_invitation_emails, get_sent_invitation_emails
+
+    client, factory = crm_client
+    await _register_and_login(
+        client, email="tag-admin@example.com", full_name="Tag Admin"
+    )
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Tag Detach Org", "slug": "tag-detach-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+    org_id = UUID(org.json()["id"])
+
+    roles = (await client.get("/api/v1/roles")).json()["items"]
+    rep_role_id = next(r["id"] for r in roles if r["slug"] == "sales_rep")
+    ro_role_id = next(r["id"] for r in roles if r["slug"] == "read_only")
+
+    clear_sent_invitation_emails()
+    await client.post(
+        "/api/v1/invitations",
+        json={"email": "rep-detach@example.com", "role_id": rep_role_id},
+        headers=_csrf(client),
+    )
+    await client.post(
+        "/api/v1/invitations",
+        json={"email": "ro-detach@example.com", "role_id": ro_role_id},
+        headers=_csrf(client),
+    )
+    rep_tok, ro_tok = [e.invite_token for e in get_sent_invitation_emails()]
+
+    tag_id = (
+        await client.post(
+            "/api/v1/crm/tags",
+            json={"name": "Hot", "color": "rose"},
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+    admin_lead_id = (
+        await client.post(
+            "/api/v1/crm/leads",
+            json={"first_name": "Admin", "last_name": "Lead"},
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+    # Need manager's membership id to attach tag on an owned lead invisible to rep
+    admin_mid = (await client.get("/api/v1/auth/me")).json()["active_organization"][
+        "membership_id"
+    ]
+    owned_lead_id = (
+        await client.post(
+            "/api/v1/crm/leads",
+            json={
+                "first_name": "Secret",
+                "last_name": "Lead",
+                "owner_membership_id": admin_mid,
+            },
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+
+    assert (
+        await client.post(
+            "/api/v1/crm/tags/attach",
+            json={"entity_type": "lead", "entity_id": owned_lead_id, "tag_id": tag_id},
+            headers=_csrf(client),
+        )
+    ).status_code == 204
+    assert (
+        await client.post(
+            "/api/v1/crm/tags/attach",
+            json={"entity_type": "lead", "entity_id": admin_lead_id, "tag_id": tag_id},
+            headers=_csrf(client),
+        )
+    ).status_code == 204
+
+    # Read-Only user lacks crm:leads:update -> 403 Forbidden
+    client.cookies.clear()
+    await _register_and_login(client, email="ro-detach@example.com", full_name="Read Only")
+    assert (
+        await client.post(
+            "/api/v1/invitations/accept", json={"token": ro_tok}, headers=_csrf(client)
+        )
+    ).status_code == 200
+    assert (
+        await client.post(
+            "/api/v1/auth/switch-organization",
+            json={"organization_id": str(org_id)},
+            headers=_csrf(client),
+        )
+    ).status_code == 200
+    ro_del = await client.delete(
+        f"/api/v1/crm/tags/attach?entity_type=lead&entity_id={owned_lead_id}&tag_id={tag_id}",
+        headers=_csrf(client),
+    )
+    assert ro_del.status_code == 403
+    assert "crm:leads:update" in ro_del.json()["error"]["message"]
+
+    # Sales Rep has crm:leads:update, cannot see Admin's owned lead -> 404
+    client.cookies.clear()
+    await _register_and_login(client, email="rep-detach@example.com", full_name="Sales Rep")
+    assert (
+        await client.post(
+            "/api/v1/invitations/accept", json={"token": rep_tok}, headers=_csrf(client)
+        )
+    ).status_code == 200
+    assert (
+        await client.post(
+            "/api/v1/auth/switch-organization",
+            json={"organization_id": str(org_id)},
+            headers=_csrf(client),
+        )
+    ).status_code == 200
+    assert (
+        await client.delete(
+            f"/api/v1/crm/tags/attach?entity_type=lead&entity_id={owned_lead_id}&tag_id={tag_id}",
+            headers=_csrf(client),
+        )
+    ).status_code == 404
+
+    # Sales Rep CAN detach from visible unassigned lead -> 204 + audit event
+    assert (
+        await client.delete(
+            f"/api/v1/crm/tags/attach?entity_type=lead&entity_id={admin_lead_id}&tag_id={tag_id}",
+            headers=_csrf(client),
+        )
+    ).status_code == 204
+
+    # Second detach returns 404
+    assert (
+        await client.delete(
+            f"/api/v1/crm/tags/attach?entity_type=lead&entity_id={admin_lead_id}&tag_id={tag_id}",
+            headers=_csrf(client),
+        )
+    ).status_code == 404
+
+    tags_left = await client.get(
+        f"/api/v1/crm/tags/entity?entity_type=lead&entity_id={admin_lead_id}"
+    )
+    assert tags_left.status_code == 200
+    assert tags_left.json() == []
+
+    async with factory() as db:
+        actions = set(
+            (await db.execute(select(AuditLog.action).where(AuditLog.tenant_id == org_id)))
+            .scalars()
+            .all()
+        )
+        assert "crm.tag.detached" in actions

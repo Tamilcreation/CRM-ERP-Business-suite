@@ -51,6 +51,7 @@ from app.modules.crm.service import (
     delete_lead,
     delete_lead_source,
     delete_tag,
+    detach_tag_from_entity,
     export_leads_csv,
     find_lead_duplicates,
     get_account,
@@ -548,6 +549,30 @@ async def post_tag(
     result = TagRead.model_validate(row)
     await db.commit()
     return result
+
+
+@router.delete(
+    "/tags/attach",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def delete_detach_tag(
+    entity_type: Literal["lead", "account", "contact"],
+    entity_id: UUID,
+    tag_id: UUID,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_active_organization),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    await detach_tag_from_entity(
+        db,
+        principal=principal,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        tag_id=tag_id,
+        request=request,
+    )
+    await db.commit()
 
 
 @router.delete(
