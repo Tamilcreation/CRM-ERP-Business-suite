@@ -14,9 +14,17 @@ from app.modules.audit.models import AuditLog
 from app.modules.authentication.rate_limit import reset_local_rate_limits
 from app.modules.crm.deals_service import seed_default_pipeline
 from app.modules.crm.models import CrmDeal
+from app.modules.crm.schemas import (
+    DealCreate,
+    DealUpdate,
+    LeadConvertDealInput,
+    PipelineCreate,
+    TagCreate,
+)
 from app.modules.rbac.models import Role
 from app.modules.users.models import OrganizationInvitation
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -1214,7 +1222,8 @@ async def test_member_deactivation_unassigns_open_deals_and_bulk_reassign(
 
 
 @pytest.mark.asyncio
-async def test_stage_reorder_positions(crm2b_client, check_stage_reorder):
+@pytest.mark.parametrize("stage_check", ["check_stage_reorder", "check_stage_capacity"])
+async def test_stage_reorder_positions(crm2b_client, request, stage_check):
     client, factory = crm2b_client
     await _register_and_login(client, email="reorder@example.com", full_name="Stage Admin")
     org = await client.post(
@@ -1223,4 +1232,23 @@ async def test_stage_reorder_positions(crm2b_client, check_stage_reorder):
         headers=_csrf(client),
     )
     assert org.status_code == 201, org.text
-    await check_stage_reorder(client, factory, UUID(org.json()["id"]), live=False)
+    await request.getfixturevalue(stage_check)(client, factory, UUID(org.json()["id"]), live=False)
+
+
+@pytest.mark.parametrize("schema", [DealCreate, DealUpdate, LeadConvertDealInput])
+def test_deal_amount_and_title_limits(schema):
+    assert schema(title=" Deal ", amount="9999999999999999.99").title == "Deal"
+    for amount in ("10000000000000000", "0.001"):
+        with pytest.raises(ValidationError):
+            schema(title="Deal", amount=amount)
+    with pytest.raises(ValidationError):
+        schema(title=" ")
+
+
+def test_pipeline_and_tag_normalized_limits():
+    with pytest.raises(ValidationError):
+        PipelineCreate(name=" A ")
+    with pytest.raises(ValidationError):
+        TagCreate(name=" ")
+    with pytest.raises(ValidationError):
+        TagCreate(name="Tag", color=" a ")

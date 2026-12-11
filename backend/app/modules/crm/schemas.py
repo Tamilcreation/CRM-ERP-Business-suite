@@ -2,14 +2,22 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import EmailStr, Field, ValidationInfo, field_validator
+from pydantic import EmailStr, Field, StringConstraints, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.common.schemas import BaseSchema
 from app.modules.crm.models import AccountStatus, LeadStatus
+
+MAX_ACTIVE_STAGES_PER_PIPELINE = 50
+Money = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
+PipelineOrStageName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)
+]
+Color = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=24)]
+DealTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 _ISO_4217_CURRENCIES = frozenset(
     {
@@ -64,7 +72,7 @@ class AccountCreate(BaseSchema):
     website: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=40)
     billing_address: dict[str, Any] = Field(default_factory=dict)
-    annual_revenue: Decimal | None = Field(default=None, ge=0)
+    annual_revenue: Money | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     branch_id: UUID | None = None
     owner_membership_id: UUID | None = None
@@ -81,7 +89,7 @@ class AccountUpdate(BaseSchema):
     website: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=40)
     billing_address: dict[str, Any] | None = None
-    annual_revenue: Decimal | None = Field(default=None, ge=0)
+    annual_revenue: Money | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     status: AccountStatus | None = None
     branch_id: UUID | None = None
@@ -172,7 +180,7 @@ class LeadCreate(BaseSchema):
     source_id: UUID | None = None
     branch_id: UUID | None = None
     owner_membership_id: UUID | None = None
-    estimated_value: Decimal | None = Field(default=None, ge=0)
+    estimated_value: Money | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     allow_duplicate: bool = False
 
@@ -192,7 +200,7 @@ class LeadUpdate(BaseSchema):
     source_id: UUID | None = None
     branch_id: UUID | None = None
     status: LeadStatus | None = None
-    estimated_value: Decimal | None = Field(default=None, ge=0)
+    estimated_value: Money | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     disqualification_reason: str | None = Field(default=None, max_length=255)
 
@@ -234,10 +242,10 @@ class LeadRead(BaseSchema):
 
 
 class LeadConvertDealInput(BaseSchema):
-    title: str | None = Field(default=None, min_length=1, max_length=200)
+    title: DealTitle | None = None
     pipeline_id: UUID | None = None
     stage_id: UUID | None = None
-    amount: Decimal | None = Field(default=None, ge=0)
+    amount: Money | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     expected_close_date: date | None = None
 
@@ -257,13 +265,13 @@ class LeadConvertRequest(BaseSchema):
 
 
 class PipelineStageCreate(BaseSchema):
-    name: str = Field(min_length=2, max_length=80)
+    name: PipelineOrStageName
     slug: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_]*$")
     position: int = Field(default=0, ge=0, le=1000)
     probability_pct: int = Field(default=0, ge=0, le=100)
     is_closed: bool = False
     is_won: bool = False
-    color: str = Field(default="slate", min_length=2, max_length=24)
+    color: Color = "slate"
 
     @field_validator("is_won")
     @classmethod
@@ -274,12 +282,12 @@ class PipelineStageCreate(BaseSchema):
 
 
 class PipelineStageUpdate(BaseSchema):
-    name: str | None = Field(default=None, min_length=2, max_length=80)
+    name: PipelineOrStageName | None = None
     position: int | None = Field(default=None, ge=0, le=1000)
     probability_pct: int | None = Field(default=None, ge=0, le=100)
     is_closed: bool | None = None
     is_won: bool | None = None
-    color: str | None = Field(default=None, min_length=2, max_length=24)
+    color: Color | None = None
 
     @field_validator(
         "name", "position", "probability_pct", "is_closed", "is_won", "color", mode="before"
@@ -305,19 +313,22 @@ class PipelineStageRead(BaseSchema):
 
 
 class PipelineStageReorderRequest(BaseSchema):
-    stage_ids: list[UUID] = Field(min_length=1, max_length=50)
+    # Every legacy position is a unique, nonnegative PostgreSQL INTEGER.
+    stage_ids: list[UUID] = Field(max_length=2**31)
 
 
 class PipelineCreate(BaseSchema):
-    name: str = Field(min_length=2, max_length=80)
+    name: PipelineOrStageName
     description: str | None = Field(default=None, max_length=255)
     is_default: bool = False
     is_active: bool = True
-    stages: list[PipelineStageCreate] | None = None
+    stages: list[PipelineStageCreate] | None = Field(
+        default=None, max_length=MAX_ACTIVE_STAGES_PER_PIPELINE
+    )
 
 
 class PipelineUpdate(BaseSchema):
-    name: str | None = Field(default=None, min_length=2, max_length=80)
+    name: PipelineOrStageName | None = None
     description: str | None = Field(default=None, max_length=255)
     is_default: bool | None = None
     is_active: bool | None = None
@@ -347,8 +358,8 @@ class DealCreate(BaseSchema):
     primary_contact_id: UUID | None = None
     owner_membership_id: UUID | None = None
     branch_id: UUID | None = None
-    title: str = Field(min_length=1, max_length=200)
-    amount: Decimal = Field(default=Decimal("0.00"), ge=0)
+    title: DealTitle
+    amount: Money = Decimal("0.00")
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     expected_close_date: date | None = None
 
@@ -359,8 +370,8 @@ class DealCreate(BaseSchema):
 
 
 class DealUpdate(BaseSchema):
-    title: str | None = Field(default=None, min_length=1, max_length=200)
-    amount: Decimal | None = Field(default=None, ge=0)
+    title: DealTitle | None = None
+    amount: Money | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     account_id: UUID | None = None
     primary_contact_id: UUID | None = None
@@ -459,8 +470,8 @@ class LeadConvertResponse(BaseSchema):
 
 
 class TagCreate(BaseSchema):
-    name: str = Field(min_length=1, max_length=48)
-    color: str = Field(default="slate", min_length=2, max_length=24)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]
+    color: Color = "slate"
 
 
 class TagRead(BaseSchema):

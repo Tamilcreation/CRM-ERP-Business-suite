@@ -3,7 +3,7 @@
 import asyncio
 import os
 from collections.abc import AsyncIterator
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -104,5 +104,92 @@ def check_stage_reorder():
         final = (await client.get(f"/api/v1/crm/pipelines/{data['id']}")).json()["stages"]
         positions = [s["position"] for s in final]
         assert positions == ([0, 1, 2] if created.status_code == 201 else [0, 1])
+
+    return check
+
+
+@pytest.fixture
+def check_stage_capacity():
+    async def check(client, factory, tenant_id, *, live):
+        headers = {"X-CSRF-Token": client.cookies.get("bs_csrf_token", "")}
+        url = "/api/v1/crm/pipelines"
+        stages = [
+            {
+                "name": f"Stage {i}",
+                "slug": f"stage_{i}",
+                "position": i,
+                "is_closed": i in (1, 2),
+                "is_won": i == 1,
+            }
+            for i in range(51)
+        ]
+        bad = await client.post(url, json={"name": "Over cap", "stages": stages}, headers=headers)
+        assert bad.status_code == 422, bad.text
+        pipe = await client.post(
+            url, json={"name": "Capacity", "stages": stages[:49]}, headers=headers
+        )
+        assert pipe.status_code == 201, pipe.text
+        pid = pipe.json()["id"]
+        path = f"{url}/{pid}/stages"
+        first = client.post(path, json=stages[49], headers=headers)
+        second = client.post(path, json=stages[50], headers=headers)
+        if live:
+            responses = await asyncio.gather(first, second)
+        else:
+            responses = [await first, await second]
+        assert sorted(r.status_code for r in responses) == [201, 409]
+        assert "50" in next(r.text for r in responses if r.status_code == 409)
+        current = (await client.get(f"{url}/{pid}")).json()["stages"]
+        assert len(current) == 50
+        closed = {s["id"]: s["is_won"] for s in current if s["is_closed"]}
+        assert set(closed.values()) == {True, False}
+        ids = [s["id"] for s in reversed(current)]
+        for invalid in (ids[:-1], ids[:-1] + [ids[0]], ids + [str(uuid4())], []):
+            failure = await client.post(
+                f"{path}/reorder", json={"stage_ids": invalid}, headers=headers
+            )
+            assert failure.status_code == 409, failure.text
+        reordered = await client.post(f"{path}/reorder", json={"stage_ids": ids}, headers=headers)
+        assert reordered.status_code == 200
+        assert [s["id"] for s in reordered.json()] == ids
+
+        async with factory.begin() as session:
+            if live:
+                await set_tenant_context(session, tenant_id)
+                assert await session.scalar(text("SELECT current_user")) == "app_runtime"
+            legacy_id = uuid4()
+            session.add(
+                CrmPipelineStage(
+                    id=legacy_id,
+                    tenant_id=tenant_id,
+                    pipeline_id=UUID(pid),
+                    name="Legacy",
+                    slug="legacy",
+                    position=60,
+                )
+            )
+        ids.insert(0, str(legacy_id))
+        reordered = await client.post(f"{path}/reorder", json={"stage_ids": ids}, headers=headers)
+        assert reordered.status_code == 200, reordered.text
+        assert [s["id"] for s in reordered.json()] == ids
+        assert [s["position"] for s in reordered.json()] == list(range(51))
+        assert {s["id"]: s["is_won"] for s in reordered.json() if s["is_closed"]} == closed
+        for stage_id in closed:
+            invalid = await client.post(
+                "/api/v1/crm/deals",
+                headers=headers,
+                json={"title": "Closed at creation", "pipeline_id": pid, "stage_id": stage_id},
+            )
+            assert invalid.status_code == 400, invalid.text
+
+        archived = await client.patch(f"{url}/{pid}", json={"is_active": False}, headers=headers)
+        assert archived.status_code == 200
+        restored = await client.patch(f"{url}/{pid}", json={"is_active": True}, headers=headers)
+        assert restored.status_code == 409
+        removed = await client.delete(f"{path}/{legacy_id}", headers=headers)
+        assert removed.status_code == 204
+        restored = await client.patch(f"{url}/{pid}", json={"is_active": True}, headers=headers)
+        assert restored.status_code == 200
+        assert len(restored.json()["stages"]) == 50
 
     return check

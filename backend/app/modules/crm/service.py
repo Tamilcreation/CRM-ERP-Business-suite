@@ -1209,15 +1209,10 @@ async def export_leads_csv(
         tag_id=tag_id,
         q=q,
     )
-    total = int(
-        (await session.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
-    )
-    if total > _EXPORT_MAX_ROWS:
-        raise BadRequestError(
-            f"Export exceeds the {_EXPORT_MAX_ROWS}-row limit ({total} matched). Narrow filters."
-        )
-
-    rows = list((await session.execute(base.order_by(CrmLead.created_at.desc()))).scalars().all())
+    stmt = base.order_by(CrmLead.created_at.desc()).limit(_EXPORT_MAX_ROWS + 1)
+    rows = list((await session.scalars(stmt)).all())
+    if len(rows) > _EXPORT_MAX_ROWS:
+        raise BadRequestError(f"Export exceeds the {_EXPORT_MAX_ROWS}-row limit. Narrow filters.")
 
     buf_text = render_csv_rows(
         [

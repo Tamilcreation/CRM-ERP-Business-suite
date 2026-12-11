@@ -32,6 +32,7 @@ from app.modules.crm.models import (
     CrmPipelineStage,
 )
 from app.modules.crm.schemas import (
+    MAX_ACTIVE_STAGES_PER_PIPELINE,
     CurrencyTotalRead,
     DealCloseRequest,
     DealCreate,
@@ -267,6 +268,8 @@ async def create_pipeline(
         raise ConflictError(f"Pipeline '{pipeline.name}' already exists.") from exc
 
     if payload.stages:
+        # The new pipeline row is exclusively owned by this transaction until commit.
+        await _check_stage_capacity(session, tenant_id, pipeline.id, adding=len(payload.stages))
         for st in payload.stages:
             session.add(
                 CrmPipelineStage(
@@ -322,6 +325,9 @@ async def update_pipeline(
     target_is_default = (
         payload.is_default if "is_default" in payload.model_fields_set else pipeline.is_default
     )
+
+    if target_is_active and not was_active:
+        await _check_stage_capacity(session, tenant_id, pipeline_id, adding=0)
 
     if target_is_default and not target_is_active:
         raise ConflictError("Cannot archive the default pipeline. Assign another default first.")
@@ -428,6 +434,21 @@ async def delete_pipeline(
     )
 
 
+async def _check_stage_capacity(
+    session: AsyncSession, tenant_id: UUID, pipeline_id: UUID, *, adding: int
+) -> None:
+    """Check capacity while the caller holds the parent pipeline lock."""
+    count = await session.scalar(
+        select(func.count()).select_from(CrmPipelineStage).where(
+            CrmPipelineStage.tenant_id == tenant_id,
+            CrmPipelineStage.pipeline_id == pipeline_id,
+            CrmPipelineStage.deleted_at.is_(None),
+        )
+    )
+    if (count or 0) + adding > MAX_ACTIVE_STAGES_PER_PIPELINE:
+        raise ConflictError(f"A pipeline may have at most {MAX_ACTIVE_STAGES_PER_PIPELINE} stages.")
+
+
 async def create_stage(
     session: AsyncSession,
     *,
@@ -438,6 +459,7 @@ async def create_stage(
 ) -> CrmPipelineStage:
     tenant_id = principal.active_organization_id
     await get_pipeline(session, tenant_id=tenant_id, pipeline_id=pipeline_id, for_update=True)
+    await _check_stage_capacity(session, tenant_id, pipeline_id, adding=1)
     stage = CrmPipelineStage(
         tenant_id=tenant_id,
         pipeline_id=pipeline_id,
@@ -578,12 +600,12 @@ async def reorder_stages(
     )
     stage_by_id = {s.id: s for s in stages}
     requested_ids = set(payload.stage_ids)
-    if len(requested_ids) == len(payload.stage_ids) and requested_ids < stage_by_id.keys():
-        raise ConflictError("Pipeline stages have changed. Reload the stages and retry.")
-    if len(payload.stage_ids) != len(stages) or set(payload.stage_ids) != set(stage_by_id):
-        raise BadRequestError(
+    if len(requested_ids) != len(payload.stage_ids) or requested_ids != stage_by_id.keys():
+        raise ConflictError(
             "stage_ids must contain every active stage in the pipeline exactly once."
         )
+    if not stages:
+        return []
 
     offset = max(stage.position for stage in stages) + len(stages) + 1
     if offset + len(stages) - 1 > 2**31 - 1:
@@ -987,15 +1009,11 @@ async def export_deals_csv(
         tag_id=tag_id,
         q=q,
     )
-    total = int(
-        (await session.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
-    )
-    if total > EXPORT_MAX_ROWS:
-        raise BadRequestError(
-            f"Export exceeds the {EXPORT_MAX_ROWS}-row limit ({total} matched). Narrow filters."
-        )
+    stmt = base.order_by(CrmDeal.created_at.desc()).limit(EXPORT_MAX_ROWS + 1)
+    rows = list((await session.scalars(stmt)).all())
+    if len(rows) > EXPORT_MAX_ROWS:
+        raise BadRequestError(f"Export exceeds the {EXPORT_MAX_ROWS}-row limit. Narrow filters.")
 
-    rows = list((await session.execute(base.order_by(CrmDeal.created_at.desc()))).scalars().all())
     csv_text = render_csv_rows(
         [
             "id",

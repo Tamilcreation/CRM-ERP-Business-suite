@@ -614,7 +614,8 @@ async def test_crm_2b_live_sales_rep_kanban_interleaved_and_contact_nondisclosur
         await dispose_database_engine()
 
 
-async def test_stage_reorder_positions_and_concurrent_create(check_stage_reorder):
+@pytest.mark.parametrize("stage_check", ["check_stage_reorder", "check_stage_capacity"])
+async def test_stage_reorder_positions_and_concurrent_create(request, stage_check):
     await dispose_database_engine()
     await close_redis_client()
     get_settings.cache_clear()
@@ -639,7 +640,7 @@ async def test_stage_reorder_positions_and_concurrent_create(check_stage_reorder
                 headers=_csrf(client),
             )
             assert org.status_code == 201, org.text
-            await check_stage_reorder(
+            await request.getfixturevalue(stage_check)(
                 client, get_session_factory(), uuid.UUID(org.json()["id"]), live=True
             )
     finally:

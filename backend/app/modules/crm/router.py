@@ -202,7 +202,7 @@ async def get_leads(
     sort_by: str = "created_at",
     sort_dir: Literal["asc", "desc"] = "desc",
     limit: int = Query(default=50, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
     principal: TenantPrincipalContext = Depends(require_permission("crm:leads:read")),
     db: AsyncSession = Depends(get_db_session),
 ) -> PaginatedResponse[LeadRead]:
@@ -389,7 +389,7 @@ async def get_accounts(
     status_filter: str | None = Query(default=None, alias="status"),
     tag_id: UUID | None = None,
     limit: int = Query(default=50, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
     principal: TenantPrincipalContext = Depends(require_permission("crm:accounts:read")),
     db: AsyncSession = Depends(get_db_session),
 ) -> PaginatedResponse[AccountRead]:
@@ -482,7 +482,7 @@ async def get_contacts(
     q: str | None = None,
     tag_id: UUID | None = None,
     limit: int = Query(default=50, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
     principal: TenantPrincipalContext = Depends(require_permission("crm:contacts:read")),
     db: AsyncSession = Depends(get_db_session),
 ) -> PaginatedResponse[ContactRead]:
@@ -907,7 +907,7 @@ async def get_deals(
     ] = "created_at",
     sort_dir: Literal["asc", "desc"] = "desc",
     limit: int = Query(default=50, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
     principal: TenantPrincipalContext = Depends(
         require_any_permission("crm:deals:read", "crm:deals:read_all")
     ),
