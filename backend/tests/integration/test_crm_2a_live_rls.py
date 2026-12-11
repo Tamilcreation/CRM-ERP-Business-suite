@@ -412,3 +412,173 @@ async def test_crm_2a_live_concurrency_double_convert_and_claim() -> None:
                 await redis_client.delete(*keys)
         await close_redis_client()
         await dispose_database_engine()
+
+
+async def test_crm_2a_live_sales_rep_visibility_matrix() -> None:
+    """Verify full Sales Rep visibility matrix across all CRM read paths on live PostgreSQL."""
+    await dispose_database_engine()
+    await close_redis_client()
+    get_settings.cache_clear()
+
+    app = create_app()
+    transport = ASGITransport(app=app)
+    suffix = uuid.uuid4().hex[:8]
+    mgr_email = f"vis-mgr-{suffix}@example.com"
+    rep_a_email = f"vis-repa-{suffix}@example.com"
+    rep_b_email = f"vis-repb-{suffix}@example.com"
+
+    try:
+        async with (
+            AsyncClient(transport=transport, base_url="http://testserver") as c_mgr,
+            AsyncClient(transport=transport, base_url="http://testserver") as c_a,
+            AsyncClient(transport=transport, base_url="http://testserver") as c_b,
+        ):
+            await c_mgr.post(
+                "/api/v1/auth/register",
+                json={"email": mgr_email, "password": STRONG_PASSWORD, "full_name": "Vis Mgr"},
+            )
+            await c_mgr.post(
+                "/api/v1/auth/login",
+                json={"email": mgr_email, "password": STRONG_PASSWORD},
+            )
+            org = await c_mgr.post(
+                "/api/v1/organizations",
+                json={"name": "Vis Live Org", "slug": f"vis-live-{suffix}"},
+                headers=_csrf(c_mgr),
+            )
+            assert org.status_code == 201
+            org_id = org.json()["id"]
+
+            roles = (await c_mgr.get("/api/v1/roles")).json()["items"]
+            rep_role_id = next(r["id"] for r in roles if r["slug"] == "sales_rep")
+
+            clear_sent_invitation_emails()
+            for r_email in (rep_a_email, rep_b_email):
+                inv = await c_mgr.post(
+                    "/api/v1/invitations",
+                    json={"email": r_email, "role_id": rep_role_id},
+                    headers=_csrf(c_mgr),
+                )
+                assert inv.status_code == 201
+            tok_a, tok_b = [e.invite_token for e in get_sent_invitation_emails()]
+
+            for cl, r_email, tok in ((c_a, rep_a_email, tok_a), (c_b, rep_b_email, tok_b)):
+                await cl.post(
+                    "/api/v1/auth/register",
+                    json={"email": r_email, "password": STRONG_PASSWORD, "full_name": "Rep"},
+                )
+                await cl.post(
+                    "/api/v1/auth/login",
+                    json={"email": r_email, "password": STRONG_PASSWORD},
+                )
+                acc = await cl.post(
+                    "/api/v1/invitations/accept", json={"token": tok}, headers=_csrf(cl)
+                )
+                assert acc.status_code == 200
+                sw = await cl.post(
+                    "/api/v1/auth/switch-organization",
+                    json={"organization_id": org_id},
+                    headers=_csrf(cl),
+                )
+                assert sw.status_code == 200
+
+            tag_resp = await c_mgr.post(
+                "/api/v1/crm/tags",
+                json={"name": f"LiveVis-{suffix}", "color": "blue"},
+                headers=_csrf(c_mgr),
+            )
+            assert tag_resp.status_code == 201
+            tag_id = tag_resp.json()["id"]
+
+            # Rep A creates own lead, account, and contact
+            lead_a_email = f"repa-lead-{suffix}@example.com"
+            lead_a_company = f"RepA Co {suffix}"
+            lead_a = await c_a.post(
+                "/api/v1/crm/leads",
+                json={
+                    "first_name": "RepA",
+                    "last_name": "Lead",
+                    "email": lead_a_email,
+                    "phone": "+1-555-777-8888",
+                    "company_name": lead_a_company,
+                },
+                headers=_csrf(c_a),
+            )
+            assert lead_a.status_code == 201
+            lead_a_id = lead_a.json()["id"]
+
+            acct_a = await c_a.post(
+                "/api/v1/crm/accounts",
+                json={"name": lead_a_company},
+                headers=_csrf(c_a),
+            )
+            assert acct_a.status_code == 201
+            acct_a_id = acct_a.json()["id"]
+
+            contact_a = await c_a.post(
+                "/api/v1/crm/contacts",
+                json={
+                    "first_name": "RepA",
+                    "last_name": "Contact",
+                    "email": f"repa-con-{suffix}@example.com",
+                    "account_id": acct_a_id,
+                },
+                headers=_csrf(c_a),
+            )
+            assert contact_a.status_code == 201
+            contact_a_id = contact_a.json()["id"]
+
+            # Manager attaches tag to Rep A's lead
+            assert (
+                await c_mgr.post(
+                    "/api/v1/crm/tags/attach",
+                    json={"entity_type": "lead", "entity_id": lead_a_id, "tag_id": tag_id},
+                    headers=_csrf(c_mgr),
+                )
+            ).status_code == 204
+
+            # Rep B cannot reach Rep A's records on ANY read path under live PostgreSQL
+            assert (await c_b.get(f"/api/v1/crm/leads/{lead_a_id}")).status_code == 404
+            assert (await c_b.get("/api/v1/crm/leads")).json()["meta"]["total"] == 0
+            assert (await c_b.get(f"/api/v1/crm/leads?q={lead_a_email}")).json()["meta"][
+                "total"
+            ] == 0
+            assert (await c_b.get(f"/api/v1/crm/leads?tag_id={tag_id}")).json()["meta"][
+                "total"
+            ] == 0
+            assert (
+                await c_b.get(f"/api/v1/crm/tags/entity?entity_type=lead&entity_id={lead_a_id}")
+            ).status_code == 404
+            assert (
+                await c_b.get(
+                    f"/api/v1/crm/leads/duplicates?email={lead_a_email}&phone=15557778888&company_name={lead_a_company}"
+                )
+            ).json() == []
+            assert (await c_b.get(f"/api/v1/crm/accounts/{acct_a_id}")).status_code == 404
+            assert (await c_b.get("/api/v1/crm/accounts")).json()["meta"]["total"] == 0
+            assert (await c_b.get(f"/api/v1/crm/contacts/{contact_a_id}")).status_code == 404
+            assert (await c_b.get("/api/v1/crm/contacts")).json()["meta"]["total"] == 0
+            assert (await c_b.get("/api/v1/crm/leads/export")).status_code == 403
+
+            # Rep A still reaches their own lead/account/contact across all paths
+            assert (await c_a.get(f"/api/v1/crm/leads/{lead_a_id}")).status_code == 200
+            assert (await c_a.get(f"/api/v1/crm/leads?tag_id={tag_id}")).json()["meta"][
+                "total"
+            ] == 1
+            assert len(
+                (
+                    await c_a.get(
+                        f"/api/v1/crm/tags/entity?entity_type=lead&entity_id={lead_a_id}"
+                    )
+                ).json()
+            ) == 1
+            assert (await c_a.get(f"/api/v1/crm/accounts/{acct_a_id}")).status_code == 200
+            assert (await c_a.get(f"/api/v1/crm/contacts/{contact_a_id}")).status_code == 200
+    finally:
+        with suppress(Exception):
+            redis_client = get_redis_client()
+            keys = await redis_client.keys("ratelimit:*")
+            if keys:
+                await redis_client.delete(*keys)
+        await close_redis_client()
+        await dispose_database_engine()
