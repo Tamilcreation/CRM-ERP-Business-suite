@@ -285,5 +285,161 @@ def check_deal_owner_patch():
         }
         assert (await admin.delete(path, headers=admin_headers)).status_code == 204
 
+    return check
+
+
+@pytest.fixture
+def crm_permission_scenario():
+    """Build tenant members with built-in and single-permission roles through the API."""
+
+    async def setup(admin, *, permission):
+        from contextlib import AsyncExitStack
+
+        from app.core.email import clear_sent_invitation_emails, get_sent_invitation_emails
+
+        async def authenticate(client, email):
+            credentials = {"email": email, "password": "Enterprise#Pass2026!"}
+            registered = await client.post(
+                "/api/v1/auth/register", json={**credentials, "full_name": email.split("@")[0]}
+            )
+            assert registered.status_code == 201, registered.text
+            logged_in = await client.post("/api/v1/auth/login", json=credentials)
+            assert logged_in.status_code == 200, logged_in.text
+
+        def csrf(client):
+            return {"X-CSRF-Token": client.cookies.get("bs_csrf_token", "")}
+
+        base = "/api/v1"
+        suffix = uuid4().hex[:10]
+        await authenticate(admin, f"admin-{suffix}@example.com")
+        foreign = await admin.post(
+            f"{base}/organizations",
+            json={"name": "Foreign CRM", "slug": f"foreign-{suffix}"},
+            headers=csrf(admin),
+        )
+        assert foreign.status_code == 201, foreign.text
+        foreign_pipeline = (await admin.get(f"{base}/crm/pipelines")).json()[0]["id"]
+        foreign_owners = (await admin.get(f"{base}/crm/owners")).json()
+        foreign_tag = await admin.post(
+            f"{base}/crm/tags", json={"name": "Foreign tag"}, headers=csrf(admin)
+        )
+        assert foreign_tag.status_code == 201, foreign_tag.text
+        org = await admin.post(
+            f"{base}/organizations",
+            json={"name": "CRM Permissions", "slug": f"local-{suffix}"},
+            headers=csrf(admin),
+        )
+        assert org.status_code == 201, org.text
+        custom = await admin.post(
+            f"{base}/roles",
+            json={"name": "Single permission", "slug": "single", "permission_codes": [permission]},
+            headers=csrf(admin),
+        )
+        assert custom.status_code == 201, custom.text
+        roles = {r["slug"]: r["id"] for r in (await admin.get(f"{base}/roles")).json()["items"]}
+
+        async with AsyncExitStack() as stack:
+            clients = {}
+            members = {}
+            for role in ("single", "sales_rep", "read_only"):
+                member = await stack.enter_async_context(
+                    AsyncClient(transport=admin._transport, base_url="http://testserver")
+                )
+                email = f"{role.replace('_', '-')}-{suffix}@example.com"
+                await authenticate(member, email)
+                clear_sent_invitation_emails()
+                invite = await admin.post(
+                    f"{base}/invitations",
+                    json={"email": email, "role_id": roles[role]},
+                    headers=csrf(admin),
+                )
+                assert invite.status_code == 201, invite.text
+                accepted = await member.post(
+                    f"{base}/invitations/accept",
+                    json={"token": get_sent_invitation_emails()[-1].invite_token},
+                    headers=csrf(member),
+                )
+                assert accepted.status_code == 200, accepted.text
+                switched = await member.post(
+                    f"{base}/auth/switch-organization",
+                    json={"organization_id": org.json()["id"]},
+                    headers=csrf(member),
+                )
+                assert switched.status_code == 200, switched.text
+                clients[role] = member
+                members[role] = accepted.json()["membership_id"]
+
+            yield (
+                csrf,
+                clients,
+                members,
+                org.json()["id"],
+                foreign_pipeline,
+                foreign_tag.json()["id"],
+                foreign_owners[0]["id"],
+            )
+
+    return setup
+
+
+@pytest.fixture
+def check_crm_tag_permission(crm_permission_scenario):
+    async def check(admin):
+        from contextlib import aclosing
+
+        async with aclosing(crm_permission_scenario(admin, permission="crm:deals:update")) as setup:
+            csrf, clients, members, _, _, foreign_tag, _ = await anext(setup)
+            base = "/api/v1/crm"
+            tag = await admin.post(f"{base}/tags", json={"name": "Local tag"}, headers=csrf(admin))
+            assert tag.status_code == 201, tag.text
+            tag_id = tag.json()["id"]
+            rep = clients["sales_rep"]
+            records = {
+                "deal": {"title": "Rep deal"},
+                "lead": {"first_name": "Rep", "last_name": "Lead"},
+                "account": {"name": "Rep Company"},
+                "contact": {"first_name": "Rep", "last_name": "Contact"},
+            }
+            for kind, body in records.items():
+                created = await rep.post(f"{base}/{kind}s", json=body, headers=csrf(rep))
+                assert created.status_code == 201, created.text
+                payload = {"entity_type": kind, "entity_id": created.json()["id"], "tag_id": tag_id}
+                attached = await rep.post(f"{base}/tags/attach", json=payload, headers=csrf(rep))
+                assert attached.status_code == 204, attached.text
+                ro = clients["read_only"]
+                denied = await ro.post(f"{base}/tags/attach", json=payload, headers=csrf(ro))
+                assert denied.status_code == 403, denied.text
+
+            custom = clients["single"]
+            owned = await admin.post(
+                f"{base}/deals",
+                json={"title": "Custom deal", "owner_membership_id": members["single"]},
+                headers=csrf(admin),
+            )
+            assert owned.status_code == 201, owned.text
+            payload = {"entity_type": "deal", "entity_id": owned.json()["id"], "tag_id": tag_id}
+            assert (
+                await custom.post(f"{base}/tags/attach", json=payload, headers=csrf(custom))
+            ).status_code == 204
+            assert (
+                await rep.post(f"{base}/tags/attach", json=payload, headers=csrf(rep))
+            ).status_code == 404
+            assert (
+                await custom.delete(f"{base}/tags/attach", params=payload, headers=csrf(custom))
+            ).status_code == 204
+            messages = []
+            for invalid_id in (foreign_tag, str(uuid4())):
+                invalid = await custom.post(
+                    f"{base}/tags/attach",
+                    json={**payload, "tag_id": invalid_id},
+                    headers=csrf(custom),
+                )
+                assert invalid.status_code == 404, invalid.text
+                messages.append(invalid.json()["error"]["message"])
+            assert messages == ["Tag not found.", "Tag not found."]
+            denied = await custom.post(
+                f"{base}/tags", json={"name": "Denied"}, headers=csrf(custom)
+            )
+            assert denied.status_code == 403
 
     return check

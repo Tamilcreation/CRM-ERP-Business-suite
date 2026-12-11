@@ -1067,7 +1067,7 @@ async def test_account_delete_open_deals_and_contact_company_nondisclosure(
     assert "1 active contact(s)" in del_both.json()["error"]["message"]
     assert "1 open deal(s)" in del_both.json()["error"]["message"]
 
-    # Delete contact works? Wait — first test Rep trying to change contact's company!
+    # Delete contact works? Wait ??? first test Rep trying to change contact's company!
     async with AsyncClient(
         transport=client._transport, base_url="http://testserver"
     ) as rep_client:
@@ -1257,3 +1257,11 @@ def test_pipeline_and_tag_normalized_limits():
         TagCreate(name=" ")
     with pytest.raises(ValidationError):
         TagCreate(name="Tag", color=" a ")
+
+
+@pytest.mark.asyncio
+async def test_record_update_permission_controls_tag_attachment(
+    crm2b_client, check_crm_tag_permission
+):
+    admin, _ = crm2b_client
+    await check_crm_tag_permission(admin)

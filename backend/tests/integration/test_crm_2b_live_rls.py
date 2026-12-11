@@ -652,3 +652,29 @@ async def test_stage_reorder_positions_and_concurrent_create(request, stage_chec
     finally:
         await close_redis_client()
         await dispose_database_engine()
+
+
+@pytest.fixture
+def run_live_crm_permission_check():
+    async def run(check):
+        await close_redis_client()
+        await dispose_database_engine()
+        get_settings.cache_clear()
+        try:
+            async with get_session_factory()() as db:
+                assert await db.scalar(text("SELECT current_user")) == "app_runtime"
+            async with AsyncClient(
+                transport=ASGITransport(app=create_app()), base_url="http://testserver"
+            ) as admin:
+                await check(admin)
+        finally:
+            await close_redis_client()
+            await dispose_database_engine()
+
+    return run
+
+
+async def test_live_record_update_permission_controls_tag_attachment(
+    run_live_crm_permission_check, check_crm_tag_permission
+):
+    await run_live_crm_permission_check(check_crm_tag_permission)

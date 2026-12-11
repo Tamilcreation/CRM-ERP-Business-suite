@@ -656,7 +656,7 @@ async def remove_tag(
 async def post_attach_tag(
     payload: TagAttachRequest,
     request: Request,
-    principal: TenantPrincipalContext = Depends(require_permission("crm:tags:manage")),
+    principal: TenantPrincipalContext = Depends(require_active_organization),
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
     await attach_tag_to_entity(db, principal=principal, payload=payload, request=request)

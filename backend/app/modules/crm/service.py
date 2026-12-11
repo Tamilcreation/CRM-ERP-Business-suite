@@ -1341,6 +1341,12 @@ async def delete_tag(
     )
 
 
+def _require_tag_update_permission(principal: TenantPrincipalContext, entity_type: str) -> None:
+    required = f"crm:{entity_type}s:update"
+    if required not in principal.permissions:
+        raise ForbiddenError(f"Missing required permission: {required}")
+
+
 async def attach_tag_to_entity(
     session: AsyncSession,
     *,
@@ -1348,6 +1354,7 @@ async def attach_tag_to_entity(
     payload: TagAttachRequest,
     request: Request | None = None,
 ) -> None:
+    _require_tag_update_permission(principal, payload.entity_type)
     tenant_id = principal.active_organization_id
     tag = (
         await session.execute(
@@ -1409,9 +1416,7 @@ async def detach_tag_from_entity(
     request: Request | None = None,
 ) -> None:
     """Detach a tag from a visible lead/account/contact after verifying update permission."""
-    required_update_perm = f"crm:{entity_type}s:update"
-    if required_update_perm not in principal.permissions:
-        raise ForbiddenError(f"Missing required permission: {required_update_perm}")
+    _require_tag_update_permission(principal, entity_type)
 
     from app.modules.crm.deals_service import get_deal
 
