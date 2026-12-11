@@ -39,6 +39,7 @@ from app.modules.crm.schemas import (
     ContactCreate,
     ContactRead,
     ContactUpdate,
+    CrmOwnerRead,
     DuplicateWarningRead,
     LeadConvertRequest,
     LeadConvertResponse,
@@ -52,7 +53,13 @@ from app.modules.crm.schemas import (
 )
 from app.modules.crm.visibility import apply_crm_visibility_filter
 from app.modules.organizations.models import Branch, OrganizationSetting
-from app.modules.users.models import MembershipStatus, OrganizationMembership
+from app.modules.users.models import (
+    MembershipStatus,
+    OrganizationMembership,
+    User,
+    UserProfile,
+    UserStatus,
+)
 
 DEFAULT_LEAD_SOURCES: tuple[tuple[str, str], ...] = (
     ("Website", "website"),
@@ -1861,3 +1868,36 @@ async def bulk_reassign_ownership(
         updated_count=len(locked_rows),
         target_owner_membership_id=payload.target_owner_membership_id,
     )
+
+
+async def list_crm_owners(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+) -> list[CrmOwnerRead]:
+    """Return active organization membership IDs paired only with non-PII display names."""
+    rows = (
+        await session.execute(
+            select(
+                OrganizationMembership.id,
+                UserProfile.display_name,
+                UserProfile.full_name,
+            )
+            .join(User, User.id == OrganizationMembership.user_id)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .where(
+                OrganizationMembership.tenant_id == tenant_id,
+                OrganizationMembership.status == MembershipStatus.ACTIVE.value,
+                User.status == UserStatus.ACTIVE.value,
+                User.deleted_at.is_(None),
+            )
+            .order_by(func.coalesce(UserProfile.display_name, UserProfile.full_name, "Member"))
+        )
+    ).all()
+    return [
+        CrmOwnerRead(
+            id=row.id,
+            display_name=(row.display_name or row.full_name or "Member"),
+        )
+        for row in rows
+    ]

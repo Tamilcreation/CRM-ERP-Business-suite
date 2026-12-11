@@ -276,3 +276,10 @@ class BulkOwnershipReassignResponse(BaseSchema):
     entity_type: str
     updated_count: int
     target_owner_membership_id: UUID
+
+
+class CrmOwnerRead(BaseSchema):
+    """Minimal active member reference for CRM owner filters and assignment."""
+
+    id: UUID
+    display_name: str

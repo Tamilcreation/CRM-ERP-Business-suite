@@ -1075,3 +1075,183 @@ async def test_lead_sources_and_tags_permissions_and_entity_visibility(
         )
     ).status_code == 403
     assert tag_id is not None
+
+
+@pytest.mark.asyncio
+async def test_get_crm_owners_returns_only_active_id_and_display_name(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """GET /crm/owners exposes only {id, display_name} of active tenant members without PII."""
+    from app.core.email import clear_sent_invitation_emails, get_sent_invitation_emails
+
+    client, _ = crm_client
+    await _register_and_login(
+        client, email="owner-adm@example.com", full_name="Owner Admin"
+    )
+    org_a = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Owners Org A", "slug": "owners-org-a"},
+        headers=_csrf(client),
+    )
+    assert org_a.status_code == 201
+    org_a_id = org_a.json()["id"]
+
+    # Custom roles: crm:leads:read only, crm:leads:assign only, and unrelated crm:contacts:read only
+    role_read = (
+        await client.post(
+            "/api/v1/roles",
+            json={
+                "name": "LeadReader",
+                "slug": "lead_reader",
+                "permission_codes": ["crm:leads:read"],
+            },
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+    role_assign = (
+        await client.post(
+            "/api/v1/roles",
+            json={
+                "name": "LeadAssigner",
+                "slug": "lead_assigner",
+                "permission_codes": ["crm:leads:assign"],
+            },
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+    role_contacts = (
+        await client.post(
+            "/api/v1/roles",
+            json={
+                "name": "ContactsOnly",
+                "slug": "contacts_only",
+                "permission_codes": ["crm:contacts:read"],
+            },
+            headers=_csrf(client),
+        )
+    ).json()["id"]
+
+    clear_sent_invitation_emails()
+    for inv_email, rid in (
+        ("read-user@example.com", role_read),
+        ("assign-user@example.com", role_assign),
+        ("suspended-user@example.com", role_contacts),
+    ):
+        assert (
+            await client.post(
+                "/api/v1/invitations",
+                json={"email": inv_email, "role_id": rid},
+                headers=_csrf(client),
+            )
+        ).status_code == 201
+    tok_read, tok_assign, tok_susp = [
+        e.invite_token for e in get_sent_invitation_emails()
+    ]
+
+    # Separate org with an outside member that must never leak into Org A
+    await client.post(
+        "/api/v1/organizations",
+        json={"name": "Owners Org B", "slug": "owners-org-b"},
+        headers=_csrf(client),
+    )
+
+    mids: dict[str, str] = {}
+    for email, name, tok in (
+        ("read-user@example.com", "Reader Member", tok_read),
+        ("assign-user@example.com", "Assigner Member", tok_assign),
+        ("suspended-user@example.com", "Suspended Member", tok_susp),
+    ):
+        client.cookies.clear()
+        await _register_and_login(client, email=email, full_name=name)
+        acc = await client.post(
+            "/api/v1/invitations/accept", json={"token": tok}, headers=_csrf(client)
+        )
+        assert acc.status_code == 200
+        mids[email] = acc.json()["membership_id"]
+
+    # Admin suspends suspended-user in Org A
+    client.cookies.clear()
+    await client.post(
+        "/api/v1/auth/login",
+        json={"email": "owner-adm@example.com", "password": STRONG_PASSWORD},
+    )
+    assert (
+        await client.post(
+            "/api/v1/auth/switch-organization",
+            json={"organization_id": org_a_id},
+            headers=_csrf(client),
+        )
+    ).status_code == 200
+    assert (
+        await client.patch(
+            f"/api/v1/memberships/{mids['suspended-user@example.com']}",
+            json={"status": "suspended"},
+            headers=_csrf(client),
+        )
+    ).status_code == 200
+
+    # Unrelated permission (crm:contacts:read) -> 403
+    client.cookies.clear()
+    await _register_and_login(
+        client, email="outsider@example.com", full_name="Outsider"
+    )
+    # Use crm_client org? Wait: admin invites outsider with role_contacts for clean 403 test
+    client.cookies.clear()
+    await client.post(
+        "/api/v1/auth/login",
+        json={"email": "owner-adm@example.com", "password": STRONG_PASSWORD},
+    )
+    clear_sent_invitation_emails()
+    assert (
+        await client.post(
+            "/api/v1/invitations",
+            json={"email": "outsider@example.com", "role_id": role_contacts},
+            headers=_csrf(client),
+        )
+    ).status_code == 201
+    tok_out = get_sent_invitation_emails()[0].invite_token
+    client.cookies.clear()
+    await client.post(
+        "/api/v1/auth/login",
+        json={"email": "outsider@example.com", "password": STRONG_PASSWORD},
+    )
+    assert (
+        await client.post(
+            "/api/v1/invitations/accept", json={"token": tok_out}, headers=_csrf(client)
+        )
+    ).status_code == 200
+    assert (
+        await client.post(
+            "/api/v1/auth/switch-organization",
+            json={"organization_id": org_a_id},
+            headers=_csrf(client),
+        )
+    ).status_code == 200
+    assert (await client.get("/api/v1/crm/owners")).status_code == 403
+
+    # crm:leads:read only -> 200 with strict {id, display_name} and no emails/PII/suspended members
+    for login_email in ("read-user@example.com", "assign-user@example.com"):
+        client.cookies.clear()
+        await client.post(
+            "/api/v1/auth/login",
+            json={"email": login_email, "password": STRONG_PASSWORD},
+        )
+        assert (
+            await client.post(
+                "/api/v1/auth/switch-organization",
+                json={"organization_id": org_a_id},
+                headers=_csrf(client),
+            )
+        ).status_code == 200
+        resp = await client.get("/api/v1/crm/owners")
+        assert resp.status_code == 200
+        items = resp.json()
+        assert len(items) == 4  # Owner Admin + Reader + Assigner + Outsider (suspended excluded)
+        for item in items:
+            assert set(item.keys()) == {"id", "display_name"}
+        names = {item["display_name"] for item in items}
+        assert "Suspended Member" not in names
+        assert "Reader Member" in names
+        assert "Assigner Member" in names
+        assert "@" not in resp.text
+        assert "owner-adm@example.com" not in resp.text

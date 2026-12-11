@@ -24,6 +24,7 @@ from app.modules.crm.schemas import (
     ContactCreate,
     ContactRead,
     ContactUpdate,
+    CrmOwnerRead,
     DuplicateWarningRead,
     LeadConvertRequest,
     LeadConvertResponse,
@@ -60,6 +61,7 @@ from app.modules.crm.service import (
     get_lead,
     list_accounts,
     list_contacts,
+    list_crm_owners,
     list_entity_tags,
     list_lead_sources,
     list_leads,
@@ -645,6 +647,16 @@ async def get_tags_for_entity(
         db, principal=principal, entity_type=entity_type, entity_id=entity_id
     )
     return [TagRead.model_validate(r) for r in rows]
+
+
+@router.get("/owners", response_model=list[CrmOwnerRead])
+async def get_crm_owners(
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("crm:leads:assign", "crm:leads:read")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> list[CrmOwnerRead]:
+    return await list_crm_owners(db, tenant_id=principal.active_organization_id)
 
 
 @router.post(
