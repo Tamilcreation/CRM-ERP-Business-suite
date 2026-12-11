@@ -410,3 +410,37 @@ async def test_sales_rep_visibility_matrix_claim_export_and_deactivation(
 
     # Ensure Role and OrganizationInvitation imports are exercised without lint issues
     assert Role is not None and OrganizationInvitation is not None
+
+
+@pytest.mark.asyncio
+async def test_export_leads_csv_rate_limit_returns_429(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GET /api/v1/crm/leads/export returns HTTP 429 after exceeding max attempts."""
+    from app.modules.authentication import rate_limit
+
+    def _offline_redis() -> object:
+        raise RuntimeError("Redis bypassed for deterministic rate-limit unit test")
+
+    monkeypatch.setattr(rate_limit, "get_redis_client", _offline_redis)
+    reset_local_rate_limits()
+
+    client, _ = crm_client
+    await _register_and_login(
+        client, email="export-rl@example.com", full_name="Export Rate Limit"
+    )
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Export RL Org", "slug": "export-rl-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+
+    for _ in range(10):
+        ok_resp = await client.get("/api/v1/crm/leads/export")
+        assert ok_resp.status_code == 200
+
+    throttled = await client.get("/api/v1/crm/leads/export")
+    assert throttled.status_code == 429
+    assert throttled.json()["error"]["code"] == "rate_limit_exceeded"
