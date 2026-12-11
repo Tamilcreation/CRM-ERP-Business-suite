@@ -1265,3 +1265,14 @@ async def test_record_update_permission_controls_tag_attachment(
 ):
     admin, _ = crm2b_client
     await check_crm_tag_permission(admin)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "permission", ["crm:deals:create", "crm:deals:update", "crm:deals:move_stage"]
+)
+async def test_pipeline_definitions_permission(
+    crm2b_client, check_crm_pipeline_permission, permission
+):
+    admin, _ = crm2b_client
+    await check_crm_pipeline_permission(admin, permission)

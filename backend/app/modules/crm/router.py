@@ -691,17 +691,21 @@ async def get_tags_for_entity(
 # --- Pipelines, Stages & Kanban (2B) ---
 
 
+require_pipeline_definitions = require_any_permission(
+    "crm:deals:read",
+    "crm:deals:read_all",
+    "crm:deals:create",
+    "crm:deals:update",
+    "crm:deals:move_stage",
+    "crm:leads:convert",
+    "crm:pipelines:manage",
+)
+
+
 @router.get("/pipelines", response_model=list[PipelineRead])
 async def get_pipelines(
     active_only: bool = False,
-    principal: TenantPrincipalContext = Depends(
-        require_any_permission(
-            "crm:deals:read",
-            "crm:deals:read_all",
-            "crm:leads:convert",
-            "crm:pipelines:manage",
-        )
-    ),
+    principal: TenantPrincipalContext = Depends(require_pipeline_definitions),
     db: AsyncSession = Depends(get_db_session),
 ) -> list[PipelineRead]:
     return await list_pipelines(
@@ -729,14 +733,7 @@ async def post_pipeline(
 @router.get("/pipelines/{pipeline_id}", response_model=PipelineRead)
 async def get_single_pipeline(
     pipeline_id: UUID,
-    principal: TenantPrincipalContext = Depends(
-        require_any_permission(
-            "crm:deals:read",
-            "crm:deals:read_all",
-            "crm:leads:convert",
-            "crm:pipelines:manage",
-        )
-    ),
+    principal: TenantPrincipalContext = Depends(require_pipeline_definitions),
     db: AsyncSession = Depends(get_db_session),
 ) -> PipelineRead:
     return await get_pipeline_read(

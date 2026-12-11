@@ -678,3 +678,9 @@ async def test_live_record_update_permission_controls_tag_attachment(
     run_live_crm_permission_check, check_crm_tag_permission
 ):
     await run_live_crm_permission_check(check_crm_tag_permission)
+
+
+async def test_live_pipeline_definitions_permission(
+    run_live_crm_permission_check, check_crm_pipeline_permission
+):
+    await run_live_crm_permission_check(check_crm_pipeline_permission)

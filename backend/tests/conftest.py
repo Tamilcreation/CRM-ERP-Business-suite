@@ -443,3 +443,66 @@ def check_crm_tag_permission(crm_permission_scenario):
             assert denied.status_code == 403
 
     return check
+
+
+@pytest.fixture
+def check_crm_pipeline_permission(crm_permission_scenario):
+    async def check(admin, permission="crm:deals:create"):
+        from contextlib import aclosing
+
+        async with aclosing(crm_permission_scenario(admin, permission=permission)) as setup:
+            csrf, clients, _, _, foreign_pipeline, _, _ = await anext(setup)
+            base = "/api/v1/crm"
+            hidden = await admin.post(
+                f"{base}/deals", json={"title": "Admin-only deal"}, headers=csrf(admin)
+            )
+            assert hidden.status_code == 201, hidden.text
+            pipeline_id = hidden.json()["pipeline_id"]
+            for member in clients.values():
+                listing = await member.get(f"{base}/pipelines", params={"active_only": True})
+                detail = await member.get(f"{base}/pipelines/{pipeline_id}")
+                assert listing.status_code == detail.status_code == 200
+                assert listing.json() == [detail.json()]
+                assert set(detail.json()) == {
+                    "id",
+                    "tenant_id",
+                    "name",
+                    "description",
+                    "is_default",
+                    "is_active",
+                    "stages",
+                    "created_at",
+                    "updated_at",
+                }
+                for stage in detail.json()["stages"]:
+                    assert set(stage) == {
+                        "id",
+                        "tenant_id",
+                        "pipeline_id",
+                        "name",
+                        "slug",
+                        "position",
+                        "probability_pct",
+                        "is_closed",
+                        "is_won",
+                        "color",
+                        "created_at",
+                        "updated_at",
+                    }
+                foreign = await member.get(f"{base}/pipelines/{foreign_pipeline}")
+                assert foreign.status_code == 404
+                denied = await member.patch(
+                    f"{base}/pipelines/{pipeline_id}", json={"name": "Denied"}, headers=csrf(member)
+                )
+                assert denied.status_code == 403
+            kanban = f"{base}/pipelines/{pipeline_id}/kanban"
+            assert (await clients["single"].get(kanban)).status_code == 403
+            rep_board = await clients["sales_rep"].get(kanban)
+            assert rep_board.status_code == 200
+            assert all(
+                col["total_count"] == 0 and not col["deals"] and not col["totals_by_currency"]
+                for col in rep_board.json()["columns"]
+            )
+            assert (await clients["read_only"].get(kanban)).status_code == 200
+
+    return check
