@@ -16,6 +16,7 @@ import {
   useAccounts,
   useContact,
   useDeleteContact,
+  useDetachTag,
   useEntityTags,
   useUpdateContact,
 } from "@/hooks/use-crm";
@@ -31,7 +32,8 @@ export default function CrmContactDetailPage() {
   const canUpdate = hasPermission("crm:contacts:update");
   const canDelete = hasPermission("crm:contacts:delete");
   const canReadAccounts = hasPermission("crm:accounts:read");
-  const canReadTags = hasPermission("crm:leads:read");
+  const canReadTags =
+    canRead || hasPermission("crm:leads:read") || hasPermission("crm:tags:manage");
 
   const contactQuery = useContact(contactId, Boolean(contactId && canRead));
   const accountsQuery = useAccounts({ limit: 100, offset: 0 }, Boolean(canRead && canReadAccounts));
@@ -39,6 +41,7 @@ export default function CrmContactDetailPage() {
 
   const updateMutation = useUpdateContact(contactId);
   const deleteMutation = useDeleteContact();
+  const detachTagMutation = useDetachTag();
 
   const [editing, setEditing] = useState(false);
   const [firstName, setFirstName] = useState("");
@@ -75,10 +78,10 @@ export default function CrmContactDetailPage() {
       await updateMutation.mutateAsync({
         first_name: firstName.trim(),
         last_name: lastName.trim(),
-        email: email.trim() || undefined,
-        phone: phone.trim() || undefined,
-        job_title: jobTitle.trim() || undefined,
-        account_id: accountId || undefined,
+        email: email.trim() || null,
+        phone: phone.trim() || null,
+        job_title: jobTitle.trim() || null,
+        account_id: accountId || null,
         is_primary: isPrimary,
       });
       setEditing(false);
@@ -100,6 +103,24 @@ export default function CrmContactDetailPage() {
       setFeedback({
         kind: "error",
         text: parseCrmApiError(error, "Unable to delete contact.").summary,
+      });
+    }
+  }
+
+  async function handleDetachTag(tagId: string) {
+    if (!contactId) return;
+    setFeedback(null);
+    try {
+      await detachTagMutation.mutateAsync({
+        entity_type: "contact",
+        entity_id: contactId,
+        tag_id: tagId,
+      });
+      setFeedback({ kind: "success", text: "Tag removed from contact." });
+    } catch (error) {
+      setFeedback({
+        kind: "error",
+        text: parseCrmApiError(error, "Unable to remove tag.").summary,
       });
     }
   }
@@ -307,7 +328,12 @@ export default function CrmContactDetailPage() {
                     <span className="text-xs text-muted-foreground">No tags</span>
                   ) : (
                     (tagsQuery.data ?? []).map((tag) => (
-                      <CrmTagChip key={tag.id} tag={tag} />
+                      <CrmTagChip
+                        key={tag.id}
+                        tag={tag}
+                        onRemove={canUpdate ? () => void handleDetachTag(tag.id) : undefined}
+                        removeDisabled={detachTagMutation.isPending}
+                      />
                     ))
                   )}
                 </div>

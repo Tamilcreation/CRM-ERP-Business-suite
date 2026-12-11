@@ -219,12 +219,18 @@ export interface LeadListParams {
   status?: LeadStatus | "";
   source_id?: string;
   owner_membership_id?: string;
+  unassigned?: boolean;
   tag_id?: string;
   q?: string;
   sort_by?: "created_at" | "updated_at" | "estimated_value";
   sort_dir?: "asc" | "desc";
   limit?: number;
   offset?: number;
+}
+
+export interface CrmOwner {
+  id: string;
+  display_name: string;
 }
 
 export interface AccountListParams {

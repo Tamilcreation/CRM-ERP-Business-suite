@@ -16,6 +16,7 @@ import {
   useAccount,
   useContacts,
   useDeleteAccount,
+  useDetachTag,
   useEntityTags,
   useUpdateAccount,
 } from "@/hooks/use-crm";
@@ -32,7 +33,8 @@ export default function CrmAccountDetailPage() {
   const canUpdate = hasPermission("crm:accounts:update");
   const canDelete = hasPermission("crm:accounts:delete");
   const canReadContacts = hasPermission("crm:contacts:read");
-  const canReadTags = hasPermission("crm:leads:read");
+  const canReadTags =
+    canRead || hasPermission("crm:leads:read") || hasPermission("crm:tags:manage");
 
   const accountQuery = useAccount(accountId, Boolean(accountId && canRead));
   const contactsQuery = useContacts(
@@ -43,6 +45,7 @@ export default function CrmAccountDetailPage() {
 
   const updateMutation = useUpdateAccount(accountId);
   const deleteMutation = useDeleteAccount();
+  const detachTagMutation = useDetachTag();
 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
@@ -78,10 +81,10 @@ export default function CrmAccountDetailPage() {
     try {
       await updateMutation.mutateAsync({
         name: name.trim(),
-        industry: industry.trim() || undefined,
-        website: website.trim() || undefined,
-        phone: phone.trim() || undefined,
-        annual_revenue: annualRevenue.trim() || undefined,
+        industry: industry.trim() || null,
+        website: website.trim() || null,
+        phone: phone.trim() || null,
+        annual_revenue: annualRevenue.trim() || null,
         currency: currency.trim().toUpperCase(),
         status,
       });
@@ -104,6 +107,24 @@ export default function CrmAccountDetailPage() {
       setFeedback({
         kind: "error",
         text: parseCrmApiError(error, "Unable to delete company.").summary,
+      });
+    }
+  }
+
+  async function handleDetachTag(tagId: string) {
+    if (!accountId) return;
+    setFeedback(null);
+    try {
+      await detachTagMutation.mutateAsync({
+        entity_type: "account",
+        entity_id: accountId,
+        tag_id: tagId,
+      });
+      setFeedback({ kind: "success", text: "Tag removed from company." });
+    } catch (error) {
+      setFeedback({
+        kind: "error",
+        text: parseCrmApiError(error, "Unable to remove tag.").summary,
       });
     }
   }
@@ -281,7 +302,14 @@ export default function CrmAccountDetailPage() {
                       <span className="text-xs text-muted-foreground">No tags</span>
                     ) : (
                       (tagsQuery.data ?? []).map((tag) => (
-                        <CrmTagChip key={tag.id} tag={tag} />
+                        <CrmTagChip
+                          key={tag.id}
+                          tag={tag}
+                          onRemove={
+                            canUpdate ? () => void handleDetachTag(tag.id) : undefined
+                          }
+                          removeDisabled={detachTagMutation.isPending}
+                        />
                       ))
                     )}
                   </div>

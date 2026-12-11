@@ -91,6 +91,9 @@ describe("CRM Companies and Contacts pages", () => {
     document.cookie = "bs_csrf_token=csrf-acc; path=/";
     const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes("/crm/tags")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
       if (url.endsWith("/crm/accounts/acc-1") && init?.method === "DELETE") {
         return {
           ok: false,
@@ -173,6 +176,9 @@ describe("CRM Companies and Contacts pages", () => {
 
     const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes("/crm/tags")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
       if (url.includes("/crm/accounts")) {
         return {
           ok: true,

@@ -120,7 +120,11 @@ describe("CRM Lead detail and idempotent conversion", () => {
 
     const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.includes("/crm/lead-sources") || url.includes("/crm/tags")) {
+      if (
+        url.includes("/crm/lead-sources") ||
+        url.includes("/crm/tags") ||
+        url.includes("/crm/owners")
+      ) {
         return { ok: true, status: 200, json: async () => [] } as Response;
       }
       if (url.endsWith("/crm/leads/lead-1") && (!init?.method || init.method === "GET")) {
@@ -237,7 +241,11 @@ describe("CRM Lead detail and idempotent conversion", () => {
     document.cookie = "bs_csrf_token=csrf-422; path=/";
     const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.includes("/crm/lead-sources") || url.includes("/crm/tags")) {
+      if (
+        url.includes("/crm/lead-sources") ||
+        url.includes("/crm/tags") ||
+        url.includes("/crm/owners")
+      ) {
         return { ok: true, status: 200, json: async () => [] } as Response;
       }
       if (url.endsWith("/crm/leads/lead-1") && (!init?.method || init.method === "GET")) {
@@ -278,5 +286,60 @@ describe("CRM Lead detail and idempotent conversion", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reset Idempotency Key" }));
     expect(screen.getByRole("button", { name: "Convert Lead" })).toBeInTheDocument();
+  });
+
+  it("detaches an attached tag via DELETE /crm/tags/attach when crm:leads:update is present", async () => {
+    document.cookie = "bs_csrf_token=csrf-tag; path=/";
+    let detachedTagId: string | null = null;
+    let entityTags = [
+      {
+        id: "tag-1",
+        tenant_id: "org-1",
+        name: "VIP",
+        color: "amber",
+        created_at: "2026-12-11T00:00:00Z",
+      },
+    ];
+
+    const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/crm/lead-sources") || url.includes("/crm/owners")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
+      if (url.includes("/crm/tags/entity")) {
+        return { ok: true, status: 200, json: async () => entityTags } as Response;
+      }
+      if (url.includes("/crm/tags/attach") && init?.method === "DELETE") {
+        detachedTagId = new URL(url, "http://localhost").searchParams.get("tag_id");
+        entityTags = [];
+        return { ok: true, status: 204, json: async () => null } as Response;
+      }
+      if (url.includes("/crm/tags")) {
+        return { ok: true, status: 200, json: async () => entityTags } as Response;
+      }
+      if (url.endsWith("/crm/leads/lead-1")) {
+        return { ok: true, status: 200, json: async () => LEAD_QUALIFIED } as Response;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    renderWithClient(<CrmLeadDetailPage />, [
+      "crm:leads:read",
+      "crm:leads:update",
+    ]);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Remove tag VIP" })
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove tag VIP" }));
+
+    await waitFor(() => {
+      expect(detachedTagId).toBe("tag-1");
+      expect(screen.getByText("Tag removed from lead.")).toBeInTheDocument();
+    });
   });
 });

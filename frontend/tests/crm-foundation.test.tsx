@@ -4,7 +4,13 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { AUTH_QUERY_KEY, useAuth } from "@/hooks/use-auth";
 import { crmQueryKeys, useLeads } from "@/hooks/use-crm";
 import { hasAnyPermission, hasPermission } from "@/lib/permissions";
-import { convertLead, exportLeadsCsv, listLeads } from "@/services/crm";
+import {
+  convertLead,
+  detachTagFromEntity,
+  exportLeadsCsv,
+  listCrmOwners,
+  listLeads,
+} from "@/services/crm";
 import type { AuthContextResponse } from "@/types/api";
 
 function makeAuthContext(orgId: string, permissions: string[]): AuthContextResponse {
@@ -179,10 +185,17 @@ describe("CRM 2A foundation", () => {
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    await listLeads({ status: "qualified", q: "acme", limit: 20, offset: 20 });
+    await listLeads({
+      status: "qualified",
+      q: "acme",
+      unassigned: true,
+      limit: 20,
+      offset: 20,
+    });
     const [listUrl] = fetchMock.mock.calls[0] as [string, RequestInit | undefined];
     expect(listUrl).toContain("status=qualified");
     expect(listUrl).toContain("q=acme");
+    expect(listUrl).toContain("unassigned=true");
     expect(listUrl).toContain("limit=20");
     expect(listUrl).toContain("offset=20");
 
@@ -192,7 +205,30 @@ describe("CRM 2A foundation", () => {
     expect(headers.get("Idempotency-Key")).toBe("idem-key-123");
     expect(headers.get("X-CSRF-Token")).toBe("csrf-abc");
 
-    const csv = await exportLeadsCsv({ status: "new" });
+    const csv = await exportLeadsCsv({ status: "new", unassigned: true });
+    const [exportUrl] = fetchMock.mock.calls[2] as [string, RequestInit | undefined];
+    expect(exportUrl).toContain("unassigned=true");
     expect(csv).toContain("id,email");
+
+    await listCrmOwners();
+    const [ownersUrl] = fetchMock.mock.calls[3] as [string, RequestInit | undefined];
+    expect(ownersUrl).toContain("/crm/owners");
+
+    await detachTagFromEntity({
+      entity_type: "lead",
+      entity_id: "lead-1",
+      tag_id: "tag-9",
+    });
+    const [detachUrl, detachInit] = fetchMock.mock.calls[4] as [
+      string,
+      RequestInit | undefined,
+    ];
+    expect(detachUrl).toContain("/crm/tags/attach");
+    expect(detachUrl).toContain("entity_type=lead");
+    expect(detachUrl).toContain("entity_id=lead-1");
+    expect(detachUrl).toContain("tag_id=tag-9");
+    expect(detachInit?.method).toBe("DELETE");
+    const detachHeaders = detachInit?.headers as Headers;
+    expect(detachHeaders.get("X-CSRF-Token")).toBe("csrf-abc");
   });
 });

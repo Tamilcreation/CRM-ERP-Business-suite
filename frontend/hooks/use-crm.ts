@@ -18,11 +18,13 @@ import {
   deleteLead,
   deleteLeadSource,
   deleteTag,
+  detachTagFromEntity,
   getAccount,
   getContact,
   getLead,
   listAccounts,
   listContacts,
+  listCrmOwners,
   listEntityTags,
   listLeadSources,
   listLeads,
@@ -75,6 +77,8 @@ export const crmQueryKeys = {
     entityType: CrmTagEntityType,
     entityId: string
   ) => ["crm", tenantId ?? "none", "tags", "entity", entityType, entityId] as const,
+  owners: (tenantId: string | null | undefined) =>
+    ["crm", tenantId ?? "none", "owners"] as const,
 };
 
 export function useActiveTenantId(): string | null {
@@ -400,6 +404,32 @@ export function useAttachTag() {
         ),
       });
     },
+  });
+}
+
+export function useDetachTag() {
+  const queryClient = useQueryClient();
+  const tenantId = useActiveTenantId();
+  return useMutation({
+    mutationFn: (payload: TagAttachPayload) => detachTagFromEntity(payload),
+    onSuccess: async (_data, variables) => {
+      await queryClient.invalidateQueries({
+        queryKey: crmQueryKeys.entityTags(
+          tenantId,
+          variables.entity_type,
+          variables.entity_id
+        ),
+      });
+    },
+  });
+}
+
+export function useCrmOwners(enabled = true) {
+  const tenantId = useActiveTenantId();
+  return useQuery({
+    queryKey: crmQueryKeys.owners(tenantId),
+    queryFn: listCrmOwners,
+    enabled: Boolean(tenantId && enabled),
   });
 }
 

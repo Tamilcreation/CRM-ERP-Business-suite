@@ -27,7 +27,8 @@ export default function CrmContactsPage() {
   const canCreate = hasPermission("crm:contacts:create");
   const canDelete = hasPermission("crm:contacts:delete");
   const canReadAccounts = hasPermission("crm:accounts:read");
-  const canReadTags = hasPermission("crm:leads:read");
+  const canReadTags =
+    canRead || hasPermission("crm:leads:read") || hasPermission("crm:tags:manage");
 
   const [searchDraft, setSearchDraft] = useState("");
   const [searchQuery, setSearchQuery] = useState("");

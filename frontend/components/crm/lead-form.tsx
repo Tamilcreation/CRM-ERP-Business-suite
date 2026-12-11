@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,15 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import {
-  useActiveTenantId,
   useBulkReassignOwnership,
   useCreateLead,
+  useCrmOwners,
   useLeadSources,
   useUpdateLead,
 } from "@/hooks/use-crm";
 import { ApiClientError } from "@/services/api-client";
 import { parseCrmApiError } from "@/services/crm";
-import { listMemberships } from "@/services/platform";
 import type { CrmLead, DuplicateWarning, LeadCreatePayload, LeadStatus } from "@/types/crm";
 
 const EDITABLE_STATUS_OPTIONS: readonly LeadStatus[] = [
@@ -53,16 +51,10 @@ export function LeadForm({
 }) {
   const router = useRouter();
   const { hasPermission } = useAuth();
-  const tenantId = useActiveTenantId();
 
   const canAssignLead = hasPermission("crm:leads:assign");
-  const canReadMembers = hasPermission("users:membership:read");
   const sourcesQuery = useLeadSources(mode === "edit", true);
-  const membersQuery = useQuery({
-    queryKey: ["users", "memberships", tenantId, "lead-form-owners"],
-    queryFn: listMemberships,
-    enabled: Boolean(tenantId && canAssignLead && canReadMembers),
-  });
+  const ownersQuery = useCrmOwners(canAssignLead);
 
   const createMutation = useCreateLead();
   const updateMutation = useUpdateLead(initialLead?.id ?? "");
@@ -151,16 +143,16 @@ export function LeadForm({
       await updateMutation.mutateAsync({
         first_name: firstName.trim(),
         last_name: lastName.trim(),
-        email: email.trim() || undefined,
-        phone: phone.trim() || undefined,
-        company_name: companyName.trim() || undefined,
-        job_title: jobTitle.trim() || undefined,
-        source_id: sourceId || undefined,
+        email: email.trim() || null,
+        phone: phone.trim() || null,
+        company_name: companyName.trim() || null,
+        job_title: jobTitle.trim() || null,
+        source_id: sourceId || null,
         status,
-        estimated_value: estimatedValue.trim() || undefined,
+        estimated_value: estimatedValue.trim() || null,
         currency: currency.trim() ? currency.trim().toUpperCase() : undefined,
         disqualification_reason:
-          status === "unqualified" ? disqualificationReason.trim() || undefined : undefined,
+          status === "unqualified" ? disqualificationReason.trim() || null : undefined,
       });
 
       if (
@@ -382,35 +374,23 @@ export function LeadForm({
         {canAssignLead ? (
           <div className="space-y-1.5">
             <Label htmlFor="leadOwner">Assign Owner</Label>
-            {canReadMembers && membersQuery.data ? (
-              <select
-                id="leadOwner"
-                value={ownerMembershipId}
-                disabled={isConverted}
-                aria-invalid={Boolean(fieldErrors.owner_membership_id)}
-                onChange={(e) => setOwnerMembershipId(e.target.value)}
-                className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-              >
-                <option value="">
-                  {mode === "create" ? "Leave unassigned" : "Keep current owner"}
+            <select
+              id="leadOwner"
+              value={ownerMembershipId}
+              disabled={isConverted}
+              aria-invalid={Boolean(fieldErrors.owner_membership_id)}
+              onChange={(e) => setOwnerMembershipId(e.target.value)}
+              className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <option value="">
+                {mode === "create" ? "Leave unassigned" : "Keep current owner"}
+              </option>
+              {(ownersQuery.data ?? []).map((owner) => (
+                <option key={owner.id} value={owner.id}>
+                  {owner.display_name}
                 </option>
-                {membersQuery.data.items
-                  .filter((m) => m.status === "active")
-                  .map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.full_name || member.email}
-                    </option>
-                  ))}
-              </select>
-            ) : (
-              <Input
-                id="leadOwner"
-                placeholder="Target membership UUID (optional)"
-                value={ownerMembershipId}
-                disabled={isConverted}
-                onChange={(e) => setOwnerMembershipId(e.target.value)}
-              />
-            )}
+              ))}
+            </select>
             {fieldErrors.owner_membership_id ? (
               <p className="text-xs text-destructive" role="alert">
                 {fieldErrors.owner_membership_id}

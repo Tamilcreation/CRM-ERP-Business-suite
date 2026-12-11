@@ -27,7 +27,8 @@ export default function CrmAccountsPage() {
   const canRead = hasPermission("crm:accounts:read");
   const canCreate = hasPermission("crm:accounts:create");
   const canDelete = hasPermission("crm:accounts:delete");
-  const canReadTags = hasPermission("crm:leads:read");
+  const canReadTags =
+    canRead || hasPermission("crm:leads:read") || hasPermission("crm:tags:manage");
 
   const [searchDraft, setSearchDraft] = useState("");
   const [searchQuery, setSearchQuery] = useState("");

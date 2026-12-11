@@ -3,8 +3,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 
 import NewLeadPage from "@/app/(dashboard)/crm/leads/new/page";
+import { LeadForm } from "@/components/crm/lead-form";
 import { AUTH_QUERY_KEY, useAuth } from "@/hooks/use-auth";
 import type { AuthContextResponse } from "@/types/api";
+import type { CrmLead } from "@/types/crm";
 
 const mockPush = jest.fn();
 
@@ -99,6 +101,13 @@ describe("CRM Lead form 409 duplicate and validation handling", () => {
       const url = String(input);
       if (url.includes("/crm/lead-sources")) {
         return { ok: true, status: 200, json: async () => [] } as Response;
+      }
+      if (url.includes("/crm/owners")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ id: "mem-1", display_name: "Rep Owner" }],
+        } as Response;
       }
       if (url.endsWith("/crm/leads") && init?.method === "POST") {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
@@ -202,6 +211,13 @@ describe("CRM Lead form 409 duplicate and validation handling", () => {
       if (url.includes("/crm/lead-sources")) {
         return { ok: true, status: 200, json: async () => [] } as Response;
       }
+      if (url.includes("/crm/owners")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ id: "mem-1", display_name: "Rep Owner" }],
+        } as Response;
+      }
       if (url.endsWith("/crm/leads") && init?.method === "POST") {
         return {
           ok: false,
@@ -235,5 +251,94 @@ describe("CRM Lead form 409 duplicate and validation handling", () => {
         screen.getAllByText(/String should have at least 1 character/i).length
       ).toBeGreaterThanOrEqual(1);
     });
+  });
+
+  it("loads CRM owners and sends explicit null for cleared optional fields on PATCH edit", async () => {
+    document.cookie = "bs_csrf_token=csrf-edit; path=/";
+    const patchBodies: Array<Record<string, unknown>> = [];
+
+    const initialLead: CrmLead = {
+      id: "lead-edit-1",
+      tenant_id: "org-1",
+      source_id: null,
+      owner_membership_id: "mem-1",
+      branch_id: null,
+      first_name: "Morgan",
+      last_name: "Vance",
+      email: "morgan@vance.test",
+      phone: "555-0199",
+      company_name: "Vance Co",
+      job_title: "Director",
+      status: "contacted",
+      estimated_value: "2500.00",
+      currency: "USD",
+      disqualification_reason: null,
+      converted_at: null,
+      converted_by_membership_id: null,
+      converted_account_id: null,
+      converted_contact_id: null,
+      created_at: "2026-12-11T00:00:00Z",
+      updated_at: "2026-12-11T00:00:00Z",
+      duplicate_warnings: [],
+    };
+
+    const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/crm/lead-sources")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
+      if (url.includes("/crm/owners")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            { id: "mem-1", display_name: "Rep Owner" },
+            { id: "mem-2", display_name: "Manager Owner" },
+          ],
+        } as Response;
+      }
+      if (url.endsWith("/crm/leads/lead-edit-1") && init?.method === "PATCH") {
+        patchBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...initialLead,
+            email: null,
+            phone: null,
+            company_name: null,
+          }),
+        } as Response;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    renderWithAuth(<LeadForm mode="edit" initialLead={initialLead} />, [
+      "crm:leads:update",
+      "crm:leads:assign",
+    ]);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("option", { name: "Manager Owner" })
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Company Name"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith("/crm/leads/lead-edit-1");
+    });
+
+    expect(patchBodies).toHaveLength(1);
+    expect(patchBodies[0]?.email).toBeNull();
+    expect(patchBodies[0]?.phone).toBeNull();
+    expect(patchBodies[0]?.company_name).toBeNull();
   });
 });

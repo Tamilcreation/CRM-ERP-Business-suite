@@ -12,6 +12,7 @@ import type {
   CrmAccount,
   CrmContact,
   CrmLead,
+  CrmOwner,
   CrmTag,
   CrmTagEntityType,
   DuplicateWarning,
@@ -126,6 +127,7 @@ export function listLeads(params: LeadListParams = {}): Promise<PaginatedRespons
     status: params.status,
     source_id: params.source_id,
     owner_membership_id: params.owner_membership_id,
+    unassigned: params.unassigned,
     tag_id: params.tag_id,
     q: params.q,
     sort_by: params.sort_by,
@@ -154,6 +156,7 @@ export function exportLeadsCsv(params: LeadListParams = {}): Promise<string> {
     status: params.status,
     source_id: params.source_id,
     owner_membership_id: params.owner_membership_id,
+    unassigned: params.unassigned,
     tag_id: params.tag_id,
     q: params.q,
   });
@@ -312,6 +315,21 @@ export function attachTagToEntity(payload: TagAttachPayload): Promise<void> {
     method: "POST",
     body: payload,
   });
+}
+
+export function detachTagFromEntity(payload: TagAttachPayload): Promise<void> {
+  const qs = buildQueryString({
+    entity_type: payload.entity_type,
+    entity_id: payload.entity_id,
+    tag_id: payload.tag_id,
+  });
+  return apiRequest<void>(`/crm/tags/attach${qs}`, {
+    method: "DELETE",
+  });
+}
+
+export function listCrmOwners(): Promise<CrmOwner[]> {
+  return apiRequest<CrmOwner[]>("/crm/owners");
 }
 
 export function listEntityTags(

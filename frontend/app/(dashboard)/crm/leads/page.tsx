@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { Download, Plus, RefreshCw, Search, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -13,14 +12,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import {
-  useActiveTenantId,
   useClaimLead,
+  useCrmOwners,
   useCrmTags,
   useLeadSources,
   useLeads,
 } from "@/hooks/use-crm";
 import { exportLeadsCsv, parseCrmApiError } from "@/services/crm";
-import { listMemberships } from "@/services/platform";
 import type { CrmLead, LeadListParams, LeadStatus } from "@/types/crm";
 
 const PAGE_SIZE = 20;
@@ -50,13 +48,11 @@ function formatMoney(value: string | null, currency: string): string {
 
 export default function CrmLeadsPage() {
   const { context, hasPermission } = useAuth();
-  const tenantId = useActiveTenantId();
 
   const canReadLeads = hasPermission("crm:leads:read");
   const canCreateLead = hasPermission("crm:leads:create");
   const canClaimLead = hasPermission("crm:leads:claim");
   const canExportLeads = hasPermission("crm:leads:export");
-  const canReadMembers = hasPermission("users:membership:read");
 
   const [searchDraft, setSearchDraft] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -82,6 +78,7 @@ export default function CrmLeadsPage() {
     status: statusFilter,
     source_id: sourceFilter || undefined,
     owner_membership_id: !unassignedOnly && ownerFilter ? ownerFilter : undefined,
+    unassigned: unassignedOnly ? true : undefined,
     tag_id: tagFilter || undefined,
     q: searchQuery || undefined,
     sort_by: sortBy,
@@ -93,26 +90,19 @@ export default function CrmLeadsPage() {
   const leadsQuery = useLeads(queryParams, canReadLeads);
   const sourcesQuery = useLeadSources(true, canReadLeads);
   const tagsQuery = useCrmTags(canReadLeads);
-  const membersQuery = useQuery({
-    queryKey: ["users", "memberships", tenantId, "crm-owner-filter"],
-    queryFn: listMemberships,
-    enabled: Boolean(tenantId && canReadLeads && canReadMembers),
-  });
+  const ownersQuery = useCrmOwners(canReadLeads);
 
   const claimMutation = useClaimLead();
 
   const sourceMap = new Map(
     (sourcesQuery.data ?? []).map((src) => [src.id, src.name])
   );
-  const memberMap = new Map(
-    (membersQuery.data?.items ?? []).map((m) => [m.id, m.full_name || m.email])
+  const ownerMap = new Map(
+    (ownersQuery.data ?? []).map((owner) => [owner.id, owner.display_name])
   );
 
   const myMembershipId = context?.active_organization?.membership_id ?? "";
-  const rawItems = leadsQuery.data?.items ?? [];
-  const visibleItems: CrmLead[] = unassignedOnly
-    ? rawItems.filter((lead) => lead.owner_membership_id === null)
-    : rawItems;
+  const visibleItems: CrmLead[] = leadsQuery.data?.items ?? [];
   const total = leadsQuery.data?.meta.total ?? 0;
 
   function resetPaginationAndApply(updater: () => void) {
@@ -185,14 +175,14 @@ export default function CrmLeadsPage() {
   function formatOwnerLabel(ownerId: string | null): string {
     if (!ownerId) return "Unassigned";
     if (ownerId === myMembershipId) return "Me";
-    return memberMap.get(ownerId) ?? `${ownerId.slice(0, 8)}...`;
+    return ownerMap.get(ownerId) ?? `${ownerId.slice(0, 8)}...`;
   }
 
   const hasActiveFilters = Boolean(
     searchQuery || statusFilter || sourceFilter || ownerFilter || tagFilter || unassignedOnly
   );
   const startRow = total === 0 ? 0 : offset + 1;
-  const endRow = Math.min(offset + rawItems.length, total);
+  const endRow = Math.min(offset + visibleItems.length, total);
 
   return (
     <CrmRouteGuard permission="crm:leads:read" title="CRM Leads">
@@ -317,11 +307,11 @@ export default function CrmLeadsPage() {
                 {myMembershipId ? (
                   <option value={myMembershipId}>Assigned to me</option>
                 ) : null}
-                {(membersQuery.data?.items ?? [])
-                  .filter((member) => member.id !== myMembershipId)
-                  .map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.full_name || member.email}
+                {(ownersQuery.data ?? [])
+                  .filter((owner) => owner.id !== myMembershipId)
+                  .map((owner) => (
+                    <option key={owner.id} value={owner.id}>
+                      {owner.display_name}
                     </option>
                   ))}
               </select>
@@ -352,10 +342,19 @@ export default function CrmLeadsPage() {
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
+                  className="crm-focus-ring"
                   checked={unassignedOnly}
-                  onChange={(e) => setUnassignedOnly(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    resetPaginationAndApply(() => {
+                      setUnassignedOnly(checked);
+                      if (checked) {
+                        setOwnerFilter("");
+                      }
+                    });
+                  }}
                 />
-                <span>Unassigned only (current page)</span>
+                <span>Unassigned only</span>
               </label>
 
               <div className="flex items-center gap-2 text-sm">

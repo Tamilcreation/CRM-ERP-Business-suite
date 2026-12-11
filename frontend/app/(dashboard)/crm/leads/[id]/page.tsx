@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { ArrowRightLeft, Lock, Pencil, Trash2, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -15,20 +14,20 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import {
   useAccounts,
-  useActiveTenantId,
   useAttachTag,
   useBulkReassignOwnership,
   useClaimLead,
   useConvertLead,
+  useCrmOwners,
   useCrmTags,
   useDeleteLead,
+  useDetachTag,
   useEntityTags,
   useLead,
   useLeadSources,
 } from "@/hooks/use-crm";
 import { ApiClientError } from "@/services/api-client";
 import { parseCrmApiError } from "@/services/crm";
-import { listMemberships } from "@/services/platform";
 import type { LeadConvertPayload } from "@/types/crm";
 
 function createIdempotencyKey(): string {
@@ -44,7 +43,6 @@ export default function CrmLeadDetailPage() {
   const leadId = typeof params?.id === "string" ? params.id : "";
 
   const { context, hasPermission } = useAuth();
-  const tenantId = useActiveTenantId();
 
   const canRead = hasPermission("crm:leads:read");
   const canUpdate = hasPermission("crm:leads:update");
@@ -54,24 +52,20 @@ export default function CrmLeadDetailPage() {
   const canConvert = hasPermission("crm:leads:convert");
   const canManageTags = hasPermission("crm:tags:manage");
   const canReadAccounts = hasPermission("crm:accounts:read");
-  const canReadMembers = hasPermission("users:membership:read");
 
   const leadQuery = useLead(leadId, Boolean(leadId && canRead));
   const sourcesQuery = useLeadSources(true, canRead);
   const entityTagsQuery = useEntityTags("lead", leadId, Boolean(leadId && canRead));
   const allTagsQuery = useCrmTags(canRead && canManageTags);
   const accountsQuery = useAccounts({ limit: 100, offset: 0 }, canRead && canReadAccounts);
-  const membersQuery = useQuery({
-    queryKey: ["users", "memberships", tenantId, "lead-detail"],
-    queryFn: listMemberships,
-    enabled: Boolean(tenantId && canRead && canReadMembers),
-  });
+  const ownersQuery = useCrmOwners(canRead);
 
   const claimMutation = useClaimLead();
   const deleteMutation = useDeleteLead();
   const reassignMutation = useBulkReassignOwnership();
   const convertMutation = useConvertLead(leadId);
   const attachTagMutation = useAttachTag();
+  const detachTagMutation = useDetachTag();
 
   const [assignTargetId, setAssignTargetId] = useState("");
   const [selectedTagId, setSelectedTagId] = useState("");
@@ -97,14 +91,14 @@ export default function CrmLeadDetailPage() {
     ? (sourcesQuery.data?.find((s) => s.id === lead.source_id)?.name ?? lead.source_id)
     : "—";
 
-  const memberMap = new Map(
-    (membersQuery.data?.items ?? []).map((m) => [m.id, m.full_name || m.email])
+  const ownerMap = new Map(
+    (ownersQuery.data ?? []).map((owner) => [owner.id, owner.display_name])
   );
 
   function ownerLabel(ownerId: string | null): string {
     if (!ownerId) return "Unassigned";
     if (ownerId === myMembershipId) return "Me";
-    return memberMap.get(ownerId) ?? ownerId;
+    return ownerMap.get(ownerId) ?? ownerId;
   }
 
   function buildConvertPayload(): LeadConvertPayload {
@@ -182,6 +176,24 @@ export default function CrmLeadDetailPage() {
       setFeedback({
         kind: "error",
         text: parseCrmApiError(error, "Unable to attach tag.").summary,
+      });
+    }
+  }
+
+  async function handleDetachTag(tagId: string) {
+    if (!lead) return;
+    setFeedback(null);
+    try {
+      await detachTagMutation.mutateAsync({
+        entity_type: "lead",
+        entity_id: lead.id,
+        tag_id: tagId,
+      });
+      setFeedback({ kind: "success", text: "Tag removed from lead." });
+    } catch (error) {
+      setFeedback({
+        kind: "error",
+        text: parseCrmApiError(error, "Unable to remove tag.").summary,
       });
     }
   }
@@ -416,7 +428,16 @@ export default function CrmLeadDetailPage() {
                     <span className="text-xs text-muted-foreground">No tags attached.</span>
                   ) : (
                     (entityTagsQuery.data ?? []).map((tag) => (
-                      <CrmTagChip key={tag.id} tag={tag} />
+                      <CrmTagChip
+                        key={tag.id}
+                        tag={tag}
+                        onRemove={
+                          canUpdate && !isConverted
+                            ? () => void handleDetachTag(tag.id)
+                            : undefined
+                        }
+                        removeDisabled={detachTagMutation.isPending}
+                      />
                     ))
                   )}
                 </div>
@@ -460,32 +481,20 @@ export default function CrmLeadDetailPage() {
                   <form onSubmit={handleAssign} className="space-y-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="reassignOwnerSelect">Target Member</Label>
-                      {canReadMembers && membersQuery.data ? (
-                        <select
-                          id="reassignOwnerSelect"
-                          value={assignTargetId}
-                          onChange={(e) => setAssignTargetId(e.target.value)}
-                          className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                          required
-                        >
-                          <option value="">Select active member...</option>
-                          {membersQuery.data.items
-                            .filter((m) => m.status === "active")
-                            .map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.full_name || m.email}
-                              </option>
-                            ))}
-                        </select>
-                      ) : (
-                        <Input
-                          id="reassignOwnerSelect"
-                          placeholder="Target membership UUID"
-                          value={assignTargetId}
-                          onChange={(e) => setAssignTargetId(e.target.value)}
-                          required
-                        />
-                      )}
+                      <select
+                        id="reassignOwnerSelect"
+                        value={assignTargetId}
+                        onChange={(e) => setAssignTargetId(e.target.value)}
+                        className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        required
+                      >
+                        <option value="">Select active member...</option>
+                        {(ownersQuery.data ?? []).map((owner) => (
+                          <option key={owner.id} value={owner.id}>
+                            {owner.display_name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     <Button
                       type="submit"

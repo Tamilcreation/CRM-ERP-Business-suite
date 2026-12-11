@@ -160,6 +160,16 @@ describe("CRM Leads List page", () => {
       if (url.includes("/crm/tags")) {
         return { ok: true, status: 200, json: async () => [] } as Response;
       }
+      if (url.includes("/crm/owners")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            { id: "mem-1", display_name: "Sales Rep" },
+            { id: "mem-2", display_name: "Account Exec" },
+          ],
+        } as Response;
+      }
       if (url.endsWith("/crm/leads/lead-unassigned/claim") && init?.method === "POST") {
         return {
           ok: true,
@@ -190,6 +200,20 @@ describe("CRM Leads List page", () => {
       expect(screen.getByText("Unassigned Prospect")).toBeInTheDocument();
     });
 
+    expect(screen.queryByText(/current page/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Account Exec" })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Unassigned only"));
+    await waitFor(() => {
+      const unassignedCall = fetchMock.mock.calls.find(([reqUrl]) =>
+        String(reqUrl).includes("unassigned=true")
+      );
+      expect(unassignedCall).toBeDefined();
+    });
+    fireEvent.click(screen.getByLabelText("Unassigned only"));
+
     expect(
       screen.queryByRole("button", { name: /Export CSV/i })
     ).not.toBeInTheDocument();
@@ -207,7 +231,11 @@ describe("CRM Leads List page", () => {
   it("shows Export CSV when user has crm:leads:export and renders error state with retry on API failure", async () => {
     const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("/crm/lead-sources") || url.includes("/crm/tags")) {
+      if (
+        url.includes("/crm/lead-sources") ||
+        url.includes("/crm/tags") ||
+        url.includes("/crm/owners")
+      ) {
         return { ok: true, status: 200, json: async () => [] } as Response;
       }
       return {

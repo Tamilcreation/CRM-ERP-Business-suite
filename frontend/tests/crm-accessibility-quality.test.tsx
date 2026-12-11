@@ -95,7 +95,11 @@ describe("CRM 2A accessibility and client quality guarantees", () => {
 
     const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("/crm/lead-sources") || url.includes("/crm/tags")) {
+      if (
+        url.includes("/crm/lead-sources") ||
+        url.includes("/crm/tags") ||
+        url.includes("/crm/owners")
+      ) {
         return { ok: true, status: 200, json: async () => [] } as Response;
       }
       if (url.includes("/crm/leads")) {
