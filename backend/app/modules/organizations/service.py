@@ -175,9 +175,15 @@ async def create_organization_for_user(
         tenant_id=new_org_id,
         actor_user_id=user_id,
     )
+    from app.modules.crm.deals_service import seed_default_pipeline
     from app.modules.crm.service import seed_default_lead_sources
 
     await seed_default_lead_sources(
+        session,
+        tenant_id=new_org_id,
+        actor_user_id=user_id,
+    )
+    await seed_default_pipeline(
         session,
         tenant_id=new_org_id,
         actor_user_id=user_id,

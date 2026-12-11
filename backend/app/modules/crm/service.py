@@ -1,7 +1,5 @@
 """Service layer for Sub-Phase 2A CRM: lead sources, leads, accounts, contacts, and tags."""
 
-import csv
-import io
 import re
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -18,12 +16,22 @@ from app.core.idempotency import begin_idempotency, complete_idempotency
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.dependencies import TenantPrincipalContext
 from app.modules.authentication.rate_limit import _enforce_redis_window_limit
+from app.modules.crm.common import (
+    EXPORT_MAX_ROWS,
+    apply_patch_fields,
+    default_org_currency,
+    render_csv_rows,
+    validate_active_membership,
+    validate_branch,
+)
+from app.modules.crm.common import escape_csv_cell as escape_csv_cell
 from app.modules.crm.models import (
     AccountStatus,
     CrmAccount,
     CrmAccountTag,
     CrmContact,
     CrmContactTag,
+    CrmDealTag,
     CrmLead,
     CrmLeadSource,
     CrmLeadTag,
@@ -52,7 +60,6 @@ from app.modules.crm.schemas import (
     TagCreate,
 )
 from app.modules.crm.visibility import apply_crm_visibility_filter
-from app.modules.organizations.models import Branch, OrganizationSetting
 from app.modules.users.models import (
     MembershipStatus,
     OrganizationMembership,
@@ -80,9 +87,6 @@ ALLOWED_LEAD_TRANSITIONS: dict[LeadStatus, frozenset[LeadStatus]] = {
     LeadStatus.CONVERTED: frozenset(),
 }
 
-_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-_EXPORT_MAX_ROWS = 5000
-
 
 def _normalize_email(email: str | None) -> str | None:
     if email is None:
@@ -98,75 +102,11 @@ def _normalize_phone(phone: str | None) -> str | None:
     return digits or None
 
 
-def escape_csv_cell(value: object) -> str:
-    """Neutralize spreadsheet formula injection prefixes (=, +, -, @, tab, CR)."""
-    if value is None:
-        return ""
-    text = str(value)
-    if text.startswith(_CSV_FORMULA_PREFIXES):
-        return f"'{text}"
-    return text
-
-
-def _apply_patch_fields(
-    target: Any,
-    payload: Any,
-    fields: tuple[str, ...],
-) -> list[str]:
-    """Apply explicitly supplied PATCH fields using Pydantic model_fields_set."""
-    changed: list[str] = []
-    for field in fields:
-        if field not in payload.model_fields_set:
-            continue
-        val = getattr(payload, field)
-        if isinstance(val, str):
-            val = val.strip()
-        setattr(target, field, val)
-        changed.append(field)
-    return changed
-
-
-async def _default_org_currency(session: AsyncSession, tenant_id: UUID) -> str:
-    row = (
-        await session.execute(
-            select(OrganizationSetting.default_currency).where(
-                OrganizationSetting.tenant_id == tenant_id
-            )
-        )
-    ).scalar_one_or_none()
-    return (row or "USD").upper()
-
-
-async def _validate_active_membership(
-    session: AsyncSession, *, tenant_id: UUID, membership_id: UUID
-) -> None:
-    exists = (
-        await session.execute(
-            select(OrganizationMembership.id).where(
-                OrganizationMembership.tenant_id == tenant_id,
-                OrganizationMembership.id == membership_id,
-                OrganizationMembership.status == MembershipStatus.ACTIVE.value,
-            )
-        )
-    ).scalar_one_or_none()
-    if exists is None:
-        raise BadRequestError(
-            "Target owner membership is invalid or inactive in this organization."
-        )
-
-
-async def _validate_branch(session: AsyncSession, *, tenant_id: UUID, branch_id: UUID) -> None:
-    exists = (
-        await session.execute(
-            select(Branch.id).where(
-                Branch.tenant_id == tenant_id,
-                Branch.id == branch_id,
-                Branch.deleted_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-    if exists is None:
-        raise BadRequestError("Branch not found in this organization.")
+_apply_patch_fields = apply_patch_fields
+_default_org_currency = default_org_currency
+_validate_active_membership = validate_active_membership
+_validate_branch = validate_branch
+_EXPORT_MAX_ROWS = EXPORT_MAX_ROWS
 
 
 async def seed_default_lead_sources(
@@ -1238,9 +1178,7 @@ async def export_leads_csv(
 
     rows = list((await session.execute(base.order_by(CrmLead.created_at.desc()))).scalars().all())
 
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(
+    buf_text = render_csv_rows(
         [
             "id",
             "first_name",
@@ -1252,23 +1190,23 @@ async def export_leads_csv(
             "estimated_value",
             "currency",
             "created_at",
-        ]
-    )
-    for row in rows:
-        writer.writerow(
+        ],
+        [
             [
-                escape_csv_cell(row.id),
-                escape_csv_cell(row.first_name),
-                escape_csv_cell(row.last_name),
-                escape_csv_cell(row.email),
-                escape_csv_cell(row.phone),
-                escape_csv_cell(row.company_name),
-                escape_csv_cell(row.status),
-                escape_csv_cell(row.estimated_value),
-                escape_csv_cell(row.currency),
-                escape_csv_cell(row.created_at.isoformat()),
+                row.id,
+                row.first_name,
+                row.last_name,
+                row.email,
+                row.phone,
+                row.company_name,
+                row.status,
+                row.estimated_value,
+                row.currency,
+                row.created_at.isoformat(),
             ]
-        )
+            for row in rows
+        ],
+    )
 
     await record_audit_event(
         session,
@@ -1280,7 +1218,7 @@ async def export_leads_csv(
         request=request,
         metadata={"row_count": len(rows), "status_filter": status},
     )
-    return buf.getvalue()
+    return buf_text
 
 
 # --- Tags ---
@@ -1387,17 +1325,23 @@ async def attach_tag_to_entity(
     if tag is None:
         raise NotFoundError("Tag not found.")
 
+    from app.modules.crm.deals_service import get_deal
+
+    join_row: CrmLeadTag | CrmAccountTag | CrmContactTag | CrmDealTag
     if payload.entity_type == "lead":
         await get_lead(session, principal=principal, lead_id=payload.entity_id)
-        join_row: CrmLeadTag | CrmAccountTag | CrmContactTag = CrmLeadTag(
+        join_row = CrmLeadTag(
             tenant_id=tenant_id, lead_id=payload.entity_id, tag_id=tag.id
         )
     elif payload.entity_type == "account":
         await get_account(session, principal=principal, account_id=payload.entity_id)
         join_row = CrmAccountTag(tenant_id=tenant_id, account_id=payload.entity_id, tag_id=tag.id)
-    else:
+    elif payload.entity_type == "contact":
         await get_contact(session, principal=principal, contact_id=payload.entity_id)
         join_row = CrmContactTag(tenant_id=tenant_id, contact_id=payload.entity_id, tag_id=tag.id)
+    else:
+        await get_deal(session, principal=principal, deal_id=payload.entity_id)
+        join_row = CrmDealTag(tenant_id=tenant_id, deal_id=payload.entity_id, tag_id=tag.id)
 
     session.add(join_row)
     try:
@@ -1433,6 +1377,8 @@ async def detach_tag_from_entity(
     if required_update_perm not in principal.permissions:
         raise ForbiddenError(f"Missing required permission: {required_update_perm}")
 
+    from app.modules.crm.deals_service import get_deal
+
     tenant_id = principal.active_organization_id
     if entity_type == "lead":
         await get_lead(session, principal=principal, lead_id=entity_id)
@@ -1448,12 +1394,19 @@ async def detach_tag_from_entity(
             CrmAccountTag.account_id == entity_id,
             CrmAccountTag.tag_id == tag_id,
         )
-    else:
+    elif entity_type == "contact":
         await get_contact(session, principal=principal, contact_id=entity_id)
         del_stmt = delete(CrmContactTag).where(
             CrmContactTag.tenant_id == tenant_id,
             CrmContactTag.contact_id == entity_id,
             CrmContactTag.tag_id == tag_id,
+        )
+    else:
+        await get_deal(session, principal=principal, deal_id=entity_id)
+        del_stmt = delete(CrmDealTag).where(
+            CrmDealTag.tenant_id == tenant_id,
+            CrmDealTag.deal_id == entity_id,
+            CrmDealTag.tag_id == tag_id,
         )
 
     result = cast(CursorResult[Any], await session.execute(del_stmt))
@@ -1481,11 +1434,14 @@ async def list_entity_tags(
     entity_type: str,
     entity_id: UUID,
 ) -> list[CrmTag]:
+    from app.modules.crm.deals_service import get_deal
+
     tenant_id = principal.active_organization_id
     required_by_entity = {
         "lead": ("crm:leads:read", "crm:leads:read_all", "crm:tags:manage"),
         "account": ("crm:accounts:read", "crm:accounts:read_all", "crm:tags:manage"),
         "contact": ("crm:contacts:read", "crm:contacts:read_all", "crm:tags:manage"),
+        "deal": ("crm:deals:read", "crm:deals:read_all", "crm:tags:manage"),
     }[entity_type]
     if not any(code in principal.permissions for code in required_by_entity):
         raise ForbiddenError(f"Missing required permission for {entity_type} tags.")
@@ -1512,7 +1468,7 @@ async def list_entity_tags(
                 CrmAccountTag.account_id == entity_id,
             )
         )
-    else:
+    elif entity_type == "contact":
         await get_contact(session, principal=principal, contact_id=entity_id)
         stmt = (
             select(CrmTag)
@@ -1521,6 +1477,17 @@ async def list_entity_tags(
                 CrmTag.tenant_id == tenant_id,
                 CrmTag.deleted_at.is_(None),
                 CrmContactTag.contact_id == entity_id,
+            )
+        )
+    else:
+        await get_deal(session, principal=principal, deal_id=entity_id)
+        stmt = (
+            select(CrmTag)
+            .join(CrmDealTag, CrmDealTag.tag_id == CrmTag.id)
+            .where(
+                CrmTag.tenant_id == tenant_id,
+                CrmTag.deleted_at.is_(None),
+                CrmDealTag.deal_id == entity_id,
             )
         )
     return list((await session.execute(stmt.order_by(CrmTag.name.asc()))).scalars().all())

@@ -1,4 +1,4 @@
-"""API endpoints for Sub-Phase 2A CRM (lead sources, leads, accounts, contacts, tags)."""
+"""API endpoints for Sub-Phase 2A & 2B CRM (leads, accounts, contacts, pipelines, deals, Kanban)."""
 
 from typing import Literal
 from uuid import UUID
@@ -15,6 +15,27 @@ from app.modules.authentication.dependencies import (
     require_any_permission,
     require_permission,
 )
+from app.modules.crm.deals_service import (
+    close_deal,
+    create_deal,
+    create_pipeline,
+    create_stage,
+    delete_deal,
+    delete_pipeline,
+    delete_stage,
+    export_deals_csv,
+    get_deal,
+    get_kanban_board,
+    get_pipeline_read,
+    list_deals,
+    list_pipelines,
+    move_deal_stage,
+    reopen_deal,
+    reorder_stages,
+    update_deal,
+    update_pipeline,
+    update_stage,
+)
 from app.modules.crm.schemas import (
     AccountCreate,
     AccountRead,
@@ -25,7 +46,14 @@ from app.modules.crm.schemas import (
     ContactRead,
     ContactUpdate,
     CrmOwnerRead,
+    DealCloseRequest,
+    DealCreate,
+    DealMoveStageRequest,
+    DealRead,
+    DealReopenRequest,
+    DealUpdate,
     DuplicateWarningRead,
+    KanbanBoardRead,
     LeadConvertRequest,
     LeadConvertResponse,
     LeadCreate,
@@ -34,6 +62,13 @@ from app.modules.crm.schemas import (
     LeadSourceRead,
     LeadSourceUpdate,
     LeadUpdate,
+    PipelineCreate,
+    PipelineRead,
+    PipelineStageCreate,
+    PipelineStageRead,
+    PipelineStageReorderRequest,
+    PipelineStageUpdate,
+    PipelineUpdate,
     TagAttachRequest,
     TagCreate,
     TagRead,
@@ -544,6 +579,8 @@ async def get_tags(
             "crm:accounts:read_all",
             "crm:contacts:read",
             "crm:contacts:read_all",
+            "crm:deals:read",
+            "crm:deals:read_all",
             "crm:tags:manage",
         )
     ),
@@ -578,7 +615,7 @@ async def post_tag(
     dependencies=[Depends(require_csrf_protection)],
 )
 async def delete_detach_tag(
-    entity_type: Literal["lead", "account", "contact"],
+    entity_type: Literal["lead", "account", "contact", "deal"],
     entity_id: UUID,
     tag_id: UUID,
     request: Request,
@@ -628,7 +665,7 @@ async def post_attach_tag(
 
 @router.get("/tags/entity", response_model=list[TagRead])
 async def get_tags_for_entity(
-    entity_type: Literal["lead", "account", "contact"],
+    entity_type: Literal["lead", "account", "contact", "deal"],
     entity_id: UUID,
     principal: TenantPrincipalContext = Depends(
         require_any_permission(
@@ -638,6 +675,8 @@ async def get_tags_for_entity(
             "crm:accounts:read_all",
             "crm:contacts:read",
             "crm:contacts:read_all",
+            "crm:deals:read",
+            "crm:deals:read_all",
             "crm:tags:manage",
         )
     ),
@@ -649,10 +688,428 @@ async def get_tags_for_entity(
     return [TagRead.model_validate(r) for r in rows]
 
 
+# --- Pipelines, Stages & Kanban (2B) ---
+
+
+@router.get("/pipelines", response_model=list[PipelineRead])
+async def get_pipelines(
+    active_only: bool = False,
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission(
+            "crm:deals:read",
+            "crm:deals:read_all",
+            "crm:leads:convert",
+            "crm:pipelines:manage",
+        )
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> list[PipelineRead]:
+    return await list_pipelines(
+        db, tenant_id=principal.active_organization_id, active_only=active_only
+    )
+
+
+@router.post(
+    "/pipelines",
+    response_model=PipelineRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_pipeline(
+    payload: PipelineCreate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:pipelines:manage")),
+    db: AsyncSession = Depends(get_db_session),
+) -> PipelineRead:
+    result = await create_pipeline(db, principal=principal, payload=payload, request=request)
+    await db.commit()
+    return result
+
+
+@router.get("/pipelines/{pipeline_id}", response_model=PipelineRead)
+async def get_single_pipeline(
+    pipeline_id: UUID,
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission(
+            "crm:deals:read",
+            "crm:deals:read_all",
+            "crm:leads:convert",
+            "crm:pipelines:manage",
+        )
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> PipelineRead:
+    return await get_pipeline_read(
+        db, tenant_id=principal.active_organization_id, pipeline_id=pipeline_id
+    )
+
+
+@router.patch(
+    "/pipelines/{pipeline_id}",
+    response_model=PipelineRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_pipeline(
+    pipeline_id: UUID,
+    payload: PipelineUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:pipelines:manage")),
+    db: AsyncSession = Depends(get_db_session),
+) -> PipelineRead:
+    result = await update_pipeline(
+        db, principal=principal, pipeline_id=pipeline_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/pipelines/{pipeline_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_pipeline(
+    pipeline_id: UUID,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:pipelines:manage")),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_pipeline(db, principal=principal, pipeline_id=pipeline_id, request=request)
+    await db.commit()
+
+
+@router.post(
+    "/pipelines/{pipeline_id}/stages",
+    response_model=PipelineStageRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_stage(
+    pipeline_id: UUID,
+    payload: PipelineStageCreate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:pipelines:manage")),
+    db: AsyncSession = Depends(get_db_session),
+) -> PipelineStageRead:
+    stage = await create_stage(
+        db, principal=principal, pipeline_id=pipeline_id, payload=payload, request=request
+    )
+    await db.refresh(stage)
+    result = PipelineStageRead.model_validate(stage)
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/pipelines/{pipeline_id}/stages/reorder",
+    response_model=list[PipelineStageRead],
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_reorder_stages(
+    pipeline_id: UUID,
+    payload: PipelineStageReorderRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:pipelines:manage")),
+    db: AsyncSession = Depends(get_db_session),
+) -> list[PipelineStageRead]:
+    result = await reorder_stages(
+        db, principal=principal, pipeline_id=pipeline_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.patch(
+    "/pipelines/{pipeline_id}/stages/{stage_id}",
+    response_model=PipelineStageRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_stage(
+    pipeline_id: UUID,
+    stage_id: UUID,
+    payload: PipelineStageUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:pipelines:manage")),
+    db: AsyncSession = Depends(get_db_session),
+) -> PipelineStageRead:
+    stage = await update_stage(
+        db,
+        principal=principal,
+        pipeline_id=pipeline_id,
+        stage_id=stage_id,
+        payload=payload,
+        request=request,
+    )
+    await db.refresh(stage)
+    result = PipelineStageRead.model_validate(stage)
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/pipelines/{pipeline_id}/stages/{stage_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_stage(
+    pipeline_id: UUID,
+    stage_id: UUID,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:pipelines:manage")),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_stage(
+        db, principal=principal, pipeline_id=pipeline_id, stage_id=stage_id, request=request
+    )
+    await db.commit()
+
+
+@router.get("/pipelines/{pipeline_id}/kanban", response_model=KanbanBoardRead)
+async def get_pipeline_kanban(
+    pipeline_id: UUID,
+    per_stage_limit: int = Query(default=20, ge=1, le=50),
+    owner_membership_id: UUID | None = None,
+    unassigned: bool = False,
+    tag_id: UUID | None = None,
+    q: str | None = None,
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("crm:deals:read", "crm:deals:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> KanbanBoardRead:
+    return await get_kanban_board(
+        db,
+        principal=principal,
+        pipeline_id=pipeline_id,
+        per_stage_limit=per_stage_limit,
+        owner_membership_id=owner_membership_id,
+        unassigned=unassigned,
+        tag_id=tag_id,
+        q=q,
+    )
+
+
+# --- Deals (2B) ---
+
+
+@router.get("/deals", response_model=PaginatedResponse[DealRead])
+async def get_deals(
+    pipeline_id: UUID | None = None,
+    stage_id: UUID | None = None,
+    owner_membership_id: UUID | None = None,
+    unassigned: bool = False,
+    account_id: UUID | None = None,
+    deal_status: Literal["open", "won", "lost"] | None = Query(default=None, alias="status"),
+    tag_id: UUID | None = None,
+    q: str | None = None,
+    sort_by: Literal[
+        "created_at", "updated_at", "amount", "expected_close_date", "kanban_rank"
+    ] = "created_at",
+    sort_dir: Literal["asc", "desc"] = "desc",
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("crm:deals:read", "crm:deals:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> PaginatedResponse[DealRead]:
+    items, total = await list_deals(
+        db,
+        principal=principal,
+        pipeline_id=pipeline_id,
+        stage_id=stage_id,
+        owner_membership_id=owner_membership_id,
+        unassigned=unassigned,
+        account_id=account_id,
+        status=deal_status,
+        tag_id=tag_id,
+        q=q,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        limit=limit,
+        offset=offset,
+    )
+    return PaginatedResponse(
+        items=[DealRead.model_validate(item) for item in items],
+        meta=PaginatedMeta(total=total, limit=limit, offset=offset),
+    )
+
+
+@router.get("/deals/export")
+async def get_deals_export(
+    request: Request,
+    pipeline_id: UUID | None = None,
+    stage_id: UUID | None = None,
+    owner_membership_id: UUID | None = None,
+    unassigned: bool = False,
+    account_id: UUID | None = None,
+    deal_status: Literal["open", "won", "lost"] | None = Query(default=None, alias="status"),
+    tag_id: UUID | None = None,
+    q: str | None = None,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:deals:export")),
+    db: AsyncSession = Depends(get_db_session),
+) -> Response:
+    csv_text = await export_deals_csv(
+        db,
+        principal=principal,
+        pipeline_id=pipeline_id,
+        stage_id=stage_id,
+        owner_membership_id=owner_membership_id,
+        unassigned=unassigned,
+        account_id=account_id,
+        status=deal_status,
+        tag_id=tag_id,
+        q=q,
+        request=request,
+    )
+    await db.commit()
+    return Response(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="crm_deals.csv"'},
+    )
+
+
+@router.post(
+    "/deals",
+    response_model=DealRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_deal(
+    payload: DealCreate,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("crm:deals:create")),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealRead:
+    result = await create_deal(
+        db,
+        principal=principal,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.get("/deals/{deal_id}", response_model=DealRead)
+async def get_single_deal(
+    deal_id: UUID,
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("crm:deals:read", "crm:deals:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealRead:
+    row = await get_deal(db, principal=principal, deal_id=deal_id)
+    return DealRead.model_validate(row)
+
+
+@router.patch(
+    "/deals/{deal_id}",
+    response_model=DealRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_deal(
+    deal_id: UUID,
+    payload: DealUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:deals:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealRead:
+    row = await update_deal(
+        db, principal=principal, deal_id=deal_id, payload=payload, request=request
+    )
+    result = DealRead.model_validate(row)
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/deals/{deal_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_deal(
+    deal_id: UUID,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:deals:delete")),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_deal(db, principal=principal, deal_id=deal_id, request=request)
+    await db.commit()
+
+
+@router.post(
+    "/deals/{deal_id}/move-stage",
+    response_model=DealRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_move_deal_stage(
+    deal_id: UUID,
+    payload: DealMoveStageRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:deals:move_stage")),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealRead:
+    row = await move_deal_stage(
+        db, principal=principal, deal_id=deal_id, payload=payload, request=request
+    )
+    result = DealRead.model_validate(row)
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/deals/{deal_id}/close",
+    response_model=DealRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_close_deal(
+    deal_id: UUID,
+    payload: DealCloseRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:deals:close")),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealRead:
+    row = await close_deal(
+        db, principal=principal, deal_id=deal_id, payload=payload, request=request
+    )
+    result = DealRead.model_validate(row)
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/deals/{deal_id}/reopen",
+    response_model=DealRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_reopen_deal(
+    deal_id: UUID,
+    payload: DealReopenRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:deals:reopen")),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealRead:
+    row = await reopen_deal(
+        db, principal=principal, deal_id=deal_id, payload=payload, request=request
+    )
+    result = DealRead.model_validate(row)
+    await db.commit()
+    return result
+
+
 @router.get("/owners", response_model=list[CrmOwnerRead])
 async def get_crm_owners(
     principal: TenantPrincipalContext = Depends(
-        require_any_permission("crm:leads:assign", "crm:leads:read")
+        require_any_permission(
+            "crm:leads:assign",
+            "crm:leads:read",
+            "crm:deals:assign",
+            "crm:deals:read",
+        )
     ),
     db: AsyncSession = Depends(get_db_session),
 ) -> list[CrmOwnerRead]:

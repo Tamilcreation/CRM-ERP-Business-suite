@@ -1,11 +1,11 @@
 """Pydantic v2 request and response schemas for Sub-Phase 2A CRM."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import EmailStr, Field, field_validator
+from pydantic import EmailStr, Field, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.common.schemas import BaseSchema
@@ -227,9 +227,24 @@ class LeadRead(BaseSchema):
     converted_by_membership_id: UUID | None
     converted_account_id: UUID | None
     converted_contact_id: UUID | None
+    converted_deal_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
     duplicate_warnings: list[DuplicateWarningRead] = Field(default_factory=list)
+
+
+class LeadConvertDealInput(BaseSchema):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    pipeline_id: UUID | None = None
+    stage_id: UUID | None = None
+    amount: Decimal | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    expected_close_date: date | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def _check_currency(cls, v: str | None) -> str | None:
+        return validate_iso_currency(v)
 
 
 class LeadConvertRequest(BaseSchema):
@@ -237,14 +252,210 @@ class LeadConvertRequest(BaseSchema):
     account_name: str | None = Field(default=None, min_length=2, max_length=160)
     existing_contact_id: UUID | None = None
     contact_is_primary: bool = True
+    create_deal: bool = False
+    deal: LeadConvertDealInput | None = None
+
+
+class PipelineStageCreate(BaseSchema):
+    name: str = Field(min_length=2, max_length=80)
+    slug: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_]*$")
+    position: int = Field(default=0, ge=0)
+    probability_pct: int = Field(default=0, ge=0, le=100)
+    is_closed: bool = False
+    is_won: bool = False
+    color: str = Field(default="slate", min_length=2, max_length=24)
+
+    @field_validator("is_won")
+    @classmethod
+    def _won_requires_closed(cls, v: bool, info: ValidationInfo) -> bool:
+        if v and not info.data.get("is_closed", False):
+            raise ValueError("A won stage must also set is_closed=true.")
+        return v
+
+
+class PipelineStageUpdate(BaseSchema):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    position: int | None = Field(default=None, ge=0)
+    probability_pct: int | None = Field(default=None, ge=0, le=100)
+    is_closed: bool | None = None
+    is_won: bool | None = None
+    color: str | None = Field(default=None, min_length=2, max_length=24)
+
+    @field_validator(
+        "name", "position", "probability_pct", "is_closed", "is_won", "color", mode="before"
+    )
+    @classmethod
+    def _non_null_required(cls, v: Any) -> Any:
+        return _reject_explicit_null(v)
+
+
+class PipelineStageRead(BaseSchema):
+    id: UUID
+    tenant_id: UUID
+    pipeline_id: UUID
+    name: str
+    slug: str
+    position: int
+    probability_pct: int
+    is_closed: bool
+    is_won: bool
+    color: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class PipelineStageReorderRequest(BaseSchema):
+    stage_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
+class PipelineCreate(BaseSchema):
+    name: str = Field(min_length=2, max_length=80)
+    description: str | None = Field(default=None, max_length=255)
+    is_default: bool = False
+    is_active: bool = True
+    stages: list[PipelineStageCreate] | None = None
+
+
+class PipelineUpdate(BaseSchema):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    description: str | None = Field(default=None, max_length=255)
+    is_default: bool | None = None
+    is_active: bool | None = None
+
+    @field_validator("name", "is_default", "is_active", mode="before")
+    @classmethod
+    def _non_null_required(cls, v: Any) -> Any:
+        return _reject_explicit_null(v)
+
+
+class PipelineRead(BaseSchema):
+    id: UUID
+    tenant_id: UUID
+    name: str
+    description: str | None
+    is_default: bool
+    is_active: bool
+    stages: list[PipelineStageRead] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class DealCreate(BaseSchema):
+    pipeline_id: UUID | None = None
+    stage_id: UUID | None = None
+    account_id: UUID | None = None
+    primary_contact_id: UUID | None = None
+    owner_membership_id: UUID | None = None
+    branch_id: UUID | None = None
+    title: str = Field(min_length=1, max_length=200)
+    amount: Decimal = Field(default=Decimal("0.00"), ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    expected_close_date: date | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def _check_currency(cls, v: str | None) -> str | None:
+        return validate_iso_currency(v)
+
+
+class DealUpdate(BaseSchema):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    amount: Decimal | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    account_id: UUID | None = None
+    primary_contact_id: UUID | None = None
+    branch_id: UUID | None = None
+    expected_close_date: date | None = None
+    pipeline_id: UUID | None = None
+    stage_id: UUID | None = None
+    expected_version: int | None = Field(default=None, ge=1)
+
+    @field_validator("title", "amount", "currency", "pipeline_id", "stage_id", mode="before")
+    @classmethod
+    def _non_null_required(cls, v: Any) -> Any:
+        return _reject_explicit_null(v)
+
+    @field_validator("currency")
+    @classmethod
+    def _check_currency(cls, v: str | None) -> str | None:
+        return validate_iso_currency(v)
+
+
+class DealMoveStageRequest(BaseSchema):
+    target_stage_id: UUID
+    expected_version: int = Field(ge=1)
+    after_deal_id: UUID | None = None
+    before_deal_id: UUID | None = None
+
+
+class DealCloseRequest(BaseSchema):
+    target_stage_id: UUID
+    expected_version: int = Field(ge=1)
+    win_loss_reason: str = Field(min_length=3, max_length=255)
+
+    @field_validator("win_loss_reason")
+    @classmethod
+    def _non_blank_reason(cls, v: str) -> str:
+        trimmed = v.strip()
+        if len(trimmed) < 3:
+            raise ValueError("win_loss_reason must be at least 3 non-whitespace characters.")
+        return trimmed
+
+
+class DealReopenRequest(BaseSchema):
+    target_stage_id: UUID
+    expected_version: int = Field(ge=1)
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class DealRead(BaseSchema):
+    id: UUID
+    tenant_id: UUID
+    pipeline_id: UUID
+    stage_id: UUID
+    account_id: UUID | None
+    primary_contact_id: UUID | None
+    owner_membership_id: UUID | None
+    branch_id: UUID | None
+    title: str
+    amount: Decimal
+    currency: str
+    expected_close_date: date | None
+    closed_at: datetime | None
+    win_loss_reason: str | None
+    kanban_rank: Decimal
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class CurrencyTotalRead(BaseSchema):
+    currency: str
+    total_amount: Decimal
+    deal_count: int
+
+
+class KanbanColumnRead(BaseSchema):
+    stage: PipelineStageRead
+    deals: list[DealRead]
+    total_count: int
+    has_more: bool
+    totals_by_currency: list[CurrencyTotalRead]
+
+
+class KanbanBoardRead(BaseSchema):
+    pipeline: PipelineRead
+    columns: list[KanbanColumnRead]
 
 
 class LeadConvertResponse(BaseSchema):
     lead: LeadRead
     account: AccountRead
     contact: ContactRead
+    deal: DealRead | None = None
     created_account: bool
     created_contact: bool
+    created_deal: bool = False
 
 
 class TagCreate(BaseSchema):
@@ -261,13 +472,13 @@ class TagRead(BaseSchema):
 
 
 class TagAttachRequest(BaseSchema):
-    entity_type: Literal["lead", "account", "contact"]
+    entity_type: Literal["lead", "account", "contact", "deal"]
     entity_id: UUID
     tag_id: UUID
 
 
 class BulkOwnershipReassignRequest(BaseSchema):
-    entity_type: Literal["lead", "account", "contact"]
+    entity_type: Literal["lead", "account", "contact", "deal"]
     entity_ids: list[UUID] = Field(min_length=1, max_length=200)
     target_owner_membership_id: UUID
 
