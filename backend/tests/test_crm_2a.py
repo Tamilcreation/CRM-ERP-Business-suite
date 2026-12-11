@@ -479,3 +479,67 @@ async def test_export_leads_csv_rate_limit_returns_429(
     throttled = await client.get("/api/v1/crm/leads/export")
     assert throttled.status_code == 429
     assert throttled.json()["error"]["code"] == "rate_limit_exceeded"
+
+
+@pytest.mark.asyncio
+async def test_export_leads_csv_escapes_all_formula_prefixes(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    """Real GET /crm/leads/export escapes =, +, -, @, tab, and CR prefixes."""
+    import csv
+    import io
+
+    from app.modules.crm.models import CrmLead
+
+    client, factory = crm_client
+    await _register_and_login(
+        client, email="csv-prefixes@example.com", full_name="CSV Escaper"
+    )
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "CSV Org", "slug": "csv-prefix-org"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201
+    org_id = UUID(org.json()["id"])
+
+    # API-created formula payloads (=, +, -, @)
+    for first, company in (
+        ("=SUM(1,1)", "+44123456"),
+        ("-2+3", "@IMPORTXML"),
+    ):
+        resp = await client.post(
+            "/api/v1/crm/leads",
+            json={"first_name": first, "last_name": "Prefix", "company_name": company},
+            headers=_csrf(client),
+        )
+        assert resp.status_code == 201
+
+    # Persisted tab and CR-prefixed values (e.g. imported directly into DB)
+    async with factory() as db:
+        db.add_all(
+            [
+                CrmLead(
+                    tenant_id=org_id,
+                    first_name="\tTabInject",
+                    last_name="Row",
+                    company_name="\rCrInject",
+                )
+            ]
+        )
+        await db.commit()
+
+    export_resp = await client.get("/api/v1/crm/leads/export")
+    assert export_resp.status_code == 200
+    rows = list(csv.reader(io.StringIO(export_resp.text, newline="")))
+    cells = {cell for row in rows[1:] for cell in row}
+
+    for expected in (
+        "'=SUM(1,1)",
+        "'+44123456",
+        "'-2+3",
+        "'@IMPORTXML",
+        "'\tTabInject",
+        "'\rCrInject",
+    ):
+        assert expected in cells
