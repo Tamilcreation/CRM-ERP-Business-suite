@@ -167,19 +167,13 @@ erDiagram
   - **Open stage:** `is_closed = false, is_won = false`
   - **Won stage:** `is_closed = true, is_won = true` (default `100%`)
   - **Lost stage:** `is_closed = true, is_won = false` (default `0%`)
-- **Transition rules on `POST /api/v1/crm/deals/{id}/move-stage`:**
-  1. Target stage must exist, not be soft-deleted, and belong to the **same `pipeline_id`** as the deal (`400 Bad Request` / `404 Not Found` otherwise; cross-pipeline move requires explicit pipeline transfer decision or `PATCH` if permitted — see Section 9 Decision #3).
-  2. **Open → Open:** Requires `crm:deals:move_stage` (and pipeline must be `is_active = true`, else `409 Conflict` `"Pipeline is archived; move deals only after reactivating or transferring."` — see Decision #3).
-  3. **Open → Closed (`won` or `lost`):**
-     - Requires **both** `crm:deals:move_stage` and `crm:deals:close`.
-     - Requires non-empty `win_loss_reason` (trimmed, length `3..255`; `422 Unprocessable Entity` / `400 Bad Request` if missing or blank).
-     - Sets `closed_at = now()`, stores `win_loss_reason`, emits `crm.deal.stage_moved` and `crm.deal.closed`.
-  4. **Closed → Open (Reopen):**
-     - Requires `crm:deals:move_stage` and `crm:deals:close`.
-     - Clears `closed_at = NULL` and clears `win_loss_reason = NULL` (preserving previous values inside audit event metadata).
-     - Emits `crm.deal.reopened` and `crm.deal.stage_moved`.
-  5. **Closed → Different Closed stage (e.g., `lost` → `won`):**
-     - Requires `crm:deals:move_stage` and `crm:deals:close` + non-empty `win_loss_reason`; updates `closed_at = now()` and emits `crm.deal.stage_moved` + `crm.deal.closed`.
+- **Transition rules (Strict Close / Reopen Isolation):**
+  - **No `PATCH /crm/deals/{id}` or `POST /crm/deals/{id}/move-stage` call may enter or leave a closed stage (`is_closed = true`).** Closing and reopening MUST go exclusively through `/close` and `/reopen`.
+  - **Open → Open (`POST /api/v1/crm/deals/{id}/move-stage`):** Requires `crm:deals:move_stage`, active pipeline, both source and target stages `is_closed = false`, and matching `expected_version`.
+  - **Cross-Pipeline Transfer (`PATCH /api/v1/crm/deals/{id}`):** Open deals only (`closed_at IS NULL`); changing `pipeline_id` requires **all three** of `pipeline_id`, `stage_id` (an open stage in target active pipeline), and `expected_version`. Resets `kanban_rank` to the end of the target stage and emits `crm.deal.updated` (including `previous_pipeline_id`, `pipeline_id`). Rejects with `409 Conflict` if deal is closed or `400 Bad Request` if target stage is closed.
+  - **Open → Closed (`POST /api/v1/crm/deals/{id}/close`):** Requires `crm:deals:close`, target closed `stage_id` (`is_closed = true`) in the deal's pipeline, `expected_version`, and non-empty `win_loss_reason` (trimmed, length `3..255`). Sets `closed_at = now()`, places at bottom of closed stage, increments `version`, and emits `crm.deal.closed`.
+  - **Closed → Open (`POST /api/v1/crm/deals/{id}/reopen`):** Requires **`crm:deals:reopen`** (**Organization Admin and Sales Manager only** — Sales Reps cannot reopen), target open `stage_id` (`is_closed = false`) in the deal's pipeline (which must remain active), and `expected_version`. Clears `closed_at = NULL` and `win_loss_reason = NULL` (preserving previous close state in `crm.deal.reopened` audit metadata), places at bottom of target open stage, increments `version`, and emits `crm.deal.reopened`.
+  - **Closed → Different Closed stage (e.g., `lost` → `won`):** Rejected on `/move-stage` and `PATCH`; must go through `POST /reopen` (Manager/Admin) then `POST /close` cleanly.
 
 ### 2.2 Stage Deletion & Pipeline Archiving Rules
 - **Deleting a stage (`DELETE /crm/pipelines/{pid}/stages/{sid}`):**
@@ -222,20 +216,21 @@ erDiagram
   - Prepend before first card (`next_rank`): `next_rank / Decimal("2.0")`.
   - Insert between `prev_rank` and `next_rank`: `(prev_rank + next_rank) / Decimal("2.0")` quantized to 10 decimal places (`ROUND_HALF_UP`).
 - **Normal moves touch only 1 row.** No multi-row renumbering occurs on ordinary drag-and-drop.
-- **Automatic Stage Rebalancing:** If `(next_rank - prev_rank) < Decimal("0.0001")` or `prepend` falls below `Decimal("0.0001")`, lock all active deals in `(tenant_id, pipeline_id, stage_id)` (`ORDER BY kanban_rank ASC, id ASC FOR UPDATE`) and re-space sequentially (`1000.0`, `2000.0`, `3000.0`, ...) in the same transaction before placing the moved card.
+- **Stage-Wide Rank Calculation & Automatic Rebalancing:** Even when executed by a Sales Rep who sees only their own subset of deals, **all `kanban_rank` calculations and automatic rebalancing use ALL non-deleted deals** in `(tenant_id, pipeline_id, stage_id)` (`ORDER BY kanban_rank ASC, id ASC FOR UPDATE`) so visible and hidden deals never collide or scramble relative ordering. Rebalancing triggers whenever `(next_rank - prev_rank) < Decimal("0.0001")` or `prepend < Decimal("0.0001")`, re-spacing every non-deleted deal in the stage cleanly to `1000.0, 2000.0, 3000.0, ...` inside the same transaction.
 
 ### 3.2 Concurrent Moves, Optimistic Versioning & Hidden-Deal Non-Disclosure
 - `POST /api/v1/crm/deals/{id}/move-stage` requires `expected_version: int` (current card `version` known to the client) and optional visible neighbor placement (`after_deal_id: UUID | None`, `before_deal_id: UUID | None`).
 - **Strict Hidden-Deal Non-Disclosure Rule:**
   - Any `after_deal_id` or `before_deal_id` supplied by the caller MUST pass `apply_crm_visibility_filter(..., CrmDeal, principal, read_all_permission="crm:deals:read_all")`. If either neighbor does not exist OR belongs to another user hidden from the caller, reject identically with `404 Not Found` (never confirming existence of hidden deals).
   - The move request and response **must never expose hidden deals** — neither IDs, names/titles, amounts/values, owners, nor stage counts. `POST /crm/deals/{id}/move-stage` returns only the moved `DealRead` object.
-  - When a Sales Rep moves a card relative to visible neighbors (`after_deal_id` / `before_deal_id`) and **hidden deals sit between those visible cards** in PostgreSQL rank order, internal midpoint calculation / stage rebalancing respects the full stage order cleanly without rejecting the move or disclosing any hidden deal metadata.
+  - **`kanban_rank` placement with hidden deals present:** Rank calculation scans **ALL non-deleted deals** in the target stage (not filtered by ownership) so inserting between visible `after_deal` and visible `before_deal` accounts for any interleaved hidden deal ranks without revealing them; rebalancing also covers all non-deleted stage deals.
+  - **`move-stage` is open-only:** Both the deal's current stage and `target_stage_id` MUST have `is_closed = false`. Any attempt to enter or leave a closed stage via `/move-stage` is rejected with `400 Bad Request` / `409 Conflict` (`"Use /close or /reopen to transition closed deals."`).
 - **Locking & Conflict Detection:**
   1. Lock target deal row (`SELECT ... FROM crm_deals WHERE tenant_id = :tid AND id = :deal_id AND deleted_at IS NULL FOR UPDATE`, filtered by `apply_crm_visibility_filter`).
   2. If `deal.version != payload.expected_version`, raise **`409 Conflict`** (`"Deal was updated by another user; refresh the board and try again."`).
-  3. Lock target stage (`FOR SHARE`) and optional visible neighbor deals (`after_deal_id`, `before_deal_id`, validated via `apply_crm_visibility_filter`, sorted by ID `FOR UPDATE` inside target `(pipeline_id, stage_id)`). If a specified visible neighbor moved out of the target stage before lock acquisition, return `409 Conflict` so relative placement stays deterministic.
-  4. Apply stage rules (`closed_at`, `win_loss_reason`), update `stage_id`, `kanban_rank`, increment `version = deal.version + 1`, flush, emit audit event, and return only the updated `DealRead`.
-- `PATCH /api/v1/crm/deals/{id}` also supports optional `expected_version` (and always increments `version = version + 1`), returning `409 Conflict` on mismatch.
+  3. Lock target stage (`FOR SHARE`, must belong to `deal.pipeline_id`, pipeline active, and `is_closed == false`) and optional visible neighbor deals (`after_deal_id`, `before_deal_id`, validated via `apply_crm_visibility_filter` first — `404` if missing/hidden — sorted by ID `FOR UPDATE`). If a visible neighbor moved out of target stage or `after_deal` sits past `before_deal`, return `409 Conflict`.
+  4. Update `stage_id`, `kanban_rank`, increment `version = deal.version + 1`, flush, emit `crm.deal.stage_moved`, and return only the updated `DealRead`.
+- `PATCH /api/v1/crm/deals/{id}` requires `expected_version` whenever changing `pipeline_id` (cross-pipeline transfer) and rejects any `PATCH` on a closed deal or attempting to target a closed stage (`is_closed = true`). Always increments `version = version + 1`.
 
 ### 3.3 Fast Kanban Board API (`GET /api/v1/crm/pipelines/{pipeline_id}/kanban`)
 - Designed so the board renders in **one round trip** without transferring unbounded cards:
@@ -301,7 +296,7 @@ Reuse `idempotency_keys` and `begin_idempotency` / `complete_idempotency` ([core
 | Operation | Scope | `Idempotency-Key` Header | First Call Result | Replay (Same Key + Same Payload) | Replay (Same Key + Different Payload) | Concurrent In-Flight Call |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `POST /api/v1/crm/leads/{id}/convert` | `crm.lead.convert` | **Required** (`400` if absent) | Executes conversion (+ optional deal), persists `response_status=200` & `response_body`, returns `200` | Returns stored `200` conversion payload without creating new records | `422 Unprocessable Entity` (`idempotency_payload_mismatch`) | `409 Conflict` (`in_progress`) |
-| `POST /api/v1/crm/deals` | `crm.deal.create` | **Accepted & Recommended** (UI always sends `crypto.randomUUID()`; see Decision #1 on whether header is mandatory or optional for direct API clients) | Validates pipeline/stage/account/contact/owner, inserts deal, emits `crm.deal.created`, persists `response_status=201`, returns `201` | Returns stored `201 Created` `DealRead` JSON cleanly without inserting a duplicate deal | `422 Unprocessable Entity` (`idempotency_payload_mismatch`) | `409 Conflict` (`in_progress`) |
+| `POST /api/v1/crm/deals` | `crm.deal.create` | **Optional** (UI always sends `crypto.randomUUID()`; executed without idempotency row if omitted) | Validates pipeline/stage/account/contact/owner, inserts deal, emits `crm.deal.created`, persists `response_status=201` when keyed, returns `201` | Returns stored `201 Created` `DealRead` JSON cleanly without inserting a duplicate deal | `422 Unprocessable Entity` (`idempotency_payload_mismatch`) | `409 Conflict` (`in_progress`) |
 
 - Because `begin_idempotency` runs inside the tenant session (`FORCE RLS` active) and inserts with `status='in_progress'`, `expires_at=now() + 24h`, any mid-flight exception rolls back the transaction (including the nested idempotency insert) so a failed request never poisons retries with a stale `in_progress` lock.
 - Expired `crm.deal.create` and `crm.lead.convert` keys are automatically purged by the existing hourly Celery beat task `crm.cleanup_expired_idempotency_keys`.
@@ -319,9 +314,10 @@ Added to [rbac/catalog.py](file:///C:/Business-Suite/backend/app/modules/rbac/ca
 - `crm:deals:update` — Update accessible CRM deal fields and manage deal tags.
 - `crm:deals:delete` — Soft-delete accessible CRM deals.
 - `crm:deals:assign` — Reassign CRM deal ownership (on create, edit, and bulk reassign).
-- `crm:deals:move_stage` — Move accessible CRM deals between open stages.
-- `crm:deals:close` — Move CRM deals into/out of closed (`won`/`lost`) stages with win/loss reason.
-- `crm:deals:export` *(see Decision #2)* — Export visible CRM deals to CSV (`5,000`-row cap + formula neutralization).
+- `crm:deals:move_stage` — Move open CRM deals between open stages (`POST /deals/{id}/move-stage`).
+- `crm:deals:close` — Close open CRM deals as won or lost with mandatory `win_loss_reason` (`POST /deals/{id}/close`).
+- `crm:deals:reopen` — Reopen closed CRM deals back to an open stage (`POST /deals/{id}/reopen`, **Organization Admin and Sales Manager only**).
+- `crm:deals:export` — Export visible CRM deals to CSV (`GET /deals/export`, `5,000`-row cap, Redis rate-limit, formula neutralization, **Organization Admin and Sales Manager only**).
 
 ### 6.2 Default Role Mapping
 | Permission | Org Admin | Sales Manager | Sales Rep | Read-Only |
@@ -334,8 +330,9 @@ Added to [rbac/catalog.py](file:///C:/Business-Suite/backend/app/modules/rbac/ca
 | `crm:deals:delete` | Yes | Yes | — | — |
 | `crm:deals:assign` | Yes | Yes | — | — |
 | `crm:deals:move_stage` | Yes | Yes | Yes | — |
-| `crm:deals:close` | Yes | Yes | Yes *(see Decision #4)* | — |
-| `crm:deals:export` *(if enabled)* | Yes | Yes | — | — |
+| `crm:deals:close` | Yes | Yes | Yes | — |
+| `crm:deals:reopen` | Yes | Yes | — | — |
+| `crm:deals:export` | Yes | Yes | — | — |
 
 ### 6.3 Record-Level Visibility & Central Filter Coverage
 - **Pipeline read endpoints (`GET /crm/pipelines`, `GET /crm/pipelines/{id}`):** Allowed via `require_any_permission("crm:deals:read", "crm:leads:convert", "crm:pipelines:manage")`. Pipelines and stages are tenant configuration objects (not record-owned).
@@ -346,10 +343,10 @@ Added to [rbac/catalog.py](file:///C:/Business-Suite/backend/app/modules/rbac/ca
   1. `GET /api/v1/crm/deals/{deal_id}` (`404` if owned by another rep)
   2. `GET /api/v1/crm/deals` (list, filters, and search `q`)
   3. `GET /api/v1/crm/pipelines/{pipeline_id}/kanban` (cards, `total_count`, `has_more`, `totals_by_currency` — Rep B never sees Rep A's deal count or monetary totals!)
-  4. `GET /api/v1/crm/deals/export` (if included)
+  4. `GET /api/v1/crm/deals/export` (Organization Admin / Sales Manager only, formula-escaped, visibility filtered)
   5. `GET /api/v1/crm/tags/entity?entity_type=deal&entity_id=...` & `POST`/`DELETE /crm/tags/attach` for `"deal"`
-  6. `PATCH` / `DELETE` / `POST /move-stage` on `crm_deals/{deal_id}`
-  7. Linked `account_id` / `primary_contact_id` checks on `POST` / `PATCH /crm/deals`: a rep linking an `account_id` or `primary_contact_id` to a deal must also have visibility to that account/contact (`404` if hidden from the caller)!
+  6. `PATCH` / `DELETE` / `POST /move-stage` / `POST /close` / `POST /reopen` on `crm_deals/{deal_id}`
+  7. Linked `account_id` / `primary_contact_id` enforcement on `POST` / `PATCH /crm/deals`: caller must have visibility to any linked account and/or primary contact (`404` if hidden from the caller), AND whenever `primary_contact.account_id` is non-null, it MUST match `deal.account_id` (`400 Bad Request` `"Primary contact belongs to a different account than the deal."`). Similarly, when `PATCH /crm/contacts/{id}` changes `account_id`, any non-deleted deal with `primary_contact_id == contact.id` and `account_id != new_account_id` blocks the change with a non-disclosing `409 Conflict`.
   8. Future Sub-Phase 2D `GET /api/v1/crm/reports/*` deal funnel & revenue rollups.
 - **`GET /api/v1/crm/owners`:** Broaden permission check from `("crm:leads:assign", "crm:leads:read")` to `("crm:leads:assign", "crm:leads:read", "crm:deals:assign", "crm:deals:read")` while continuing to return strictly `{ id, display_name }` of active members.
 - **Contact Company Reassignment Guard (`PATCH /crm/contacts/{id}`):** If changing or clearing a contact's `account_id` is blocked because existing deals link both `primary_contact_id == contact.id` and `account_id == current_account_id`, return `409 Conflict` with a generic, non-disclosing error message (`"Cannot change contact company while linked deals remain active on the current company."`) — **never expose blocking deal IDs, titles, values, owners, or counts** so hidden deals owned by other reps are never revealed.
@@ -405,12 +402,14 @@ Update `delete_account` in [crm/service.py](file:///C:/Business-Suite/backend/ap
 | `DELETE /pipelines/{pipeline_id}/stages/{stage_id}` | `crm:pipelines:manage` | Soft-delete stage (`409` if any non-deleted deal references it or last open stage) |
 | `GET /pipelines/{pipeline_id}/kanban` | `crm:deals:read` | Bounded cards per stage (`per_stage_limit`), totals by currency, strict visibility filter |
 | `GET /deals` | `crm:deals:read` | Paginated deal list, search `q`, filters (`pipeline_id`, `stage_id`, `owner_membership_id`, `unassigned`, `account_id`, `status=open\|won\|lost`, `tag_id`), sort |
-| `GET /deals/export` *(Decision #2)* | `crm:deals:export` | Formula-escaped CSV export (`5,000`-row cap, Redis rate-limit, central visibility filter, audited) |
-| `POST /deals` | `crm:deals:create` | Create deal (`idempotency_keys` replay-safe, `amount` `>= 0`, ISO currency defaulted from org settings, `crm:deals:assign` required to assign another owner) |
+| `GET /deals/export` | `crm:deals:export` | Formula-escaped CSV export (`=`, `+`, `-`, `@`, `\t`, `\r`), `5,000`-row cap, Redis rate-limit (`429`), central visibility filter, `crm.deal.exported` audit (Admin / Sales Manager only) |
+| `POST /deals` | `crm:deals:create` | Create deal (`idempotency_keys` optional header replay-safe, `amount >= 0`, ISO currency defaulted, visible contact/account checks + matching `account_id`, `crm:deals:assign` required for non-self owner) |
 | `GET /deals/{deal_id}` | `crm:deals:read` | Fetch single deal (404 if hidden by visibility filter) |
-| `PATCH /deals/{deal_id}` | `crm:deals:update` | Partial update using `model_fields_set` (`null` clears optional fields; required fields reject `null`), optional `expected_version` check |
+| `PATCH /deals/{deal_id}` | `crm:deals:update` | Partial update via `model_fields_set` (`null` clears optional fields); supports open->open cross-pipeline transfer (`pipeline_id` + `stage_id` + `expected_version` required); **never enters/leaves closed stages** (`409` if deal is closed; `400` if target stage is closed or `stage_id` sent without `pipeline_id` change) |
 | `DELETE /deals/{deal_id}` | `crm:deals:delete` | Soft-delete deal (`deleted_at = now()`) |
-| `POST /deals/{deal_id}/move-stage` | `crm:deals:move_stage` (+ `crm:deals:close` if entering/leaving closed) | Move stage + update `kanban_rank` atomically with `expected_version` lock and mandatory `win_loss_reason` on close |
+| `POST /deals/{deal_id}/move-stage` | `crm:deals:move_stage` | Open-to-open stage move + `kanban_rank` update with `expected_version` lock and hidden-deal non-disclosure (`400`/`409` if closed deal or closed target stage) |
+| `POST /deals/{deal_id}/close` | `crm:deals:close` | Close an open deal to a `won` or `lost` stage with mandatory `win_loss_reason` (`3..255` chars) and `expected_version` |
+| `POST /deals/{deal_id}/reopen` | `crm:deals:reopen` | Reopen a closed deal back to an open stage with `expected_version`, clearing `closed_at` & `win_loss_reason` (Admin / Sales Manager only) |
 | `POST`/`DELETE /tags/attach`, `GET /tags/entity` | `crm:deals:update` / `crm:deals:read` | Extended to accept `entity_type = "deal"` with central deal visibility enforcement |
 | `POST /leads/{lead_id}/convert` | `crm:leads:convert` (+ `crm:deals:create` if `create_deal=true`) | Extended Section D transaction creating optional deal + setting `converted_deal_id` |
 | `GET /owners`, `POST /ownership/reassign` | `crm:deals:read` / `crm:deals:assign` | Deal owner lookups + bulk deal ownership reassignment |
@@ -421,7 +420,7 @@ Update `delete_account` in [crm/service.py](file:///C:/Business-Suite/backend/ap
 All audit writes pass through `_bounded_metadata_dict` / `sanitize_metadata`:
 - `crm.pipeline.created`, `crm.pipeline.updated`, `crm.pipeline.archived`, `crm.pipeline.deleted`
 - `crm.pipeline_stage.created`, `crm.pipeline_stage.updated`, `crm.pipeline_stage.reordered`, `crm.pipeline_stage.deleted`
-- `crm.deal.created`, `crm.deal.updated`, `crm.deal.deleted`, `crm.deal.stage_moved`, `crm.deal.closed`, `crm.deal.reopened`, `crm.deal.exported` *(if enabled)*
+- `crm.deal.created`, `crm.deal.updated`, `crm.deal.deleted`, `crm.deal.stage_moved`, `crm.deal.pipeline_transferred`, `crm.deal.closed`, `crm.deal.reopened`, `crm.deal.exported`
 - Existing updated events: `crm.lead.converted` (includes `converted_deal_id`, `created_deal`), `crm.tag.attached` / `crm.tag.detached` (`entity_type='deal'`), `crm.ownership.unassigned_on_member_deactivation` (includes `deals` count), `crm.ownership.bulk_reassigned`.
 
 ### 8.3 Frontend Architecture & Routes
@@ -484,10 +483,12 @@ Reuses [AppShell](file:///C:/Business-Suite/frontend/components/layout/app-shell
 2. **Multi-Currency FX Conversion in Reports:** Store native `amount NUMERIC(18, 2)` + `currency CHAR(3)` per deal now, and group totals strictly by `currency` (no FX rate table or conversions in 2B or 2D).
 3. **Deal Products, Line Items & Price Books:** Defer to **Phase 3 (Products/Inventory/Quotes)** so 2B deals stay lean without dragging inventory SKUs, taxes, and discount schedules into CRM core.
 
-### 9.3 Decisions Needed From You Before Coding Sub-Phase 2B
+### 9.3 Finalized Sub-Phase 2B Decisions
 
-1. **`Idempotency-Key` on `POST /api/v1/crm/deals`:** Should `Idempotency-Key` be **required** (`400 Bad Request` if omitted, matching `POST /crm/leads/{id}/convert`), or **optional** (replayed whenever supplied, e.g., always sent by the UI, while allowing simple API `POST` calls without a header)? *(Recommendation: **optional** on direct `POST /crm/deals`, always sent by the Next.js UI, and kept **required** on `POST /crm/leads/{id}/convert`.)*
-2. **Deal CSV Export (`GET /api/v1/crm/deals/export` & `crm:deals:export`):** Should Sub-Phase 2B include `GET /api/v1/crm/deals/export` + `crm:deals:export` now (mirroring `leads/export` with formula escaping, 5,000-row cap, rate limit, and Admin/Manager default grant), or defer deal CSV export to Sub-Phase 2D Reports? *(Recommendation: **include in 2B** so `/crm/deals` matches `/crm/leads` feature parity cleanly.)*
-3. **Moving Deals Across Different Pipelines:** Should a deal's `pipeline_id` be **immutable after creation** (rely on `move-stage` within the same pipeline, keeping stage history and Kanban ranks clean), or allow transferring a deal to another active pipeline via `PATCH /crm/deals/{id}` (providing both `pipeline_id` and `stage_id`)? *(Recommendation: allow cross-pipeline transfer via an explicit `pipeline_id` + `stage_id` update on `PATCH` only when the deal is open, resetting `kanban_rank` to bottom of the target stage and auditing the pipeline move.)*
-4. **Sales Rep Permission to Close/Reopen Deals (`crm:deals:close`):** In the default role mapping above, should **Sales Reps** hold `crm:deals:close` (allowing them to mark their own deals `Closed Won` / `Closed Lost` and reopen them with a mandatory `win_loss_reason`), or should `crm:deals:close` (or reopening closed deals) be restricted to **Sales Manager / Org Admin** only? *(Recommendation: grant `crm:deals:close` to **Sales Reps** for their own deals so they can run the full sales cycle, leaving `crm:deals:delete` and `crm:deals:assign` with Managers/Admins.)*
-5. **Account/Contact Ownership Link Rule on Deals:** When creating or editing a deal (`POST`/`PATCH /crm/deals`) with an `account_id` and/or `primary_contact_id`, if both are supplied, must `primary_contact.account_id` match `deal.account_id` (when set on the contact), or can any visible contact be attached to any deal? *(Recommendation: require `primary_contact.account_id == deal.account_id` whenever the contact already belongs to an account, returning `400` on cross-company mismatch.)*
+All five architecture decisions are now **locked in** for implementation:
+1. **`Idempotency-Key` on `POST /api/v1/crm/deals`:** Optional for direct API callers (honored and replayed via `idempotency_keys` when provided; UI always sends it); remains **required** (`400` if omitted) on `POST /api/v1/crm/leads/{id}/convert`.
+2. **Deal CSV Export (`GET /api/v1/crm/deals/export`):** Ships in Sub-Phase 2B with `crm:deals:export` (**Organization Admin and Sales Manager only**), identical formula escaping (`=`, `+`, `-`, `@`, `\t`, `\r`), central visibility filter, Redis `429` rate limiting, `5,000`-row cap, and `crm.deal.exported` audit event.
+3. **Cross-Pipeline Transfer & Strict Close/Reopen Separation:** Allowed only on **open** deals via `PATCH /crm/deals/{id}` requiring `pipeline_id`, open `stage_id`, and `expected_version`. No `PATCH` or `/move-stage` may enter or leave a closed stage; closing and reopening go exclusively through `POST /crm/deals/{id}/close` and `POST /crm/deals/{id}/reopen`.
+4. **Close vs. Reopen Permissions:** **Sales Reps** receive `crm:deals:close` (to close their own deals Won/Lost), but **cannot** reopen deals. Reopening requires `crm:deals:reopen` (**Organization Admin and Sales Manager only**).
+5. **Contact ↔ Account ↔ Deal Consistency & Visibility:** A contact linked to an account (`contact.account_id IS NOT NULL`) must match `deal.account_id` on deal create/update (`400`) and blocks `PATCH /crm/contacts/{id}` `account_id` changes (`409` with zero hidden-deal disclosure). Callers cannot link accounts or contacts they cannot see (`404`).
+6. **Kanban Totals vs. Stage Ranking:** Kanban totals and counts reflect **only visible deals**, while `kanban_rank` calculations and automatic rebalancing use **all non-deleted deals** in that stage.

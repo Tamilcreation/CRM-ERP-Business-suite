@@ -1,6 +1,6 @@
 # Phase 2 — CRM Implementation Plan (Finalized Decisions)
 
-> **Status:** Planning Reference (2A implemented & accepted at commit `ace4920`; detailed **2B design** in [docs/crm/phase2b-plan.md](./phase2b-plan.md), Alembic head `20261211_0011`).
+> **Status:** Planning Reference (2A implemented & accepted at commit `ace4920`; finalized **2B design** in [docs/crm/phase2b-plan.md](./phase2b-plan.md), Alembic head `20261211_0011`).
 > **Constraint:** Zero application code, migrations, or RLS policies are modified in this document. All new tenant-scoped tables must strictly conform to [docs/tenant-safe-schema-pattern.md](../tenant-safe-schema-pattern.md).
 
 ---
@@ -44,9 +44,9 @@ Allowed states: `new`, `contacted`, `qualified`, `unqualified`, `converted`.
 
 ### 2.3 Deal Pipeline Workflow (2B)
 Default pipeline stages (`crm_pipeline_stages`): `new` (`10%`), `qualified` (`25%`), `proposal` (`50%`), `negotiation` (`75%`), `won` (`100%`, closed/won), `lost` (`0%`, closed/lost).
-- Moving to `won` or `lost` **requires** both `crm:deals:move_stage` + `crm:deals:close` and a non-empty `win_loss_reason`, setting `closed_at = now()`.
-- Re-opening clears `closed_at` and `win_loss_reason` and emits `crm.deal.reopened`.
-- Stage moves use optimistic concurrency (`version` column) + row lock (`SELECT ... FOR UPDATE`) and fractional `kanban_rank NUMERIC(20,10)`. See [docs/crm/phase2b-plan.md](./phase2b-plan.md) for full Kanban, lock order, and guard specifications.
+- Moving to `won` or `lost` goes strictly through `POST /crm/deals/{id}/close` (`crm:deals:close`, mandatory `win_loss_reason`, sets `closed_at = now()`).
+- Re-opening goes strictly through `POST /crm/deals/{id}/reopen` (`crm:deals:reopen` — Admin/Sales Manager only, clears `closed_at` & `win_loss_reason`, emits `crm.deal.reopened`).
+- Open-to-open stage moves (`/move-stage`) and open cross-pipeline transfers (`PATCH` requiring `pipeline_id`, `stage_id`, `expected_version`) never enter or leave closed stages; moves use optimistic `version` + row lock (`SELECT ... FOR UPDATE`) and fractional `kanban_rank NUMERIC(20,10)`. See [docs/crm/phase2b-plan.md](./phase2b-plan.md) for complete Kanban, non-disclosure, lock order, and guard specifications.
 
 ### 2.4 Duplicate Detection & Visibility Rules
 - **Exact email duplicate on `POST /api/v1/crm/leads`:** Returns `409 Conflict` by default, overridable with `allow_duplicate=true` in the request body. (Because `allow_duplicate=true` is permitted, `crm_leads` uses a non-unique index on `(tenant_id, lower(email))` rather than a hard unique index, while `crm_contacts` retains a partial unique index.)
@@ -122,14 +122,14 @@ All CRM permissions use canonical colon notation `<module>:<resource>:<action>` 
 - **Leads:** `crm:leads:read`, `crm:leads:read_all`, `crm:leads:create`, `crm:leads:update`, `crm:leads:delete`, `crm:leads:claim`, `crm:leads:assign`, `crm:leads:convert`, `crm:leads:export`
 - **Accounts:** `crm:accounts:read`, `crm:accounts:read_all`, `crm:accounts:create`, `crm:accounts:update`, `crm:accounts:delete`, `crm:accounts:assign`
 - **Contacts:** `crm:contacts:read`, `crm:contacts:read_all`, `crm:contacts:create`, `crm:contacts:update`, `crm:contacts:delete`
-- **Pipelines & Deals:** `crm:pipelines:manage`, `crm:deals:read`, `crm:deals:read_all`, `crm:deals:create`, `crm:deals:update`, `crm:deals:delete`, `crm:deals:move_stage`, `crm:deals:close`, `crm:deals:assign`, `crm:deals:export` *(2B/2D)*
+- **Pipelines & Deals:** `crm:pipelines:manage`, `crm:deals:read`, `crm:deals:read_all`, `crm:deals:create`, `crm:deals:update`, `crm:deals:delete`, `crm:deals:move_stage`, `crm:deals:close`, `crm:deals:reopen`, `crm:deals:assign`, `crm:deals:export` *(2B)*
 - **Activities, Tasks, Notes, Tags & Reports:** `crm:activities:read`, `crm:activities:create`, `crm:tasks:read`, `crm:tasks:create`, `crm:tasks:update`, `crm:tasks:delete`, `crm:notes:read`, `crm:notes:create`, `crm:notes:delete`, `crm:tags:manage`, `crm:reports:read`
 
 | Role | Scope | Key Grants |
 | :--- | :--- | :--- |
 | **Organization Admin** | All tenant records | All `crm:*:*` permissions |
-| **Sales Manager** | All tenant records (`read_all`) | All CRM CRUD, `assign`, `claim`, `convert`, `move_stage`, `export`, `pipelines:manage`, `tags:manage`, `reports:read` |
-| **Sales Rep** | Own records (+ unassigned leads via `claim`) | `read`, `create`, `update`, `claim`, `convert`, `move_stage`, `activities:*`, `tasks:read/create/update`, `notes:read/create` (no `read_all`, `delete`, `assign`, `export`, `pipelines:manage`) |
+| **Sales Manager** | All tenant records (`read_all`) | All CRM CRUD, `assign`, `claim`, `convert`, `move_stage`, `close`, `reopen`, `export`, `pipelines:manage`, `tags:manage`, `reports:read` |
+| **Sales Rep** | Own records (+ unassigned leads via `claim`) | `read`, `create`, `update`, `claim`, `convert`, `move_stage`, `deals:close`, `activities:*`, `tasks:read/create/update`, `notes:read/create` (no `read_all`, `delete`, `assign`, `reopen`, `export`, `pipelines:manage`) |
 | **Read-Only** | All tenant records (read-only) | `read` + `read_all` on leads/accounts/contacts/deals + `activities:read`, `tasks:read`, `notes:read`, `reports:read` |
 
 ---
