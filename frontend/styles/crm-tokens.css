@@ -295,3 +295,16 @@
   outline: none;
   box-shadow: var(--crm-shadow-focus);
 }
+
+.crm-select {
+  border: 1px solid var(--crm-border-strong);
+  border-radius: var(--crm-radius-sm);
+  padding: var(--crm-space-xs) var(--crm-space-sm);
+  color: var(--crm-text);
+  background: var(--crm-surface);
+}
+
+.crm-select:focus-visible {
+  outline: none;
+  box-shadow: var(--crm-shadow-focus);
+}
