@@ -98,7 +98,7 @@ export default function OrganizationsSettingsPage() {
         </p>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Create Organization</CardTitle>
@@ -159,13 +159,13 @@ export default function OrganizationsSettingsPage() {
               context?.organizations.map((org) => (
                 <div
                   key={org.id}
-                  className="flex items-center justify-between rounded-md border p-3 text-sm"
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-md border p-3 text-sm"
                 >
-                  <div>
+                  <div className="min-w-0 break-words">
                     <p className="font-medium">{org.name}</p>
                     <p className="text-xs text-muted-foreground">{org.slug}</p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">{org.status}</Badge>
                     {context.active_organization?.id === org.id ? (
                       <Badge variant="success">Active</Badge>
@@ -189,13 +189,13 @@ export default function OrganizationsSettingsPage() {
               {(branchesQuery.data?.items ?? []).map((branch) => (
                 <div
                   key={branch.id}
-                  className="flex items-center justify-between rounded-md border p-3 text-sm"
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-md border p-3 text-sm"
                 >
-                  <div>
+                  <div className="min-w-0 break-words">
                     <p className="font-medium">{branch.name}</p>
                     <p className="text-xs text-muted-foreground">Code: {branch.code}</p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {branch.is_headquarters ? <Badge variant="secondary">HQ</Badge> : null}
                     <Badge variant={branch.is_active ? "success" : "outline"}>
                       {branch.is_active ? "Active" : "Inactive"}
@@ -208,7 +208,7 @@ export default function OrganizationsSettingsPage() {
             {canManageBranches ? (
               <form
                 onSubmit={handleCreateBranch}
-                className="grid gap-3 border-t pt-4 sm:grid-cols-3 sm:items-end"
+                className="grid gap-3 border-t pt-4 sm:grid-cols-2 sm:items-end lg:grid-cols-3 [&>div]:min-w-0"
               >
                 <div className="space-y-1.5">
                   <Label htmlFor="branchCode">Branch Code</Label>

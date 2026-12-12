@@ -233,13 +233,14 @@ export default function CrmLeadsPage() {
         <section className="crm-surface space-y-4" aria-label="Lead Filters">
           <form
             onSubmit={handleSearchSubmit}
-            className="grid gap-3 md:grid-cols-2 lg:grid-cols-6"
+            className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-6 [&>div]:min-w-0"
           >
-            <div className="space-y-1.5 lg:col-span-2">
+            <div className="space-y-1.5 xl:col-span-2">
               <Label htmlFor="leadSearch">Search</Label>
               <div className="flex gap-2">
                 <Input
                   id="leadSearch"
+                  className="min-w-0"
                   type="search"
                   placeholder="Name, email, or company..."
                   value={searchDraft}
@@ -339,7 +340,7 @@ export default function CrmLeadsPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
             <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex flex-wrap items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   className="crm-focus-ring"
@@ -357,7 +358,7 @@ export default function CrmLeadsPage() {
                 <span>Unassigned only</span>
               </label>
 
-              <div className="flex items-center gap-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Label htmlFor="leadSortBy" className="text-xs text-muted-foreground">
                   Sort by
                 </Label>
@@ -446,83 +447,85 @@ export default function CrmLeadsPage() {
           </section>
         ) : (
           <div className="crm-table-shell">
-            <table className="w-full text-left text-sm" aria-label="CRM Leads">
-              <thead className="crm-table-head text-xs uppercase tracking-wide">
-                <tr>
-                  <th scope="col" className="px-4 py-3">Lead</th>
-                  <th scope="col" className="px-4 py-3">Company</th>
-                  <th scope="col" className="px-4 py-3">Status</th>
-                  <th scope="col" className="px-4 py-3">Source</th>
-                  <th scope="col" className="px-4 py-3">Owner</th>
-                  <th scope="col" className="px-4 py-3">Est. Value</th>
-                  <th scope="col" className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleItems.map((lead) => {
-                  const isUnassigned = lead.owner_membership_id === null;
-                  const canClaimThis =
-                    canClaimLead && isUnassigned && lead.status !== "converted";
-                  return (
-                    <tr key={lead.id} className="crm-table-row">
-                      <td className="px-4 py-3">
-                        <Link
-                          href={`/crm/leads/${lead.id}`}
-                          className="font-medium text-primary hover:underline"
-                        >
-                          {lead.first_name} {lead.last_name}
-                        </Link>
-                        {lead.email ? (
-                          <p className="text-xs text-muted-foreground">{lead.email}</p>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {lead.company_name ?? "—"}
-                      </td>
-                      <td className="px-4 py-3">
-                        <CrmStatusBadge status={lead.status} context="Lead" />
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {lead.source_id ? (sourceMap.get(lead.source_id) ?? "Source") : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {formatOwnerLabel(lead.owner_membership_id)}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs">
-                        {formatMoney(lead.estimated_value, lead.currency)}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex justify-end gap-2">
-                          {canClaimThis ? (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              disabled={claimingLeadId === lead.id}
-                              onClick={() => void handleClaim(lead.id)}
-                            >
-                              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>
-                                {claimingLeadId === lead.id ? "Claiming..." : "Claim"}
-                              </span>
-                            </Button>
+            <div className="overflow-x-auto" role="region" aria-label="Scrollable lead results" tabIndex={0}>
+              <table className="w-full min-w-[44rem] text-left text-sm" aria-label="CRM Leads">
+                <thead className="crm-table-head text-xs uppercase tracking-wide">
+                  <tr>
+                    <th scope="col" className="px-4 py-3">Lead</th>
+                    <th scope="col" className="px-4 py-3">Company</th>
+                    <th scope="col" className="px-4 py-3">Status</th>
+                    <th scope="col" className="px-4 py-3">Source</th>
+                    <th scope="col" className="px-4 py-3">Owner</th>
+                    <th scope="col" className="px-4 py-3">Est. Value</th>
+                    <th scope="col" className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleItems.map((lead) => {
+                    const isUnassigned = lead.owner_membership_id === null;
+                    const canClaimThis =
+                      canClaimLead && isUnassigned && lead.status !== "converted";
+                    return (
+                      <tr key={lead.id} className="crm-table-row">
+                        <td className="px-4 py-3">
+                          <Link
+                            href={`/crm/leads/${lead.id}`}
+                            className="font-medium text-primary hover:underline"
+                          >
+                            {lead.first_name} {lead.last_name}
+                          </Link>
+                          {lead.email ? (
+                            <p className="text-xs text-muted-foreground">{lead.email}</p>
                           ) : null}
-                          <Button asChild variant="outline" size="sm">
-                            <Link href={`/crm/leads/${lead.id}`}>View</Link>
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        </td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {lead.company_name ?? "—"}
+                        </td>
+                        <td className="px-4 py-3">
+                          <CrmStatusBadge status={lead.status} context="Lead" />
+                        </td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {lead.source_id ? (sourceMap.get(lead.source_id) ?? "Source") : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {formatOwnerLabel(lead.owner_membership_id)}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs">
+                          {formatMoney(lead.estimated_value, lead.currency)}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="flex justify-end gap-2">
+                            {canClaimThis ? (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={claimingLeadId === lead.id}
+                                onClick={() => void handleClaim(lead.id)}
+                              >
+                                <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>
+                                  {claimingLeadId === lead.id ? "Claiming..." : "Claim"}
+                                </span>
+                              </Button>
+                            ) : null}
+                            <Button asChild variant="outline" size="sm">
+                              <Link href={`/crm/leads/${lead.id}`}>View</Link>
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground">
               <span>
                 Showing {startRow}–{endRow} of {total} leads
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
