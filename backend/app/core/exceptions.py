@@ -119,7 +119,18 @@ def _sanitize_validation_errors(errors: Any) -> list[dict[str, Any]]:
     sanitized: list[dict[str, Any]] = []
     for err in errors:
         if isinstance(err, dict):
-            sanitized.append({k: v for k, v in err.items() if k != "input"})
+            cleaned: dict[str, Any] = {}
+            for k, v in err.items():
+                if k == "input":
+                    continue
+                if k == "ctx" and isinstance(v, dict):
+                    cleaned[k] = {
+                        ck: str(cv) if isinstance(cv, Exception) else cv
+                        for ck, cv in v.items()
+                    }
+                else:
+                    cleaned[k] = v
+            sanitized.append(cleaned)
     return sanitized
 
 

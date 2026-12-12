@@ -1,19 +1,34 @@
-"""API endpoints for Sub-Phase 2A & 2B CRM (leads, accounts, contacts, pipelines, deals, Kanban)."""
+"""API endpoints for Sub-Phase 2A, 2B & 2C CRM."""
 
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from pydantic import AfterValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.schemas import PaginatedMeta, PaginatedResponse
 from app.core.database import get_db_session
+from app.core.exceptions import AppError
 from app.core.security import require_csrf_protection
 from app.modules.authentication.dependencies import (
     TenantPrincipalContext,
     require_active_organization,
     require_any_permission,
     require_permission,
+)
+from app.modules.crm.activity_service import (
+    create_activity,
+    create_note,
+    delete_activity,
+    delete_note,
+    get_activity,
+    get_note,
+    list_activities,
+    list_notes,
+    update_activity,
+    update_note,
 )
 from app.modules.crm.deals_service import (
     close_deal,
@@ -36,10 +51,14 @@ from app.modules.crm.deals_service import (
     update_pipeline,
     update_stage,
 )
+from app.modules.crm.models import ActivityType, CrmEntityType
 from app.modules.crm.schemas import (
     AccountCreate,
     AccountRead,
     AccountUpdate,
+    ActivityCreate,
+    ActivityRead,
+    ActivityUpdate,
     BulkOwnershipReassignRequest,
     BulkOwnershipReassignResponse,
     ContactCreate,
@@ -62,6 +81,9 @@ from app.modules.crm.schemas import (
     LeadSourceRead,
     LeadSourceUpdate,
     LeadUpdate,
+    NoteCreate,
+    NoteRead,
+    NoteUpdate,
     PipelineCreate,
     PipelineRead,
     PipelineStageCreate,
@@ -72,6 +94,7 @@ from app.modules.crm.schemas import (
     TagAttachRequest,
     TagCreate,
     TagRead,
+    validate_tz_aware_datetime,
 )
 from app.modules.crm.service import (
     attach_tag_to_entity,
@@ -1096,6 +1119,223 @@ async def post_reopen_deal(
     result = DealRead.model_validate(row)
     await db.commit()
     return result
+
+
+def _validate_parent_query_pair(
+    entity_type: CrmEntityType | None, entity_id: UUID | None
+) -> None:
+    if entity_id is not None and entity_type is None:
+        raise AppError(
+            "entity_type is required when filtering by entity_id.",
+            code="validation_error",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+
+
+# --- Notes ---
+
+
+@router.get("/notes", response_model=PaginatedResponse[NoteRead])
+async def get_notes(
+    entity_type: CrmEntityType | None = None,
+    entity_id: UUID | None = None,
+    author_membership_id: UUID | None = None,
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
+    principal: TenantPrincipalContext = Depends(require_permission("crm:notes:read")),
+    db: AsyncSession = Depends(get_db_session),
+) -> PaginatedResponse[NoteRead]:
+    _validate_parent_query_pair(entity_type, entity_id)
+    items, total = await list_notes(
+        db,
+        principal=principal,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        author_membership_id=author_membership_id,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+    return PaginatedResponse(
+        items=items,
+        meta=PaginatedMeta(total=total, limit=limit, offset=offset),
+    )
+
+
+@router.post(
+    "/notes",
+    response_model=NoteRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_note(
+    payload: NoteCreate,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("crm:notes:create")),
+    db: AsyncSession = Depends(get_db_session),
+) -> NoteRead:
+    result = await create_note(
+        db,
+        principal=principal,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.get("/notes/{note_id}", response_model=NoteRead)
+async def get_single_note(
+    note_id: UUID,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:notes:read")),
+    db: AsyncSession = Depends(get_db_session),
+) -> NoteRead:
+    return await get_note(db, principal=principal, note_id=note_id)
+
+
+@router.patch(
+    "/notes/{note_id}",
+    response_model=NoteRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_note(
+    note_id: UUID,
+    payload: NoteUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:notes:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> NoteRead:
+    result = await update_note(
+        db, principal=principal, note_id=note_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/notes/{note_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_note(
+    note_id: UUID,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:notes:delete")),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_note(db, principal=principal, note_id=note_id, request=request)
+    await db.commit()
+
+
+# --- Activities ---
+
+
+@router.get("/activities", response_model=PaginatedResponse[ActivityRead])
+async def get_activities(
+    entity_type: CrmEntityType | None = None,
+    entity_id: UUID | None = None,
+    activity_type: ActivityType | None = None,
+    actor_membership_id: UUID | None = None,
+    date_from: Annotated[datetime, AfterValidator(validate_tz_aware_datetime)] | None = None,
+    date_to: Annotated[datetime, AfterValidator(validate_tz_aware_datetime)] | None = None,
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
+    principal: TenantPrincipalContext = Depends(require_permission("crm:activities:read")),
+    db: AsyncSession = Depends(get_db_session),
+) -> PaginatedResponse[ActivityRead]:
+    _validate_parent_query_pair(entity_type, entity_id)
+    items, total = await list_activities(
+        db,
+        principal=principal,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        activity_type=activity_type.value if activity_type is not None else None,
+        actor_membership_id=actor_membership_id,
+        date_from=date_from,
+        date_to=date_to,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+    return PaginatedResponse(
+        items=items,
+        meta=PaginatedMeta(total=total, limit=limit, offset=offset),
+    )
+
+
+@router.post(
+    "/activities",
+    response_model=ActivityRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_activity(
+    payload: ActivityCreate,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("crm:activities:create")),
+    db: AsyncSession = Depends(get_db_session),
+) -> ActivityRead:
+    result = await create_activity(
+        db,
+        principal=principal,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.get("/activities/{activity_id}", response_model=ActivityRead)
+async def get_single_activity(
+    activity_id: UUID,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:activities:read")),
+    db: AsyncSession = Depends(get_db_session),
+) -> ActivityRead:
+    return await get_activity(db, principal=principal, activity_id=activity_id)
+
+
+@router.patch(
+    "/activities/{activity_id}",
+    response_model=ActivityRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_activity(
+    activity_id: UUID,
+    payload: ActivityUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:activities:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> ActivityRead:
+    result = await update_activity(
+        db,
+        principal=principal,
+        activity_id=activity_id,
+        payload=payload,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/activities/{activity_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_activity(
+    activity_id: UUID,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:activities:delete")),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_activity(db, principal=principal, activity_id=activity_id, request=request)
+    await db.commit()
 
 
 @router.get("/owners", response_model=list[CrmOwnerRead])

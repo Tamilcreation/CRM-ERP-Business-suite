@@ -16,6 +16,13 @@ CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 EXPORT_MAX_ROWS = 5000
 
 
+def escape_like_pattern(query: str) -> str:
+    """Escape SQL LIKE/ILIKE wildcards (\\, %, _) before substring matching."""
+    cleaned = query.strip()
+    escaped = cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 def escape_csv_cell(value: object) -> str:
     """Neutralize spreadsheet formula injection prefixes (=, +, -, @, tab, CR)."""
     if value is None:

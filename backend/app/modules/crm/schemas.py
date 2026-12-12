@@ -1,15 +1,22 @@
 """Pydantic v2 request and response schemas for Sub-Phase 2A CRM."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, EmailStr, Field, StringConstraints, ValidationInfo, field_validator
+from pydantic import (
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from app.common.schemas import BaseSchema
-from app.modules.crm.models import AccountStatus, LeadStatus
+from app.modules.crm.models import AccountStatus, ActivityType, CrmEntityType, LeadStatus
 
 MAX_ACTIVE_STAGES_PER_PIPELINE = 50
 Money = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
@@ -510,3 +517,156 @@ class CrmOwnerRead(BaseSchema):
 
     id: UUID
     display_name: str
+
+
+def validate_tz_aware_datetime(value: datetime) -> datetime:
+    """Require timezone-aware datetime values and normalize to UTC."""
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("Datetime must include timezone information.")
+    return value
+
+
+def validate_occurred_at(value: datetime) -> datetime:
+    """Require timezone-aware occurred_at within at most 5 minutes of current UTC time."""
+    aware = validate_tz_aware_datetime(value)
+    if aware.astimezone(UTC) > datetime.now(UTC) + timedelta(minutes=5):
+        raise ValueError("occurred_at cannot be more than 5 minutes in the future.")
+    return aware
+
+
+def _strip_optional_text(value: Any, *, max_length: int) -> Any:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return value
+    trimmed = value.strip()
+    if len(trimmed) > max_length:
+        raise ValueError(f"Text must be at most {max_length} characters.")
+    return trimmed or None
+
+
+class Crm2CRequest(BaseSchema):
+    """Strict input base rejecting unknown/immutable fields in Sub-Phase 2C."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class CrmParentSummaryRead(BaseSchema):
+    """Minimal visible parent entity reference embedded on 2C read DTOs."""
+
+    type: CrmEntityType
+    id: UUID
+    label: str
+
+
+NoteBody = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)]
+ActivitySubject = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+
+
+class NoteCreate(Crm2CRequest):
+    entity_type: CrmEntityType
+    entity_id: UUID
+    body: NoteBody
+
+
+class NoteUpdate(Crm2CRequest):
+    body: NoteBody | None = None
+    expected_version: int = Field(ge=1)
+
+    @field_validator("body", "expected_version", mode="before")
+    @classmethod
+    def _non_null_required(cls, v: Any) -> Any:
+        return _reject_explicit_null(v)
+
+
+class NoteRead(BaseSchema):
+    id: UUID
+    tenant_id: UUID
+    lead_id: UUID | None
+    account_id: UUID | None
+    contact_id: UUID | None
+    deal_id: UUID | None
+    author_membership_id: UUID | None
+    body: str
+    version: int
+    parent: CrmParentSummaryRead | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ActivityCreate(Crm2CRequest):
+    entity_type: CrmEntityType
+    entity_id: UUID
+    activity_type: ActivityType
+    subject: ActivitySubject
+    summary: str | None = Field(default=None, max_length=10000)
+    outcome: str | None = Field(default=None, max_length=120)
+    occurred_at: datetime | None = None
+    duration_minutes: int | None = Field(default=None, ge=0, le=1440)
+
+    @field_validator("summary", mode="before")
+    @classmethod
+    def _clean_summary(cls, v: Any) -> Any:
+        return _strip_optional_text(v, max_length=10000)
+
+    @field_validator("outcome", mode="before")
+    @classmethod
+    def _clean_outcome(cls, v: Any) -> Any:
+        return _strip_optional_text(v, max_length=120)
+
+    @field_validator("occurred_at")
+    @classmethod
+    def _check_occurred_at(cls, v: datetime | None) -> datetime | None:
+        return None if v is None else validate_occurred_at(v)
+
+
+class ActivityUpdate(Crm2CRequest):
+    activity_type: ActivityType | None = None
+    subject: ActivitySubject | None = None
+    summary: str | None = Field(default=None, max_length=10000)
+    outcome: str | None = Field(default=None, max_length=120)
+    occurred_at: datetime | None = None
+    duration_minutes: int | None = Field(default=None, ge=0, le=1440)
+    expected_version: int = Field(ge=1)
+
+    @field_validator("activity_type", "subject", "occurred_at", "expected_version", mode="before")
+    @classmethod
+    def _non_null_required(cls, v: Any) -> Any:
+        return _reject_explicit_null(v)
+
+    @field_validator("summary", mode="before")
+    @classmethod
+    def _clean_summary(cls, v: Any) -> Any:
+        return _strip_optional_text(v, max_length=10000)
+
+    @field_validator("outcome", mode="before")
+    @classmethod
+    def _clean_outcome(cls, v: Any) -> Any:
+        return _strip_optional_text(v, max_length=120)
+
+    @field_validator("occurred_at")
+    @classmethod
+    def _check_occurred_at(cls, v: datetime | None) -> datetime | None:
+        return None if v is None else validate_occurred_at(v)
+
+
+class ActivityRead(BaseSchema):
+    id: UUID
+    tenant_id: UUID
+    lead_id: UUID | None
+    account_id: UUID | None
+    contact_id: UUID | None
+    deal_id: UUID | None
+    actor_membership_id: UUID | None
+    activity_type: str
+    subject: str
+    summary: str | None
+    outcome: str | None
+    occurred_at: datetime
+    duration_minutes: int | None
+    version: int
+    parent: CrmParentSummaryRead | None = None
+    created_at: datetime
+    updated_at: datetime
