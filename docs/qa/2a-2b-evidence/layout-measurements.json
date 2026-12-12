@@ -1,0 +1,391 @@
+[
+  {
+    "name": "deals",
+    "url": "/crm/deals",
+    "width": 1920,
+    "viewport": 1920,
+    "docWidth": 1985,
+    "asideWidth": 149,
+    "sidebarWrap": [
+      "Users & Invites",
+      "Profile & Sessions",
+      "Sources & Tags"
+    ],
+    "signOut": {
+      "left": 1865,
+      "right": 1961,
+      "clipped": true
+    },
+    "board": {
+      "client": 1788,
+      "scroll": 1788,
+      "right": 1961
+    },
+    "offscreenControls": [],
+    "actionClasses": {
+      "Board": "rgb(37, 99, 235)",
+      "List": "rgb(37, 99, 235)",
+      "New deal": "rgb(37, 99, 235)"
+    },
+    "stageWidth": 0
+  },
+  {
+    "name": "deals",
+    "url": "/crm/deals",
+    "width": 1440,
+    "viewport": 1440,
+    "docWidth": 1985,
+    "asideWidth": 149,
+    "sidebarWrap": [
+      "Users & Invites",
+      "Profile & Sessions",
+      "Sources & Tags"
+    ],
+    "signOut": {
+      "left": 1865,
+      "right": 1961,
+      "clipped": true
+    },
+    "board": {
+      "client": 1788,
+      "scroll": 1788,
+      "right": 1961
+    },
+    "offscreenControls": [
+      "All statuses\nOpen\nWon\nLost"
+    ],
+    "actionClasses": {
+      "Board": "rgb(37, 99, 235)",
+      "List": "rgb(37, 99, 235)",
+      "New deal": "rgb(37, 99, 235)"
+    },
+    "stageWidth": 0
+  },
+  {
+    "name": "deals",
+    "url": "/crm/deals",
+    "width": 1280,
+    "viewport": 1280,
+    "docWidth": 1985,
+    "asideWidth": 149,
+    "sidebarWrap": [
+      "Users & Invites",
+      "Profile & Sessions",
+      "Sources & Tags"
+    ],
+    "signOut": {
+      "left": 1865,
+      "right": 1961,
+      "clipped": true
+    },
+    "board": {
+      "client": 1788,
+      "scroll": 1788,
+      "right": 1961
+    },
+    "offscreenControls": [
+      "All tags\nQA Priority",
+      "All statuses\nOpen\nWon\nLost"
+    ],
+    "actionClasses": {
+      "Board": "rgb(37, 99, 235)",
+      "List": "rgb(37, 99, 235)",
+      "New deal": "rgb(37, 99, 235)"
+    },
+    "stageWidth": 0
+  },
+  {
+    "name": "deals",
+    "url": "/crm/deals",
+    "width": 390,
+    "viewport": 390,
+    "docWidth": 1985,
+    "asideWidth": 149,
+    "sidebarWrap": [
+      "Users & Invites",
+      "Profile & Sessions",
+      "Sources & Tags"
+    ],
+    "signOut": {
+      "left": 1865,
+      "right": 1961,
+      "clipped": true
+    },
+    "board": {
+      "client": 1788,
+      "scroll": 1788,
+      "right": 1961
+    },
+    "offscreenControls": [
+      "Export CSV",
+      "Standard Sales Pipeline\nQA Expansion",
+      "All stages\nNew\nQualified\nProposal\nNegotiation\nClosed Won\nClosed Lost",
+      "All owners\nQA Browser Admin\nQA Read-Only\nQA Sales Rep",
+      "All tags\nQA Priority",
+      "All statuses\nOpen\nWon\nLost"
+    ],
+    "actionClasses": {
+      "Board": "rgb(37, 99, 235)",
+      "List": "rgb(37, 99, 235)",
+      "New deal": "rgb(37, 99, 235)"
+    },
+    "stageWidth": 0
+  },
+  {
+    "name": "pipelines",
+    "url": "/crm/settings/pipelines",
+    "width": 1920,
+    "viewport": 1920,
+    "docWidth": 1920,
+    "asideWidth": 256,
+    "sidebarWrap": [],
+    "signOut": {
+      "left": 1800,
+      "right": 1896,
+      "clipped": false
+    },
+    "board": null,
+    "offscreenControls": [],
+    "actionClasses": {},
+    "stageWidth": 1566
+  },
+  {
+    "name": "pipelines",
+    "url": "/crm/settings/pipelines",
+    "width": 1440,
+    "viewport": 1440,
+    "docWidth": 1440,
+    "asideWidth": 256,
+    "sidebarWrap": [],
+    "signOut": {
+      "left": 1320,
+      "right": 1416,
+      "clipped": false
+    },
+    "board": null,
+    "offscreenControls": [],
+    "actionClasses": {},
+    "stageWidth": 1086
+  },
+  {
+    "name": "pipelines",
+    "url": "/crm/settings/pipelines",
+    "width": 1280,
+    "viewport": 1280,
+    "docWidth": 1280,
+    "asideWidth": 256,
+    "sidebarWrap": [],
+    "signOut": {
+      "left": 1160,
+      "right": 1256,
+      "clipped": false
+    },
+    "board": null,
+    "offscreenControls": [],
+    "actionClasses": {},
+    "stageWidth": 926
+  },
+  {
+    "name": "pipelines",
+    "url": "/crm/settings/pipelines",
+    "width": 390,
+    "viewport": 390,
+    "docWidth": 616,
+    "asideWidth": 149,
+    "sidebarWrap": [
+      "Users & Invites",
+      "Profile & Sessions",
+      "Sources & Tags"
+    ],
+    "signOut": {
+      "left": 496,
+      "right": 592,
+      "clipped": true
+    },
+    "board": null,
+    "offscreenControls": [
+      "name",
+      "description",
+      "Choose a pipeline\nStandard Sales Pipeline\nQA Expansion",
+      "Archive pipeline",
+      "probability",
+      "color",
+      "Move up",
+      "Move down",
+      "slug"
+    ],
+    "actionClasses": {},
+    "stageWidth": 369
+  },
+  {
+    "name": "leads",
+    "url": "/crm/leads",
+    "width": 1920,
+    "viewport": 1920,
+    "docWidth": 1920,
+    "asideWidth": 256,
+    "sidebarWrap": [],
+    "signOut": {
+      "left": 1800,
+      "right": 1896,
+      "clipped": false
+    },
+    "board": null,
+    "offscreenControls": [],
+    "actionClasses": {},
+    "stageWidth": 0
+  },
+  {
+    "name": "leads",
+    "url": "/crm/leads",
+    "width": 1440,
+    "viewport": 1440,
+    "docWidth": 1440,
+    "asideWidth": 256,
+    "sidebarWrap": [],
+    "signOut": {
+      "left": 1320,
+      "right": 1416,
+      "clipped": false
+    },
+    "board": null,
+    "offscreenControls": [],
+    "actionClasses": {},
+    "stageWidth": 0
+  },
+  {
+    "name": "leads",
+    "url": "/crm/leads",
+    "width": 1280,
+    "viewport": 1280,
+    "docWidth": 1280,
+    "asideWidth": 256,
+    "sidebarWrap": [],
+    "signOut": {
+      "left": 1160,
+      "right": 1256,
+      "clipped": false
+    },
+    "board": null,
+    "offscreenControls": [],
+    "actionClasses": {},
+    "stageWidth": 0
+  },
+  {
+    "name": "leads",
+    "url": "/crm/leads",
+    "width": 390,
+    "viewport": 390,
+    "docWidth": 1001,
+    "asideWidth": 149,
+    "sidebarWrap": [
+      "Users & Invites",
+      "Profile & Sessions",
+      "Sources & Tags"
+    ],
+    "signOut": {
+      "left": 881,
+      "right": 977,
+      "clipped": true
+    },
+    "board": null,
+    "offscreenControls": [
+      "leadSearch",
+      "Search leads",
+      "All statuses\nnew\ncontacted\nqualified\nunqualified\nconverted",
+      "All sources\nEvent\nOutbound\nReferral\nWebsite",
+      "All visible owners\nAssigned to me\nQA Read-Only\nQA Sales Rep",
+      "All tags\nQA Priority",
+      "Created date\nUpdated date\nEstimated value",
+      "Descending\nAscending",
+      "Claim",
+      "Previous",
+      "Next"
+    ],
+    "actionClasses": {},
+    "stageWidth": 0
+  },
+  {
+    "name": "organizations",
+    "url": "/settings/organizations",
+    "width": 1920,
+    "viewport": 1920,
+    "docWidth": 1920,
+    "asideWidth": 256,
+    "sidebarWrap": [],
+    "signOut": {
+      "left": 1800,
+      "right": 1896,
+      "clipped": false
+    },
+    "board": null,
+    "offscreenControls": [],
+    "actionClasses": {},
+    "stageWidth": 0
+  },
+  {
+    "name": "organizations",
+    "url": "/settings/organizations",
+    "width": 1440,
+    "viewport": 1440,
+    "docWidth": 1440,
+    "asideWidth": 256,
+    "sidebarWrap": [],
+    "signOut": {
+      "left": 1320,
+      "right": 1416,
+      "clipped": false
+    },
+    "board": null,
+    "offscreenControls": [],
+    "actionClasses": {},
+    "stageWidth": 0
+  },
+  {
+    "name": "organizations",
+    "url": "/settings/organizations",
+    "width": 1280,
+    "viewport": 1280,
+    "docWidth": 1280,
+    "asideWidth": 256,
+    "sidebarWrap": [],
+    "signOut": {
+      "left": 1160,
+      "right": 1256,
+      "clipped": false
+    },
+    "board": null,
+    "offscreenControls": [],
+    "actionClasses": {},
+    "stageWidth": 0
+  },
+  {
+    "name": "organizations",
+    "url": "/settings/organizations",
+    "width": 390,
+    "viewport": 390,
+    "docWidth": 618,
+    "asideWidth": 151,
+    "sidebarWrap": [
+      "Users & Invites",
+      "Profile & Sessions",
+      "Sources & Tags"
+    ],
+    "signOut": {
+      "left": 499,
+      "right": 594,
+      "clipped": true
+    },
+    "board": null,
+    "offscreenControls": [
+      "orgName",
+      "orgSlug",
+      "orgIndustry",
+      "branchCode",
+      "branchName",
+      "Add Branch"
+    ],
+    "actionClasses": {},
+    "stageWidth": 0
+  }
+]

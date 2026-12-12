@@ -9,9 +9,9 @@ Baseline verified on 11 December 2026 at `02d3572` on `main`. [CI run 4883669603
 | 0 | DONE | Alembic baseline migration 0001. |
 | 1 | DONE | Foundation migrations 0002 through 0009, authentication, organizations, memberships, RBAC, invitations and audit. |
 | 2A backend | DONE | Migrations 0010 and 0011, leads, sources, accounts, contacts, tags, ownership, conversion and lead CSV export. |
-| 2A frontend | DONE in code | Lead list, detail, new and edit routes under `/crm/leads`. Contacts use `/crm/contacts` and companies use `/crm/accounts`, each with list and detail pages. The `/crm/settings` page manages lead sources and tags. Frontend Jest tests cover these pages. Browser verification is not confirmed. |
+| 2A frontend | DONE in code | Lead list, detail, new and edit routes under `/crm/leads`. Contacts use `/crm/contacts` and companies use `/crm/accounts`, each with list and detail pages. The `/crm/settings` page manages lead sources and tags. Frontend Jest tests cover these pages. Browser functional checks passed. Responsive layout findings remain open. |
 | 2B backend | DONE | Migration 0012, pipelines and stages, deals, Kanban, close and reopen, deal CSV export, lead conversion with a deal, account and contact guards, deal reassignment and the tenant backfill script. |
-| 2B frontend | DONE in code | Pipeline settings, deals list and Kanban, create and detail pages, lead conversion with deals, and tenant-scoped navigation and cache. Browser verification is not confirmed. |
+| 2B frontend | DONE in code | Pipeline settings, deals list and Kanban, create and detail pages, lead conversion with deals, and tenant-scoped navigation and cache. Browser functional checks passed. Responsive layout findings remain open. |
 | 2C | NOT STARTED | Activities, tasks and notes. |
 | 2D | NOT STARTED | CRM dashboard and reports. |
 | 3 through 13 | NOT STARTED | Later roadmap phases. |
@@ -56,7 +56,8 @@ CI covered the permission changes, frontend updates, and test fixture fix. [Back
 
 ## Open verification risks
 
-- Browser verification is not confirmed for either 2A or 2B.
+- Browser QA on 12 December 2026 passed steps 1 through 20. Step 21 failed for page overflow, sidebar wrapping, and clipped controls on the Deals board at all tested widths and on Pipelines, Leads, and Organizations at 390 px.
+- Chromium rejected the native organization slug validation pattern. Valid organization creation passed. The alternate-port dev setup also hit the frontend CSP before testing continued on port 8000. [Browser QA report](qa/2a-2b-browser-test.md)
 - Local verification depends on the local `.env`, Redis test state, and PostgreSQL extensions, including pgvector. The combined SQLite and live 2B test run passed with a separate local Redis database after isolating the SQLite fixtures.
 - Deal-only custom roles need the corresponding account or contact read permission to use those optional directory lookups.
 

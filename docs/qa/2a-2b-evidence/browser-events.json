@@ -1,0 +1,730 @@
+{
+  "2": [],
+  "1": [
+    {
+      "type": "response",
+      "status": 404,
+      "method": "GET",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "4": [
+    {
+      "type": "response",
+      "status": 409,
+      "method": "POST",
+      "url": "http://localhost:8000/api/v1/crm/leads"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 409 (Conflict)",
+      "url": "http://localhost:8000/api/v1/crm/leads"
+    }
+  ],
+  "7": [
+    {
+      "type": "response",
+      "status": 409,
+      "method": "DELETE",
+      "url": "http://localhost:8000/api/v1/crm/accounts/62564f6e-bc0c-448f-b917-2f7a84194431"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 409 (Conflict)",
+      "url": "http://localhost:8000/api/v1/crm/accounts/62564f6e-bc0c-448f-b917-2f7a84194431"
+    }
+  ],
+  "3": [
+    {
+      "type": "response",
+      "status": 404,
+      "method": "GET",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "response",
+      "status": 409,
+      "method": "PATCH",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 409 (Conflict)",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06"
+    },
+    {
+      "type": "response",
+      "status": 404,
+      "method": "GET",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "response",
+      "status": 409,
+      "method": "POST",
+      "url": "http://localhost:8000/api/v1/crm/pipelines"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 409 (Conflict)",
+      "url": "http://localhost:8000/api/v1/crm/pipelines"
+    }
+  ],
+  "5": [
+    {
+      "type": "response",
+      "status": 404,
+      "method": "GET",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "url": "http://localhost:3002/favicon.ico"
+    }
+  ],
+  "6": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=true"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=true"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/e0203b1f-6891-4fd8-b05d-38d16e38fc51"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "8": [
+    {
+      "type": "response",
+      "status": 404,
+      "method": "GET",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=true"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/38a0d99b-f65d-42c0-ae43-de160d5f3f73"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "9": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=true"
+    },
+    {
+      "type": "response",
+      "status": 400,
+      "method": "POST",
+      "url": "http://localhost:8000/api/v1/crm/deals"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+      "url": "http://localhost:8000/api/v1/crm/deals"
+    }
+  ],
+  "10": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=true"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "13": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/38a0d99b-f65d-42c0-ae43-de160d5f3f73"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/30fad770-b9f8-41b5-94de-78e3b4e6bbb1"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/30fad770-b9f8-41b5-94de-78e3b4e6bbb1"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "16": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/30fad770-b9f8-41b5-94de-78e3b4e6bbb1"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/38a0d99b-f65d-42c0-ae43-de160d5f3f73"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "11": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=Q&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+D&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Dr&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Dra&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Drag&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Drag+&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Drag+C&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Drag+Ch&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Drag+Che&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Drag+Chec&per_stage_limit=20"
+    }
+  ],
+  "12": [],
+  "14": [
+    {
+      "type": "response",
+      "status": 404,
+      "method": "GET",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/30fad770-b9f8-41b5-94de-78e3b4e6bbb1"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/30fad770-b9f8-41b5-94de-78e3b4e6bbb1"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "response",
+      "status": 409,
+      "method": "PATCH",
+      "url": "http://localhost:8000/api/v1/crm/deals/30fad770-b9f8-41b5-94de-78e3b4e6bbb1"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 409 (Conflict)",
+      "url": "http://localhost:8000/api/v1/crm/deals/30fad770-b9f8-41b5-94de-78e3b4e6bbb1"
+    }
+  ],
+  "15": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/30fad770-b9f8-41b5-94de-78e3b4e6bbb1"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/30fad770-b9f8-41b5-94de-78e3b4e6bbb1"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "17": [
+    {
+      "type": "response",
+      "status": 404,
+      "method": "GET",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "error",
+      "message": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "url": "http://localhost:3002/favicon.ico"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=Q&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+P&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pa&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pag&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagi&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagin&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagina&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Paginat&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Paginati&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Paginatio&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagination&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagination+&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagination+F&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagination+Fi&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagination+Fix&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagination+Fixt&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagination+Fixtu&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagination+Fixtur&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals?q=QA+Pagination+Fixture&status=won&pipeline_id=8f32add5-7843-4f79-a6fd-98f43324df06&offset=0&limit=25"
+    }
+  ],
+  "18": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=true"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/deals/5517c5bf-0668-4849-8041-f13d4c7a9ff9"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "19": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "20": [
+    {
+      "type": "error",
+      "message": "Pattern attribute value ^[a-z0-9][a-z0-9-]*$ is not a valid regular expression: Uncaught SyntaxError: Failed to read the 'patternMismatch' property from 'ValidityState': Invalid regular expression: /^[a-z0-9][a-z0-9-]*$/v: Invalid character class",
+      "url": "http://localhost:3002/settings/organizations"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=Q&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+P&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Pr&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Pri&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Prim&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Prima&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Primar&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Primary&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Primary+&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Primary+D&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Primary+De&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines/8f32add5-7843-4f79-a6fd-98f43324df06/kanban?q=QA+Primary+Dea&per_stage_limit=20"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ],
+  "21": [
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    },
+    {
+      "type": "requestfailed",
+      "error": "net::ERR_ABORTED",
+      "method": "GET",
+      "url": "http://localhost:8000/api/v1/crm/pipelines?active_only=false"
+    }
+  ]
+}
