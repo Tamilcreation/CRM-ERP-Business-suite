@@ -92,6 +92,12 @@ export function createInvitation(payload: {
   });
 }
 
+export function revokeInvitation(invitationId: string): Promise<Invitation> {
+  return apiRequest<Invitation>(`/invitations/${invitationId}/revoke`, {
+    method: "POST",
+  });
+}
+
 export function acceptInvitationToken(token: string): Promise<{
   membership_id: string;
   tenant_id: string;
