@@ -1,14 +1,33 @@
 "use client";
 
-import { Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Plus, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { CrmRouteGuard } from "@/components/crm/crm-route-guard";
 import { PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { FilterToolbar } from "@/components/ui/filter-toolbar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/ui/modal";
+import { Pagination } from "@/components/ui/pagination";
+import { SearchField } from "@/components/ui/search-field";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 import {
   useAccounts,
@@ -18,6 +37,8 @@ import {
   useDeleteContact,
 } from "@/hooks/use-crm";
 import { parseCrmApiError } from "@/services/crm";
+import { toast } from "@/stores/toast-store";
+import type { CrmContact } from "@/types/crm";
 
 const PAGE_SIZE = 20;
 
@@ -45,11 +66,10 @@ export default function CrmContactsPage() {
   const [accountId, setAccountId] = useState("");
   const [isPrimary, setIsPrimary] = useState(false);
 
-  const [feedback, setFeedback] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; fullName: string } | null>(null);
 
   const contactsQuery = useContacts(
     {
@@ -66,9 +86,7 @@ export default function CrmContactsPage() {
   const createMutation = useCreateContact();
   const deleteMutation = useDeleteContact();
 
-  const accountMap = new Map(
-    (accountsQuery.data?.items ?? []).map((acc) => [acc.id, acc.name])
-  );
+  const accountMap = new Map((accountsQuery.data?.items ?? []).map((acc) => [acc.id, acc.name]));
 
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -78,7 +96,8 @@ export default function CrmContactsPage() {
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFeedback(null);
+    setActionError(null);
+    setStatusMessage(null);
     setFieldErrors({});
     try {
       await createMutation.mutateAsync({
@@ -98,36 +117,121 @@ export default function CrmContactsPage() {
       setAccountId("");
       setIsPrimary(false);
       setShowCreateForm(false);
-      setFeedback({ kind: "success", text: "Contact created." });
+      setStatusMessage("Contact created.");
+      toast({ title: "Contact created.", variant: "success" });
     } catch (error) {
       const parsed = parseCrmApiError(error, "Unable to create contact.");
-      setFeedback({ kind: "error", text: parsed.summary });
+      setActionError(parsed.summary);
       setFieldErrors(parsed.fieldErrors);
     }
   }
 
-  async function handleDelete(contactId: string, fullName: string) {
-    setFeedback(null);
+  async function handleDeleteConfirm() {
+    if (!deleteTarget) return;
+    setActionError(null);
+    setStatusMessage(null);
     try {
-      await deleteMutation.mutateAsync(contactId);
-      setFeedback({ kind: "success", text: `Deleted contact "${fullName}".` });
+      await deleteMutation.mutateAsync(deleteTarget.id);
+      const msg = `Deleted contact "${deleteTarget.fullName}".`;
+      setDeleteTarget(null);
+      setStatusMessage(msg);
+      toast({ title: msg, variant: "success" });
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: parseCrmApiError(error, "Unable to delete contact.").summary,
-      });
+      setDeleteTarget(null);
+      setActionError(parseCrmApiError(error, "Unable to delete contact.").summary);
     }
   }
 
   const items = contactsQuery.data?.items ?? [];
   const total = contactsQuery.data?.meta.total ?? 0;
-  const startRow = total === 0 ? 0 : offset + 1;
-  const endRow = Math.min(offset + items.length, total);
+
+  const columns: DataTableColumn<CrmContact>[] = [
+    {
+      key: "contact",
+      header: "Contact",
+      cell: (contact) => {
+        const fullName = `${contact.first_name} ${contact.last_name}`;
+        return (
+          <div className="min-w-0">
+            <Link
+              href={`/crm/contacts/${contact.id}`}
+              className="font-medium text-primary hover:underline"
+            >
+              {fullName}
+            </Link>
+            {contact.email ? (
+              <p className="type-supporting truncate">{contact.email}</p>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
+      key: "company",
+      header: "Company",
+      className: "text-muted-foreground",
+      cell: (contact) =>
+        contact.account_id ? (
+          <Link href={`/crm/accounts/${contact.account_id}`} className="hover:underline">
+            {accountMap.get(contact.account_id) ?? "View Company"}
+          </Link>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "job_title",
+      header: "Job Title",
+      className: "text-muted-foreground",
+      cell: (contact) => contact.job_title ?? "—",
+    },
+    {
+      key: "role",
+      header: "Role",
+      cell: (contact) =>
+        contact.is_primary ? (
+          <Badge variant="teal">Primary</Badge>
+        ) : (
+          <span className="type-supporting">Standard</span>
+        ),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      cell: (contact) => {
+        const fullName = `${contact.first_name} ${contact.last_name}`;
+        return (
+          <div className="flex justify-end gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/crm/contacts/${contact.id}`}>View</Link>
+            </Button>
+            {canDelete ? (
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                aria-label={`Delete ${fullName}`}
+                disabled={deleteMutation.isPending}
+                onClick={() => setDeleteTarget({ id: contact.id, fullName })}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Delete</span>
+              </Button>
+            ) : null}
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
     <CrmRouteGuard permission="crm:contacts:read" title="CRM Contacts">
       <div className="space-y-6">
         <PageHeader
+          breadcrumbs={
+            <Breadcrumbs items={[{ label: "CRM", href: "/crm/deals" }, { label: "Contacts" }]} />
+          }
           title="CRM Contacts"
           description="People directory linked to customer companies."
           actions={
@@ -144,142 +248,154 @@ export default function CrmContactsPage() {
           }
         />
 
-        {feedback ? (
-          <div
-            role="alert"
-            aria-live="polite"
-            className={
-              feedback.kind === "error"
-                ? "crm-alert-danger text-sm"
-                : "crm-alert-success text-sm"
-            }
-          >
-            {feedback.text}
-          </div>
+        {statusMessage ? (
+          <p className="sr-only" role="status" aria-live="polite">
+            {statusMessage}
+          </p>
         ) : null}
+
+        {actionError ? <ErrorState title="" message={actionError} /> : null}
 
         {showCreateForm && canCreate ? (
-          <form onSubmit={handleCreate} className="crm-surface space-y-4" noValidate>
-            <h2 className="text-base font-semibold">Create Contact</h2>
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="contactFirstName">First Name *</Label>
-                <Input
-                  id="contactFirstName"
-                  value={firstName}
-                  aria-invalid={Boolean(fieldErrors.first_name)}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  required
-                />
-                {fieldErrors.first_name ? (
-                  <p className="text-xs text-destructive" role="alert">
-                    {fieldErrors.first_name}
-                  </p>
-                ) : null}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="contactLastName">Last Name *</Label>
-                <Input
-                  id="contactLastName"
-                  value={lastName}
-                  aria-invalid={Boolean(fieldErrors.last_name)}
-                  onChange={(e) => setLastName(e.target.value)}
-                  required
-                />
-                {fieldErrors.last_name ? (
-                  <p className="text-xs text-destructive" role="alert">
-                    {fieldErrors.last_name}
-                  </p>
-                ) : null}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="contactEmail">Email</Label>
-                <Input
-                  id="contactEmail"
-                  type="email"
-                  value={email}
-                  aria-invalid={Boolean(fieldErrors.email)}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-                {fieldErrors.email ? (
-                  <p className="text-xs text-destructive" role="alert">
-                    {fieldErrors.email}
-                  </p>
-                ) : null}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="contactPhone">Phone</Label>
-                <Input
-                  id="contactPhone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="contactJobTitle">Job Title</Label>
-                <Input
-                  id="contactJobTitle"
-                  value={jobTitle}
-                  onChange={(e) => setJobTitle(e.target.value)}
-                />
-              </div>
-              {canReadAccounts ? (
-                <div className="space-y-1.5">
-                  <Label htmlFor="contactAccountSelect">Company</Label>
-                  <select
-                    id="contactAccountSelect"
-                    value={accountId}
-                    onChange={(e) => setAccountId(e.target.value)}
-                    className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="">No company linked</option>
-                    {(accountsQuery.data?.items ?? []).map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.name}
-                      </option>
-                    ))}
-                  </select>
+          <Card>
+            <form onSubmit={handleCreate} noValidate>
+              <CardHeader>
+                <CardTitle>Create Contact</CardTitle>
+                <CardDescription>
+                  Add a contact person and optionally link them to a company.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contactFirstName">First Name *</Label>
+                    <Input
+                      id="contactFirstName"
+                      value={firstName}
+                      aria-invalid={Boolean(fieldErrors.first_name)}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      required
+                    />
+                    {fieldErrors.first_name ? (
+                      <p className="text-xs text-destructive" role="alert">
+                        {fieldErrors.first_name}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contactLastName">Last Name *</Label>
+                    <Input
+                      id="contactLastName"
+                      value={lastName}
+                      aria-invalid={Boolean(fieldErrors.last_name)}
+                      onChange={(e) => setLastName(e.target.value)}
+                      required
+                    />
+                    {fieldErrors.last_name ? (
+                      <p className="text-xs text-destructive" role="alert">
+                        {fieldErrors.last_name}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contactEmail">Email</Label>
+                    <Input
+                      id="contactEmail"
+                      type="email"
+                      value={email}
+                      aria-invalid={Boolean(fieldErrors.email)}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                    {fieldErrors.email ? (
+                      <p className="text-xs text-destructive" role="alert">
+                        {fieldErrors.email}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contactPhone">Phone</Label>
+                    <Input
+                      id="contactPhone"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contactJobTitle">Job Title</Label>
+                    <Input
+                      id="contactJobTitle"
+                      value={jobTitle}
+                      onChange={(e) => setJobTitle(e.target.value)}
+                    />
+                  </div>
+                  {canReadAccounts ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="contactAccountSelect">Company</Label>
+                      <Select
+                        id="contactAccountSelect"
+                        value={accountId}
+                        onChange={(e) => setAccountId(e.target.value)}
+                      >
+                        <option value="">No company linked</option>
+                        {(accountsQuery.data?.items ?? []).map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={isPrimary}
-                onChange={(e) => setIsPrimary(e.target.checked)}
-              />
-              <span>Primary contact</span>
-            </label>
-            <div className="flex gap-2">
-              <Button type="submit" size="sm" disabled={createMutation.isPending}>
-                {createMutation.isPending ? "Saving..." : "Save Contact"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setShowCreateForm(false)}
-              >
-                Cancel
-              </Button>
-            </div>
-          </form>
+
+                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-foreground sm:min-h-0">
+                  <input
+                    type="checkbox"
+                    checked={isPrimary}
+                    onChange={(e) => setIsPrimary(e.target.checked)}
+                    className="h-4 w-4 rounded border-border-strong accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <span>Primary contact</span>
+                </label>
+              </CardContent>
+              <CardFooter className="justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowCreateForm(false)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={createMutation.isPending}>
+                  {createMutation.isPending ? "Saving..." : "Save Contact"}
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
         ) : null}
 
-        <section className="crm-surface" aria-label="Contact Filters">
-          <form onSubmit={handleSearch} className="grid gap-3 md:grid-cols-4">
+        <FilterToolbar label="Contact Filters">
+          <form onSubmit={handleSearch} className="grid w-full gap-3 md:grid-cols-4">
             <div className="space-y-1.5 md:col-span-2">
               <Label htmlFor="contactSearch">Search Contacts</Label>
               <div className="flex gap-2">
-                <Input
+                <SearchField
                   id="contactSearch"
-                  type="search"
                   placeholder="Name or email..."
                   value={searchDraft}
                   onChange={(e) => setSearchDraft(e.target.value)}
+                  onClear={
+                    searchDraft || searchQuery
+                      ? () => {
+                          setSearchDraft("");
+                          setOffset(0);
+                          setSearchQuery("");
+                        }
+                      : undefined
+                  }
                 />
                 <Button type="submit" variant="secondary" size="sm" aria-label="Search contacts">
-                  <Search className="h-4 w-4" aria-hidden="true" />
+                  Search
                 </Button>
               </div>
             </div>
@@ -287,14 +403,13 @@ export default function CrmContactsPage() {
             {canReadAccounts ? (
               <div className="space-y-1.5">
                 <Label htmlFor="contactAccountFilter">Company</Label>
-                <select
+                <Select
                   id="contactAccountFilter"
                   value={accountFilter}
                   onChange={(e) => {
                     setOffset(0);
                     setAccountFilter(e.target.value);
                   }}
-                  className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
                   <option value="">All companies</option>
                   {(accountsQuery.data?.items ?? []).map((acc) => (
@@ -302,21 +417,20 @@ export default function CrmContactsPage() {
                       {acc.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             ) : null}
 
             {canReadTags ? (
               <div className="space-y-1.5">
                 <Label htmlFor="contactTagFilter">Tag</Label>
-                <select
+                <Select
                   id="contactTagFilter"
                   value={tagFilter}
                   onChange={(e) => {
                     setOffset(0);
                     setTagFilter(e.target.value);
                   }}
-                  className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
                   <option value="">All tags</option>
                   {(tagsQuery.data ?? []).map((tag) => (
@@ -324,145 +438,83 @@ export default function CrmContactsPage() {
                       {tag.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             ) : null}
           </form>
-        </section>
+        </FilterToolbar>
 
         {contactsQuery.isLoading ? (
-          <div className="crm-surface space-y-3" aria-busy="true">
-            <p className="text-sm text-muted-foreground">Loading contacts...</p>
-            <div className="h-10 animate-pulse rounded bg-muted" />
-          </div>
+          <Card aria-busy="true" aria-label="Loading contacts">
+            <CardContent className="space-y-3 pt-5">
+              <p className="sr-only">Loading contacts...</p>
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </CardContent>
+          </Card>
         ) : contactsQuery.isError ? (
-          <div className="crm-alert-danger flex items-center justify-between gap-3 text-sm" role="alert">
-            <span>
-              {parseCrmApiError(contactsQuery.error, "Unable to load contacts.").summary}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void contactsQuery.refetch()}
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Retry</span>
-            </Button>
-          </div>
-        ) : items.length === 0 ? (
-          <section className="crm-surface space-y-2 text-center">
-            <h2 className="text-base font-medium">No contacts found</h2>
-            <p className="text-sm text-muted-foreground">
-              Convert a lead or create a contact directly to populate your directory.
-            </p>
-          </section>
+          <ErrorState
+            title=""
+            message={parseCrmApiError(contactsQuery.error, "Unable to load contacts.").summary}
+            onRetry={() => void contactsQuery.refetch()}
+            retryLabel="Retry"
+          />
         ) : (
-          <div className="crm-table-shell">
-            <table className="w-full text-left text-sm" aria-label="CRM Contacts">
-              <thead className="crm-table-head text-xs uppercase tracking-wide">
-                <tr>
-                  <th scope="col" className="px-4 py-3">Contact</th>
-                  <th scope="col" className="px-4 py-3">Company</th>
-                  <th scope="col" className="px-4 py-3">Job Title</th>
-                  <th scope="col" className="px-4 py-3">Role</th>
-                  <th scope="col" className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((contact) => {
-                  const fullName = `${contact.first_name} ${contact.last_name}`;
-                  return (
-                    <tr key={contact.id} className="crm-table-row">
-                      <td className="px-4 py-3">
-                        <Link
-                          href={`/crm/contacts/${contact.id}`}
-                          className="font-medium text-primary hover:underline"
-                        >
-                          {fullName}
-                        </Link>
-                        {contact.email ? (
-                          <p className="text-xs text-muted-foreground">{contact.email}</p>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {contact.account_id ? (
-                          <Link
-                            href={`/crm/accounts/${contact.account_id}`}
-                            className="hover:underline"
-                          >
-                            {accountMap.get(contact.account_id) ?? "View Company"}
-                          </Link>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {contact.job_title ?? "—"}
-                      </td>
-                      <td className="px-4 py-3">
-                        {contact.is_primary ? (
-                          <span className="crm-tag-chip" data-color="blue">
-                            Primary
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">Standard</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex justify-end gap-2">
-                          <Button asChild variant="outline" size="sm">
-                            <Link href={`/crm/contacts/${contact.id}`}>View</Link>
-                          </Button>
-                          {canDelete ? (
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="sm"
-                              aria-label={`Delete ${fullName}`}
-                              disabled={deleteMutation.isPending}
-                              onClick={() => void handleDelete(contact.id, fullName)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Delete</span>
-                            </Button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-
-            <div className="flex items-center justify-between border-t px-4 py-3 text-xs text-muted-foreground">
-              <span>
-                Showing {startRow}–{endRow} of {total} contacts
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={offset + PAGE_SIZE >= total}
-                  onClick={() => setOffset(offset + PAGE_SIZE)}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          </div>
+          <DataTable
+            ariaLabel="CRM Contacts"
+            scrollRegionLabel="Scrollable contact results"
+            columns={columns}
+            rows={items}
+            rowKey={(contact) => contact.id}
+            minWidthClassName="min-w-[42rem]"
+            emptyState={
+              <EmptyState
+                icon={<Users className="h-5 w-5" />}
+                title="No contacts found"
+                description="Convert a lead or create a contact directly to populate your directory."
+                action={
+                  canCreate ? (
+                    <Button type="button" size="sm" onClick={() => setShowCreateForm(true)}>
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      <span>New Contact</span>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            }
+            footer={
+              total > 0 ? (
+                <Pagination
+                  total={total}
+                  offset={offset}
+                  limit={PAGE_SIZE}
+                  visibleCount={items.length}
+                  itemLabel="contacts"
+                  onOffsetChange={setOffset}
+                />
+              ) : undefined
+            }
+          />
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleteMutation.isPending) setDeleteTarget(null);
+        }}
+        onConfirm={() => void handleDeleteConfirm()}
+        title="Delete contact"
+        description={
+          deleteTarget
+            ? `Are you sure you want to delete "${deleteTarget.fullName}"?`
+            : "Are you sure you want to delete this contact?"
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        loading={deleteMutation.isPending}
+      />
     </CrmRouteGuard>
   );
 }
