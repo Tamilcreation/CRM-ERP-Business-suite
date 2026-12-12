@@ -148,6 +148,23 @@ export function assignMembershipRoles(
   });
 }
 
-export function listAuditLogs(): Promise<PaginatedResponse<AuditLogItem>> {
-  return apiRequest<PaginatedResponse<AuditLogItem>>("/audit-logs");
+export interface ListAuditLogsParams {
+  limit?: number;
+  offset?: number;
+  action?: string;
+  resource_type?: string;
+  actor_user_id?: string;
+}
+
+export function listAuditLogs(
+  params?: ListAuditLogsParams
+): Promise<PaginatedResponse<AuditLogItem>> {
+  const search = new URLSearchParams();
+  if (params?.limit !== undefined) search.set("limit", String(params.limit));
+  if (params?.offset !== undefined) search.set("offset", String(params.offset));
+  if (params?.action?.trim()) search.set("action", params.action.trim());
+  if (params?.resource_type?.trim()) search.set("resource_type", params.resource_type.trim());
+  if (params?.actor_user_id?.trim()) search.set("actor_user_id", params.actor_user_id.trim());
+  const qs = search.toString();
+  return apiRequest<PaginatedResponse<AuditLogItem>>(qs ? `/audit-logs?${qs}` : "/audit-logs");
 }
