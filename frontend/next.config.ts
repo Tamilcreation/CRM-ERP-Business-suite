@@ -1,11 +1,16 @@
 import type { NextConfig } from "next";
+import { clientEnv } from "./lib/env";
 
 export function buildScriptSrc(isDev: boolean): string {
   return isDev ? "'self' 'unsafe-inline' 'unsafe-eval'" : "'self' 'unsafe-inline'";
 }
 
-export function buildCspHeader(isDev: boolean): string {
-  return `default-src 'self'; script-src ${buildScriptSrc(isDev)}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http://localhost:8000 https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';`;
+export function buildCspHeader(isDev: boolean, apiBaseUrl = clientEnv.apiBaseUrl): string {
+  const api = new URL(apiBaseUrl);
+  if (api.protocol !== "http:" && api.protocol !== "https:") {
+    throw new Error("NEXT_PUBLIC_API_BASE_URL must use HTTP or HTTPS.");
+  }
+  return `default-src 'self'; script-src ${buildScriptSrc(isDev)}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ${api.origin}; frame-ancestors 'none'; base-uri 'self'; form-action 'self';`;
 }
 
 const isDev = process.env.NODE_ENV === "development";

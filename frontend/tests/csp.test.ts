@@ -20,4 +20,13 @@ describe("Content Security Policy", () => {
     const devWithoutUnsafeEval = devCsp.replace(" 'unsafe-eval'", "");
     expect(devWithoutUnsafeEval).toBe(prodCsp);
   });
+  it("allows the configured API origin without a wildcard or a fixed port", () => {
+    const csp = buildCspHeader(false, "http://localhost:8001/api");
+    expect(csp).toContain("connect-src 'self' http://localhost:8001;");
+    expect(csp).not.toContain("http://localhost:8000");
+    expect(buildCspHeader(false, "https://api.example.com")).toContain(
+      "connect-src 'self' https://api.example.com;"
+    );
+    expect(() => buildCspHeader(false, "file:///api")).toThrow("must use HTTP or HTTPS");
+  });
 });
