@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 12 December 2026 at `971df13` on `main`. [CI run 48988843870](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48988843870) passed for this commit.
+Baseline verified on 12 December 2026 at `e9f975e` on `main`. All three jobs passed in [CI run 49003682560](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49003682560).
 
 ## Delivery status
 
@@ -15,7 +15,8 @@ Baseline verified on 12 December 2026 at `971df13` on `main`. [CI run 4898884387
 | Frontend R1–R2d | DONE | Centralized design tokens (`tokens.css`), light/dark/system themes, `AppShell`, shared primitives, Deals, Leads/Contacts/Companies, Pipelines/Sources/Tags, `/dev/components` production `404`, and `v`-mode pattern fixes. |
 | Frontend R3a | DONE | Pattern audit (`#sourceCode`, `#roleSlug`) and restyled Login/Register, Dashboard, Organizations & Branches, and Profile & Sessions across 18 suites / 81 Jest tests and Light/Dark Chromium QA. |
 | Frontend R3b | DONE | Restyled Users & Invites, Roles & RBAC (module-grouped collapsible permissions), and Audit Logs (FilterToolbar, DataTable, Pagination, detail Modal) across 19 suites / 86 Jest tests and Light/Dark Chromium QA. |
-| 2C | NOT STARTED | CRM Activities, Tasks & Notes (see roadmap table below). |
+| 2C backend | DONE | Migration 0013, activities, notes, task lifecycle, timeline, RBAC, backfill, and live PostgreSQL acceptance tests. |
+| 2C frontend | NOT STARTED | Task workspace and record timeline screens. |
 | 2D | NOT STARTED | CRM Dashboard & Reports (see roadmap table below). |
 | 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
 | 6 through 13 | NOT STARTED | Scope not yet defined in repository plans. |
@@ -24,7 +25,7 @@ Baseline verified on 12 December 2026 at `971df13` on `main`. [CI run 4898884387
 
 | Phase | Name | Scope (from `docs/`) | Dependencies | Status |
 | --- | --- | --- | --- | --- |
-| 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | NOT STARTED |
+| 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | Backend DONE, frontend NOT STARTED |
 | 2D | CRM Dashboard & Reports | Executive CRM KPIs grouped by currency (no FX conversion), pipeline funnel by stage, conversion rate, source attribution, CSV export ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B, Phase 2C | NOT STARTED |
 | 3 | Supply Chain & Core Financials | Inventory (product catalog, multi-warehouse stock ledger, stock transfers, low-stock alerts), Procurement (suppliers, requisitions, POs, GRN), Finance & Accounting (COA, double-entry GL, AR/AP, tax, reports), plus deal products/line items/price books ([Module roadmap](requirements/module-roadmap.md), [2B plan](crm/phase2b-plan.md)). | Phase 1, Phase 2 | NOT STARTED |
 | 4 | Operations, People & Delivery | HRMS (employees, departments, leave, attendance, payroll foundations), Projects (workspaces, tasks, timesheets, billable utilization), Manufacturing (multi-level BOMs, work orders, production scheduling, shop-floor consumption) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 3 | NOT STARTED |
@@ -41,7 +42,8 @@ Baseline verified on 12 December 2026 at `971df13` on `main`. [CI run 4898884387
 ## Pending work
 
 - **Frontend restyle (R1–R3b):** Complete across shared tokens/chrome, all CRM screens, and all platform screens.
-- **CRM Sub-Phases 2C & 2D:** Activities/Tasks/Notes and CRM Dashboard & Reports.
+- **CRM Sub-Phase 2C frontend:** Task workspace and parent-record timelines.
+- **CRM Sub-Phase 2D:** CRM Dashboard & Reports.
 - **Deferred beyond Phase 2:** S3 file attachments & virus scanning, dynamic custom fields, external calendar OAuth sync, two-way email sync, and weighted revenue forecasting / period snapshots.
 - **Roadmap Phases 3–13:** Phase 3 (Inventory, Procurement, Finance & Accounting), Phase 4 (HRMS, Projects, Manufacturing), Phase 5 (AI Assistant, Advanced Analytics, Mobile App, Industry Extension Packs), and Phases 6–13 (`scope not yet defined`).
 - **Remaining platform hardening items noted during Phase 1:** `AUTH-04` registration enumeration/verification controls, `DB-02` atomic idempotency outside CRM conversion/deals, and `CSRF-02` HSTS in production TLS Nginx deployments.
@@ -194,6 +196,29 @@ R3b completed the remaining platform administration views onto the shared design
 | `d10f96e` | Restyle `/settings/audit-logs` with `FilterToolbar`, `DataTable`, `Pagination`, and API-only event detail `Modal`. | [48986052890](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48986052890) |
 | `88cc6f9` | Add R3b Jest tests covering Users & Invites states/`ConfirmDialog`, Roles grouping/filter/validation, Audit Logs states/detail `Modal`, and Sales Rep access denial (19 suites / 86 tests passing). | [48986863589](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48986863589) |
 | `971df13` | Align Audit Logs action placeholder with the `invitation.created` backend event name. | [48988843870](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48988843870) |
+
+## 2C backend verification
+
+The live infrastructure job verified composite tenant foreign keys, CHECK constraints, populated RLS, same-version task races, Rep A and Rep B visibility, lifecycle and lead rules, CLI backfill, and migration reversibility. [Live CI run 49003312655](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49003312655)
+
+Local Ruff and strict mypy passed. Local pytest reported 81 passed and 45 skipped with `DEBUG=false` and the in-process Redis fallback. The initial run reproduced the SMTP failure with `DEBUG=true` and an invitation rate-limit failure with Redis connected. The 11 targeted live PostgreSQL tests passed. The local database was already at `20261211_0013`. `alembic upgrade head` succeeded, and both local `--all-orgs` passes processed 145 active organizations with zero additions. The live regression restored grants for a test organization without 2C grants and verified that its second run added nothing.
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `37aad13` | Finalized 2C plan decisions. | [48993178212](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48993178212) |
+| `adde89c` | Added the permission catalog, role grants, and backfill. | [48994735803](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48994735803) |
+| `81c163f` | Added migration 0013, models, and the migration head assertion. | [48995612905](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48995612905) |
+| `14cef2f` | Added note and activity endpoints. | [48996765849](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48996765849) |
+| `93f59e5` | Added task endpoints and lifecycle. | [48997748892](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48997748892) |
+| `4be0c7e` | Added the combined timeline. | [48998207294](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48998207294) |
+| `4ab35e4` | Added lifecycle hooks and task bulk reassignment. | [48998786161](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48998786161) |
+| `122613e` | Enforced atomic bulk reassignment visibility for all five entity types. | [49001239919](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49001239919) |
+| `db5f861` | Rechecked parent visibility on note and activity replay, with task replay regression coverage. | [49001592442](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49001592442) |
+| `1801087` | Standardized parent-first task locking and verified PATCH against concurrent deal deletion. | [49002009392](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49002009392) |
+| `8e802f8` | Distinguished omitted task assignees from explicit null. | [49002297560](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49002297560) |
+| `9521dd5` | Documented version preconditions, bulk visibility, and replay. | [49002951167](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49002951167) |
+| `643612c` | Added live acceptance tests and the 0013 to 0012 to 0013 migration cycle. | [49003312655](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49003312655) |
+| `e9f975e` | Preserved correct replays for task keys stored before the fingerprint change. | [49003682560](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49003682560) |
 
 ## Open verification risks
 
