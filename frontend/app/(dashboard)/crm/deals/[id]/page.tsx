@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { RecordTimelinePanel } from "@/components/crm/record-timeline-panel";
 import { useQuery } from "@tanstack/react-query";
 import { Trash2, X } from "lucide-react";
 import { useId, useState } from "react";
@@ -469,6 +470,8 @@ function DealDetail({ id }: { id: string }) {
           </div>
         </div>
       )}
+
+      {deal && <RecordTimelinePanel entityType="deal" entityId={deal.id} />}
 
       {closing && pipeline && deal && (
         <DealClose

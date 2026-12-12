@@ -3,6 +3,7 @@
 import { Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { RecordTimelinePanel } from "@/components/crm/record-timeline-panel";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { CrmRouteGuard } from "@/components/crm/crm-route-guard";
@@ -393,6 +394,7 @@ export default function CrmContactDetailPage() {
             </CardContent>
           </Card>
         )}
+        {contact && <RecordTimelinePanel entityType="contact" entityId={contact.id} />}
       </div>
 
       <ConfirmDialog
