@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 12 December 2026 at `e92a63a` on `main`. [CI run 48981365406](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48981365406) passed for this commit.
+Baseline verified on 12 December 2026 at `000b504` on `main`. [CI run 48983474137](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48983474137) passed for this commit.
 
 ## Delivery status
 
@@ -13,7 +13,8 @@ Baseline verified on 12 December 2026 at `e92a63a` on `main`. [CI run 4898136540
 | 2B backend | DONE | Migration 0012, pipelines and stages, deals, Kanban, close and reopen, deal CSV export, lead conversion with a deal, account and contact guards, deal reassignment and the tenant backfill script. |
 | 2B frontend | DONE | Pipeline settings, deals list and Kanban, create and detail pages, lead conversion with deals, and tenant-scoped navigation and cache. Browser functional and responsive layout checks passed across 1920, 1440, 1280, and 390 px. |
 | Frontend R1–R2d | DONE | Centralized design tokens (`tokens.css`), light/dark/system themes, `AppShell`, shared primitives, Deals, Leads/Contacts/Companies, Pipelines/Sources/Tags, `/dev/components` production `404`, and `v`-mode pattern fixes. |
-| Frontend R3 | NOT STARTED | Platform pages restyle (R3a: Login/Register, Dashboard, Organizations & Branches, Profile & Sessions; R3b: Users & Invites, Roles & RBAC, Audit Logs). |
+| Frontend R3a | DONE | Pattern audit (`#sourceCode`, `#roleSlug`) and restyled Login/Register, Dashboard, Organizations & Branches, and Profile & Sessions across 18 suites / 81 Jest tests and Light/Dark Chromium QA. |
+| Frontend R3b | NOT STARTED | Users & Invites, Roles & RBAC, and Audit Logs restyle. |
 | 2C | NOT STARTED | CRM Activities, Tasks & Notes (see roadmap table below). |
 | 2D | NOT STARTED | CRM Dashboard & Reports (see roadmap table below). |
 | 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
@@ -39,7 +40,7 @@ Baseline verified on 12 December 2026 at `e92a63a` on `main`. [CI run 4898136540
 
 ## Pending work
 
-- **Frontend restyle Phase 3 (R3):** R3a (Login/Register, Dashboard summary cards, Organizations & Branches, Profile & Sessions) followed by R3b (Users & Invites, Roles & RBAC, Audit Logs).
+- **Frontend restyle Phase 3b (R3b):** Users & Invites, Roles & RBAC, and Audit Logs restyle (`R3a` is complete).
 - **CRM Sub-Phases 2C & 2D:** Activities/Tasks/Notes and CRM Dashboard & Reports.
 - **Deferred beyond Phase 2:** S3 file attachments & virus scanning, dynamic custom fields, external calendar OAuth sync, two-way email sync, and weighted revenue forecasting / period snapshots.
 - **Roadmap Phases 3–13:** Phase 3 (Inventory, Procurement, Finance & Accounting), Phase 4 (HRMS, Projects, Manufacturing), Phase 5 (AI Assistant, Advanced Analytics, Mobile App, Industry Extension Packs), and Phases 6–13 (`scope not yet defined`).
@@ -167,6 +168,19 @@ R2d completed the remaining CRM configuration surfaces (`crm/settings/pipelines`
 | `97a2eb1` | Add R2d Jest tests for Pipelines and Sources/Tags loading, empty, error `Retry`, `ConfirmDialog`, and Sales Rep access denial (17 suites / 75 tests passing). | [48978636241](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48978636241) |
 | `dddba8a` | Record R2d CRM settings, `/dev/components` `404`, and Chromium QA docs/screenshots. | [48979321173](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48979321173) |
 | `e92a63a` | Audit and escape hyphens in `#sourceCode` and `#roleSlug` Chromium `v`-mode validation patterns (17 suites / 77 tests passing). | [48981365406](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48981365406) |
+
+## Frontend restyle R3a (Pattern audit, Login/Register, Dashboard, Organizations & Branches, Profile & Sessions)
+
+R3a completed the `docs/PROJECT_STATUS.md` refresh and restyled the authentication, overview, workspace/branch, and profile/session screens using the shared design system (`Breadcrumbs`, `PageHeader`, `Card`, `Badge`, `Skeleton`, `EmptyState`, `ErrorState`, `ConfirmDialog`, and `Toast`):
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `e15508a` | Update `PROJECT_STATUS.md` baseline, missing commits, Phases 2C–13 roadmap table, and pending work. | [48981704701](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48981704701) |
+| `651e626` | Restyle Login and Register pages with grouped fields, inline validation hints, and `ErrorState` banner. | [48982040838](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48982040838) |
+| `2ce5ca6` | Restyle `/dashboard` into four real-data summary cards with `Skeleton` and `ErrorState` `Retry`. | [48982347362](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48982347362) |
+| `1e899d7` | Restyle `/settings/organizations` with `EmptyState`, `Skeleton`, `ErrorState` `Retry`, `Badge`, and `Toast`. | [48982615042](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48982615042) |
+| `955136b` | Restyle `/settings/profile` with `Current Session` `Badge`, `Skeleton`, `EmptyState`, `ErrorState`, `Toast`, and `ConfirmDialog` revoke. | [48983013926](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48983013926) |
+| `000b504` | Add R3a login error/mode-reset, Dashboard, Organizations, and session revoke `ConfirmDialog` Jest tests (18 suites / 81 tests passing). | [48983474137](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48983474137) |
 
 ## Open verification risks
 
