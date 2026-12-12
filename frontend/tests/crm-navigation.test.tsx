@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import CrmLeadsPage from "@/app/(dashboard)/crm/leads/page";
 import { AppShell } from "@/components/layout/app-shell";
@@ -145,4 +145,32 @@ describe("Permission-aware CRM navigation and direct access guards", () => {
       "/dashboard"
     );
   });
+});
+
+
+it("opens and closes the mobile drawer with the same permitted navigation", () => {
+  mockPermissions(["crm:deals:read"]);
+  render(<AppShell><p>Content</p></AppShell>);
+
+  const open = screen.getByRole("button", { name: "Open navigation sidebar" });
+  expect(open).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("dialog", { name: "Navigation sidebar" })).not.toBeInTheDocument();
+
+  const dialog = document.getElementById("mobile-navigation") as HTMLDialogElement;
+  dialog.showModal = () => dialog.setAttribute("open", "");
+  dialog.close = () => {
+    dialog.removeAttribute("open");
+    fireEvent(dialog, new Event("close"));
+  };
+
+  fireEvent.click(open);
+  expect(open).toHaveAttribute("aria-expanded", "true");
+  const drawer = within(screen.getByRole("dialog", { name: "Navigation sidebar" }));
+  expect(drawer.getByRole("link", { name: "Deals" })).toBeInTheDocument();
+  expect(drawer.queryByRole("link", { name: "Pipelines" })).not.toBeInTheDocument();
+
+  fireEvent.click(drawer.getByRole("button", { name: "Close navigation sidebar" }));
+  expect(open).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("dialog", { name: "Navigation sidebar" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sign Out" })).toBeInTheDocument();
 });
