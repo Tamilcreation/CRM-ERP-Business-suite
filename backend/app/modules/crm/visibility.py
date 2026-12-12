@@ -15,6 +15,7 @@ from app.modules.crm.models import (
     CrmDeal,
     CrmEntityType,
     CrmLead,
+    CrmTask,
 )
 from app.modules.crm.schemas import CrmParentSummaryRead
 
@@ -82,6 +83,11 @@ def can_moderate_parent_child(
     """Return True when principal has manager/admin read_all scope over the parent record type."""
     _, _, _, read_all_perm, _ = _PARENT_SPEC[entity_type]
     return read_all_perm in principal.permissions
+
+
+def parent_read_all_permission(entity_type: CrmEntityType) -> str:
+    """Return the `*:read_all` permission code for a parent entity type."""
+    return _PARENT_SPEC[entity_type][3]
 
 
 def parent_label(entity_type: CrmEntityType, row: Any) -> str:
@@ -157,6 +163,20 @@ def child_parent_visible_expr(
     if not branches:
         return literal(False)
     return or_(*branches)
+
+
+def task_visible_expr(principal: TenantPrincipalContext) -> ColumnElement[bool]:
+    """SQL visibility predicate for crm_tasks: parent gate plus read_all vs own-scope."""
+    parent_gate = child_parent_visible_expr(CrmTask, principal, allow_standalone=True)
+    if "crm:tasks:read_all" in principal.permissions:
+        return parent_gate
+    return and_(
+        parent_gate,
+        or_(
+            CrmTask.assigned_to_membership_id == principal.membership_id,
+            CrmTask.created_by_membership_id == principal.membership_id,
+        ),
+    )
 
 
 async def resolve_visible_parent(

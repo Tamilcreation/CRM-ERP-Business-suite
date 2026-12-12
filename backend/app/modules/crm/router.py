@@ -51,7 +51,7 @@ from app.modules.crm.deals_service import (
     update_pipeline,
     update_stage,
 )
-from app.modules.crm.models import ActivityType, CrmEntityType
+from app.modules.crm.models import ActivityType, CrmEntityType, TaskPriority, TaskStatus
 from app.modules.crm.schemas import (
     AccountCreate,
     AccountRead,
@@ -94,6 +94,10 @@ from app.modules.crm.schemas import (
     TagAttachRequest,
     TagCreate,
     TagRead,
+    TaskActionRequest,
+    TaskCreate,
+    TaskRead,
+    TaskUpdate,
     validate_tz_aware_datetime,
 )
 from app.modules.crm.service import (
@@ -128,6 +132,15 @@ from app.modules.crm.service import (
     update_contact,
     update_lead,
     update_lead_source,
+)
+from app.modules.crm.task_service import (
+    complete_task,
+    create_task,
+    delete_task,
+    get_task,
+    list_tasks,
+    reopen_task,
+    update_task,
 )
 
 router = APIRouter(prefix="/crm", tags=["CRM"])
@@ -1335,6 +1348,160 @@ async def remove_activity(
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
     await delete_activity(db, principal=principal, activity_id=activity_id, request=request)
+    await db.commit()
+
+
+# --- Tasks ---
+
+
+@router.get("/tasks", response_model=PaginatedResponse[TaskRead])
+async def get_tasks(
+    entity_type: CrmEntityType | None = None,
+    entity_id: UUID | None = None,
+    status_filter: TaskStatus | None = Query(default=None, alias="status"),
+    priority: TaskPriority | None = None,
+    assigned_to_membership_id: UUID | None = None,
+    unassigned: bool | None = None,
+    overdue: bool | None = None,
+    due_before: Annotated[datetime, AfterValidator(validate_tz_aware_datetime)] | None = None,
+    q: str | None = Query(default=None, max_length=200),
+    sort_by: Literal["due_at", "created_at", "priority"] = "due_at",
+    sort_dir: Literal["asc", "desc"] = "asc",
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("crm:tasks:read", "crm:tasks:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> PaginatedResponse[TaskRead]:
+    _validate_parent_query_pair(entity_type, entity_id)
+    items, total = await list_tasks(
+        db,
+        principal=principal,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        status=status_filter,
+        priority=priority,
+        assigned_to_membership_id=assigned_to_membership_id,
+        unassigned=unassigned,
+        overdue=overdue,
+        due_before=due_before,
+        q=q,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        limit=limit,
+        offset=offset,
+    )
+    return PaginatedResponse(
+        items=items,
+        meta=PaginatedMeta(total=total, limit=limit, offset=offset),
+    )
+
+
+@router.post(
+    "/tasks",
+    response_model=TaskRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_task(
+    payload: TaskCreate,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("crm:tasks:create")),
+    db: AsyncSession = Depends(get_db_session),
+) -> TaskRead:
+    result = await create_task(
+        db,
+        principal=principal,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.get("/tasks/{task_id}", response_model=TaskRead)
+async def get_single_task(
+    task_id: UUID,
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("crm:tasks:read", "crm:tasks:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> TaskRead:
+    return await get_task(db, principal=principal, task_id=task_id)
+
+
+@router.patch(
+    "/tasks/{task_id}",
+    response_model=TaskRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_task(
+    task_id: UUID,
+    payload: TaskUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:tasks:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> TaskRead:
+    result = await update_task(
+        db, principal=principal, task_id=task_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/tasks/{task_id}/complete",
+    response_model=TaskRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_complete_task(
+    task_id: UUID,
+    payload: TaskActionRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:tasks:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> TaskRead:
+    result = await complete_task(
+        db, principal=principal, task_id=task_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/tasks/{task_id}/reopen",
+    response_model=TaskRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_reopen_task(
+    task_id: UUID,
+    payload: TaskActionRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:tasks:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> TaskRead:
+    result = await reopen_task(
+        db, principal=principal, task_id=task_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/tasks/{task_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_task(
+    task_id: UUID,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("crm:tasks:delete")),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_task(db, principal=principal, task_id=task_id, request=request)
     await db.commit()
 
 

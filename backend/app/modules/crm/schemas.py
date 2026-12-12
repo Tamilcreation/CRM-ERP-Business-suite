@@ -12,11 +12,19 @@ from pydantic import (
     StringConstraints,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 from pydantic_core import PydanticCustomError
 
 from app.common.schemas import BaseSchema
-from app.modules.crm.models import AccountStatus, ActivityType, CrmEntityType, LeadStatus
+from app.modules.crm.models import (
+    AccountStatus,
+    ActivityType,
+    CrmEntityType,
+    LeadStatus,
+    TaskPriority,
+    TaskStatus,
+)
 
 MAX_ACTIVE_STAGES_PER_PIPELINE = 50
 Money = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
@@ -666,6 +674,90 @@ class ActivityRead(BaseSchema):
     outcome: str | None
     occurred_at: datetime
     duration_minutes: int | None
+    version: int
+    parent: CrmParentSummaryRead | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class TaskCreate(Crm2CRequest):
+    entity_type: CrmEntityType | None = None
+    entity_id: UUID | None = None
+    title: TaskTitle
+    description: str | None = Field(default=None, max_length=10000)
+    status: Literal[TaskStatus.OPEN, TaskStatus.IN_PROGRESS] = TaskStatus.OPEN
+    priority: TaskPriority = TaskPriority.MEDIUM
+    due_at: datetime | None = None
+    assigned_to_membership_id: UUID | None = None
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _clean_description(cls, v: Any) -> Any:
+        return _strip_optional_text(v, max_length=10000)
+
+    @field_validator("due_at")
+    @classmethod
+    def _check_due_at(cls, v: datetime | None) -> datetime | None:
+        return None if v is None else validate_tz_aware_datetime(v)
+
+    @model_validator(mode="after")
+    def _validate_parent_pair(self) -> "TaskCreate":
+        if (self.entity_type is None) != (self.entity_id is None):
+            raise ValueError(
+                "entity_type and entity_id must either both be provided or both be omitted."
+            )
+        return self
+
+
+class TaskUpdate(Crm2CRequest):
+    title: TaskTitle | None = None
+    description: str | None = Field(default=None, max_length=10000)
+    status: Literal[TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.CANCELLED] | None = None
+    priority: TaskPriority | None = None
+    due_at: datetime | None = None
+    assigned_to_membership_id: UUID | None = None
+    expected_version: int = Field(ge=1)
+
+    @field_validator("title", "status", "priority", "expected_version", mode="before")
+    @classmethod
+    def _non_null_required(cls, v: Any) -> Any:
+        return _reject_explicit_null(v)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _clean_description(cls, v: Any) -> Any:
+        return _strip_optional_text(v, max_length=10000)
+
+    @field_validator("due_at")
+    @classmethod
+    def _check_due_at(cls, v: datetime | None) -> datetime | None:
+        return None if v is None else validate_tz_aware_datetime(v)
+
+
+class TaskActionRequest(Crm2CRequest):
+    expected_version: int = Field(ge=1)
+
+
+class TaskRead(BaseSchema):
+    id: UUID
+    tenant_id: UUID
+    lead_id: UUID | None
+    account_id: UUID | None
+    contact_id: UUID | None
+    deal_id: UUID | None
+    assigned_to_membership_id: UUID | None
+    created_by_membership_id: UUID | None
+    completed_by_membership_id: UUID | None
+    title: str
+    description: str | None
+    status: str
+    priority: str
+    due_at: datetime | None
+    completed_at: datetime | None
+    is_overdue: bool = False
     version: int
     parent: CrmParentSummaryRead | None = None
     created_at: datetime
