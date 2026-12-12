@@ -63,13 +63,12 @@ export default function CrmLeadDetailPage() {
   const canClaim = hasPermission("crm:leads:claim");
   const canAssign = hasPermission("crm:leads:assign");
   const canConvert = hasPermission("crm:leads:convert");
-  const canManageTags = hasPermission("crm:tags:manage");
   const canReadAccounts = hasPermission("crm:accounts:read");
 
   const leadQuery = useLead(leadId, Boolean(leadId && canRead));
   const sourcesQuery = useLeadSources(true, canRead);
   const entityTagsQuery = useEntityTags("lead", leadId, Boolean(leadId && canRead));
-  const allTagsQuery = useCrmTags(canRead && canManageTags);
+  const allTagsQuery = useCrmTags(canRead && canUpdate);
   const accountsQuery = useAccounts({ limit: 100, offset: 0 }, canRead && canReadAccounts);
   const ownersQuery = useCrmOwners(canRead);
 
@@ -473,7 +472,7 @@ export default function CrmLeadDetailPage() {
                     ))
                   )}
                 </div>
-                {canManageTags && !isConverted ? (
+                {canUpdate && !isConverted ? (
                   <form onSubmit={handleAttachTag} className="flex flex-wrap items-end gap-2">
                     <div className="space-y-1">
                       <Label htmlFor="attachLeadTag" className="text-xs">

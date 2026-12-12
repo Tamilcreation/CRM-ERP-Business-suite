@@ -52,6 +52,7 @@ export function LeadForm({
   const router = useRouter();
   const { hasPermission } = useAuth();
 
+  const canReadLead = hasPermission("crm:leads:read");
   const canAssignLead = hasPermission("crm:leads:assign");
   const sourcesQuery = useLeadSources(mode === "edit", true);
   const ownersQuery = useCrmOwners(canAssignLead);
@@ -122,7 +123,7 @@ export function LeadForm({
         });
         return;
       }
-      router.push(`/crm/leads/${created.id}`);
+      if (canReadLead) router.push(`/crm/leads/${created.id}`);
     } catch (error) {
       if (error instanceof ApiClientError && error.status === 409) {
         setDuplicateConflict(true);
@@ -182,6 +183,10 @@ export function LeadForm({
     } else {
       void submitEdit();
     }
+  }
+
+  if (mode === "create" && createMutation.isSuccess && !canReadLead && !createdWarnings) {
+    return <p className="crm-surface" role="status">Lead created.</p>;
   }
 
   if (createdWarnings) {

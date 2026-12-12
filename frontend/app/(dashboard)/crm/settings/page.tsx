@@ -27,10 +27,9 @@ export default function CrmSettingsPage() {
   const { context, hasPermission } = useAuth();
   const canManageSources = hasPermission("crm:lead_sources:manage");
   const canManageTags = hasPermission("crm:tags:manage");
-  const canReadLists = hasPermission("crm:leads:read");
 
-  const sourcesQuery = useLeadSources(true, canManageSources && canReadLists);
-  const tagsQuery = useCrmTags(canManageTags && canReadLists);
+  const sourcesQuery = useLeadSources(true, canManageSources);
+  const tagsQuery = useCrmTags(canManageTags);
 
   const createSourceMutation = useCreateLeadSource();
   const updateSourceMutation = useUpdateLeadSource();
@@ -160,13 +159,6 @@ export default function CrmSettingsPage() {
         </div>
       ) : null}
 
-      {!canReadLists ? (
-        <div className="crm-alert-warning text-sm" role="status">
-          Listing existing sources and tags requires <code className="font-mono">crm:leads:read</code>.
-          Creation actions remain available below.
-        </div>
-      ) : null}
-
       <div className="grid gap-6 lg:grid-cols-2">
         {canManageSources ? (
           <section className="crm-surface space-y-4" aria-label="Lead Sources Management">
@@ -207,56 +199,54 @@ export default function CrmSettingsPage() {
               </div>
             </form>
 
-            {canReadLists ? (
-              <div className="space-y-2 border-t pt-3">
-                {sourcesQuery.isLoading ? (
-                  <p className="text-sm text-muted-foreground">Loading lead sources...</p>
-                ) : (sourcesQuery.data ?? []).length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No lead sources defined.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {(sourcesQuery.data ?? []).map((source) => (
-                      <li
-                        key={source.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
-                      >
-                        <div>
-                          <p className="font-medium">{source.name}</p>
-                          <p className="font-mono text-xs text-muted-foreground">
-                            {source.code}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <CrmStatusBadge
-                            status={source.is_active ? "active" : "inactive"}
-                            context="Lead source"
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              void handleToggleSource(source.id, source.is_active)
-                            }
-                          >
-                            {source.is_active ? "Deactivate" : "Activate"}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="destructive"
-                            size="sm"
-                            aria-label={`Delete source ${source.name}`}
-                            onClick={() => void handleDeleteSource(source.id, source.name)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ) : null}
+            <div className="space-y-2 border-t pt-3">
+              {sourcesQuery.isLoading ? (
+                <p className="text-sm text-muted-foreground">Loading lead sources...</p>
+              ) : (sourcesQuery.data ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">No lead sources defined.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {(sourcesQuery.data ?? []).map((source) => (
+                    <li
+                      key={source.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+                    >
+                      <div>
+                        <p className="font-medium">{source.name}</p>
+                        <p className="font-mono text-xs text-muted-foreground">
+                          {source.code}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <CrmStatusBadge
+                          status={source.is_active ? "active" : "inactive"}
+                          context="Lead source"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            void handleToggleSource(source.id, source.is_active)
+                          }
+                        >
+                          {source.is_active ? "Deactivate" : "Activate"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          aria-label={`Delete source ${source.name}`}
+                          onClick={() => void handleDeleteSource(source.id, source.name)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </section>
         ) : null}
 
@@ -303,35 +293,33 @@ export default function CrmSettingsPage() {
               </div>
             </form>
 
-            {canReadLists ? (
-              <div className="space-y-2 border-t pt-3">
-                {tagsQuery.isLoading ? (
-                  <p className="text-sm text-muted-foreground">Loading tags...</p>
-                ) : (tagsQuery.data ?? []).length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No CRM tags created yet.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {(tagsQuery.data ?? []).map((tag) => (
-                      <li
-                        key={tag.id}
-                        className="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+            <div className="space-y-2 border-t pt-3">
+              {tagsQuery.isLoading ? (
+                <p className="text-sm text-muted-foreground">Loading tags...</p>
+              ) : (tagsQuery.data ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">No CRM tags created yet.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {(tagsQuery.data ?? []).map((tag) => (
+                    <li
+                      key={tag.id}
+                      className="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+                    >
+                      <CrmTagChip tag={tag} />
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        aria-label={`Delete tag ${tag.name}`}
+                        onClick={() => void handleDeleteTag(tag.id, tag.name)}
                       >
-                        <CrmTagChip tag={tag} />
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="sm"
-                          aria-label={`Delete tag ${tag.name}`}
-                          onClick={() => void handleDeleteTag(tag.id, tag.name)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ) : null}
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </section>
         ) : null}
       </div>

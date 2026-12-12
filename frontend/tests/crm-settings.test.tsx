@@ -152,7 +152,6 @@ describe("CRM Lead Sources & Tags management page", () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     renderWithClient(<CrmSettingsPage />, [
-      "crm:leads:read",
       "crm:lead_sources:manage",
       "crm:tags:manage",
     ]);

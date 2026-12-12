@@ -23,6 +23,7 @@ function NewDeal() {
   const cache = useQueryClient();
   const tenant = useActiveTenantId();
   const { hasPermission } = useAuth();
+  const canReadDeals = hasPermission("crm:deals:read") || hasPermission("crm:deals:read_all");
   const pipelines = usePipelines(true);
   const intent = useRef<{ signature: string; key: string } | null>(null);
   const create = useMutation({
@@ -33,13 +34,18 @@ function NewDeal() {
     },
     onSuccess: async (deal) => {
       await cache.invalidateQueries({ queryKey: crmQueryKeys.tenantRoot(tenant) });
-      router.push(`/crm/deals/${deal.id}`);
+      if (canReadDeals) router.push(`/crm/deals/${deal.id}`);
     },
   });
   return <div className="space-y-4">
     <PageHeader title="New deal" />
     <DealFeedback error={create.error ?? pipelines.error} />
-    <form className="crm-surface space-y-4" onSubmit={(event) => {
+    {create.isSuccess && !canReadDeals ? (
+      <section className="crm-surface space-y-3">
+        <p role="status">Deal created.</p>
+        <Button onClick={() => { intent.current = null; create.reset(); }}>Create another deal</Button>
+      </section>
+    ) : <form className="crm-surface space-y-4" onSubmit={(event) => {
       event.preventDefault();
       if (create.isPending) return;
       const data = new FormData(event.currentTarget);
@@ -52,11 +58,11 @@ function NewDeal() {
       <fieldset className="space-y-4" disabled={create.isPending}>
         <PipelineFields pipelines={pipelines.data ?? []} />
         <DealValueFields />
-        <DealEntityFields canAssign={hasPermission("crm:deals:assign")} canReadAccounts={hasPermission("crm:accounts:read") || hasPermission("crm:accounts:read_all")}
-          canReadContacts={hasPermission("crm:contacts:read") || hasPermission("crm:contacts:read_all")} />
+        <DealEntityFields canAssign={hasPermission("crm:deals:assign")} canReadAccounts={hasPermission("crm:accounts:read")}
+          canReadContacts={hasPermission("crm:contacts:read")} />
         <Button disabled={!pipelines.data?.length}>Create deal</Button>
       </fieldset>
-    </form>
+    </form>}
   </div>;
 }
 

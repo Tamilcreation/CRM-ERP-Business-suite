@@ -165,7 +165,7 @@ describe("CRM Lead form 409 duplicate and validation handling", () => {
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    renderWithAuth(<NewLeadPage />, ["crm:leads:create"]);
+    renderWithAuth(<NewLeadPage />, ["crm:leads:create", "crm:leads:read"]);
 
     expect(screen.queryByLabelText("Assign Owner")).not.toBeInTheDocument();
 
@@ -240,7 +240,7 @@ describe("CRM Lead form 409 duplicate and validation handling", () => {
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    renderWithAuth(<NewLeadPage />, ["crm:leads:create", "crm:leads:assign"]);
+    renderWithAuth(<NewLeadPage />, ["crm:leads:create", "crm:leads:assign", "crm:leads:read"]);
 
     expect(screen.getByLabelText("Assign Owner")).toBeInTheDocument();
 
@@ -315,7 +315,7 @@ describe("CRM Lead form 409 duplicate and validation handling", () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     renderWithAuth(<LeadForm mode="edit" initialLead={initialLead} />, [
-      "crm:leads:update",
+      "crm:leads:update", "crm:leads:read",
       "crm:leads:assign",
     ]);
 

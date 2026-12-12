@@ -37,8 +37,7 @@ function DealDetail({ id }: { id: string }) {
   const pipelines = usePipelines();
   const attached = useEntityTags("deal", id);
   const canEdit = hasPermission("crm:deals:update");
-  const canAttachTag = canEdit && hasPermission("crm:tags:manage");
-  const tags = useCrmTags(canAttachTag);
+  const tags = useCrmTags(canEdit);
   const write = useCrmWrite();
   const [closing, setClosing] = useState<"won" | "lost" | null>(null);
   const [tag, setTag] = useState("");
@@ -46,8 +45,8 @@ function DealDetail({ id }: { id: string }) {
   const pipeline = pipelines.data?.find((p) => p.id === deal?.pipeline_id);
   const stage = pipeline?.stages.find((s) => s.id === deal?.stage_id);
   const openStages = pipeline?.stages.filter((s) => !s.is_closed) ?? [];
-  const canReadAccounts = hasPermission("crm:accounts:read") || hasPermission("crm:accounts:read_all");
-  const canReadContacts = hasPermission("crm:contacts:read") || hasPermission("crm:contacts:read_all");
+  const canReadAccounts = hasPermission("crm:accounts:read");
+  const canReadContacts = hasPermission("crm:contacts:read");
   const reload = () => { write.reset(); void query.refetch(); void pipelines.refetch(); };
   return <div className="space-y-4">
     <PageHeader title={deal?.title ?? "Deal"} description={stage?.name} />
@@ -121,7 +120,7 @@ function DealDetail({ id }: { id: string }) {
               onClick={() => write.mutate({ path: `/tags/attach?${new URLSearchParams({ entity_type: "deal", entity_id: id, tag_id: item.id })}`, method: "DELETE" })}>×</button>}
           </span>)}
         </div>
-        {canAttachTag && <form onSubmit={(event) => {
+        {canEdit && <form onSubmit={(event) => {
           event.preventDefault();
           write.mutate({ path: "/tags/attach", method: "POST", body: { entity_type: "deal", entity_id: id, tag_id: tag } }, { onSuccess: () => setTag("") });
         }}>

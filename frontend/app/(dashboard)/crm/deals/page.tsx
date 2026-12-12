@@ -237,7 +237,7 @@ function BoardColumn({ column, tenant, pipeline, filters, revision, stages, drag
 function CardReferences({ deal }: { deal: Deal }) {
   const { hasPermission } = useAuth();
   const account = useAccount(deal.account_id ?? "",
-    hasPermission("crm:accounts:read") || hasPermission("crm:accounts:read_all"));
+    hasPermission("crm:accounts:read"));
   const owners = useCrmOwners();
   const tags = useEntityTags("deal", deal.id);
   const owner = owners.data?.find((item) => item.id === deal.owner_membership_id);

@@ -34,8 +34,8 @@ function json(body: unknown, status = 200) {
   return { ok: status < 400, status, json: async () => body } as Response;
 }
 
-function setup(page: ReactElement, extra: string[] = []) {
-  const allowed = [...permissions, ...extra];
+function setup(page: ReactElement, extra: string[] = [], basePermissions = permissions) {
+  const allowed = [...basePermissions, ...extra];
   jest.mocked(useAuth).mockReturnValue({
     context: { active_organization: { id: "org-a" } },
     hasPermission: (name: string) => allowed.includes(name),
@@ -169,4 +169,53 @@ it("shows the API guard when a manager archives a default pipeline", async () =>
   fireEvent.change(screen.getByLabelText("Pipeline"), { target: { value: "p1" } });
   fireEvent.click(screen.getByRole("button", {name: "Archive pipeline"}));
   expect(await screen.findByText(message)).toBeInTheDocument();
+});
+
+
+it("creates a deal with only deal-create permission and stays on the confirmation", async () => {
+  Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: randomUUID });
+  const request = mockApi((url, init) => url.endsWith("/crm/deals") && init?.method === "POST"
+    ? json(deal, 201) : undefined);
+  setup(<NewDealPage />, [], ["crm:deals:create"]);
+  expect(await screen.findByRole("option", {name: "Discovery"})).toBeInTheDocument();
+  expect(screen.queryByRole("combobox", {name: "Owner"})).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Stage"), {target: {value: "s1"}});
+  fireEvent.change(screen.getByLabelText("Deal title"), {target: {value: deal.title}});
+  fireEvent.click(screen.getByRole("button", {name: "Create deal"}));
+  expect(await screen.findByText("Deal created.")).toBeInTheDocument();
+  expect(push).not.toHaveBeenCalled();
+  expect(request.mock.calls.some(([url]) => String(url).includes("/crm/owners"))).toBe(false);
+});
+
+it("filters deals by owner with only the deal read-all permission", async () => {
+  const request = mockApi((url) => {
+    if (url.includes("/kanban")) return json({ pipeline, columns: [] });
+    if (url.includes("/crm/deals?")) return json({ items: [], meta: {total: 0, offset: 0, limit: 25} });
+  });
+  setup(<DealsPage />, [], ["crm:deals:read_all"]);
+  expect(await screen.findByRole("option", {name: "Deal owner"})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name: "List"}));
+  fireEvent.change(screen.getByLabelText("Owner"), {target: {value: "m1"}});
+  await waitFor(() => expect(request.mock.calls.some(([url]) => {
+    const endpoint = new URL(String(url), "http://localhost");
+    return endpoint.pathname.endsWith("/crm/deals") && endpoint.searchParams.get("owner_membership_id") === "m1";
+  })).toBe(true));
+  expect(screen.queryByRole("button", {name: "New deal"})).not.toBeInTheDocument();
+});
+
+it("attaches an existing deal tag with record update permission", async () => {
+  const request = mockApi((url, init) => {
+    if (url.endsWith("/deals/d1")) return json(deal);
+    if (url.endsWith("/crm/tags/attach") && init?.method === "POST") return json(null, 204);
+    if (url.endsWith("/crm/tags")) return json([{id: "t1", name: "Priority"}]);
+  });
+  setup(<DealPage />);
+  await screen.findByRole("option", {name: "Priority"});
+  fireEvent.change(screen.getByLabelText("Tag"), {target: {value: "t1"}});
+  fireEvent.click(screen.getByRole("button", {name: "Attach tag"}));
+  await waitFor(() => {
+    const attach = request.mock.calls.find(([url, init]) =>
+      String(url).endsWith("/crm/tags/attach") && init?.method === "POST");
+    expect(JSON.parse(String(attach?.[1]?.body))).toEqual({entity_type: "deal", entity_id: "d1", tag_id: "t1"});
+  });
 });
