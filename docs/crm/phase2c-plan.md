@@ -307,14 +307,14 @@ Define a dedicated SQLAlchemy visibility predicate helper in `visibility.py` (or
 - Every `PATCH` schema (`ActivityUpdate`, `TaskUpdate`, `NoteUpdate`):
   - Uses `payload.model_fields_set` via `apply_patch_fields` (`common.py`) so explicitly sent `null` clears nullable fields (`summary`, `outcome`, `duration_minutes`, `description`, `due_at`, `assigned_to_membership_id`), while omitted fields remain unchanged.
   - Uses `_reject_explicit_null` validator on non-nullable fields (`subject`, `activity_type`, `occurred_at`, `body`, `title`, `priority`, `status`, `expected_version`).
-  - **Requires `expected_version: int = Field(ge=1)`** on every mutation endpoint (`PATCH`, `/complete`, `/reopen`) — returning `409 Conflict` if mismatched.
+  - **Requires `expected_version: int = Field(ge=1)`** on `PATCH`, `/complete`, and `/reopen`. A mismatched version returns `409 Conflict`. `DELETE` and bulk reassignment have no version precondition by design.
 - Pagination bounds aligned with [crm/router.py](file:///C:/Business-Suite/backend/app/modules/crm/router.py) & CRM services:
   - `limit: int = Query(default=50, ge=1, le=100)` (`default=25, ge=1, le=100` for `/crm/timeline`)
   - `offset: int = Query(default=0, ge=0, le=2**63 - 1)`
   - Returns standard `PaginatedResponse[T]` (`items`, `meta: PaginatedMeta`).
 - `Idempotency-Key` header:
   - **Optional** on `POST /crm/activities`, `POST /crm/tasks`, and `POST /crm/notes` (matching `POST /crm/deals` in 2B). UI forms always send `Idempotency-Key: crypto.randomUUID()` per submit action.
-  - Scopes: `crm.activity.create`, `crm.task.create`, `crm.note.create` backed by `idempotency_keys` (`FORCE RLS`, `24h` TTL, hourly Celery cleanup). Same key + same payload replays `201`; different payload returns `422`; in-flight concurrent returns `409`.
+  - Scopes: `crm.activity.create`, `crm.task.create`, `crm.note.create` backed by `idempotency_keys` (`FORCE RLS`, `24h` TTL, hourly Celery cleanup). Same key and same payload replays `201`. A different payload returns `422`, and an in-flight request returns `409`. Before returning a stored response, check current parent visibility. An inaccessible parent returns the standard `404` without cached content. A standalone task has no parent to check. Omitting a task assignee and sending explicit null are different payloads.
 
 ### 5.2 Endpoint Catalog (`/api/v1/crm/...`)
 
@@ -387,7 +387,7 @@ All audit writes pass through `_bounded_metadata_dict` / `sanitize_metadata` in 
 ### 7.3 Task Reassignment & Member Deactivation
 - **Single-Task Reassignment:** Setting `assigned_to_membership_id` to a different member (on create or `PATCH`) requires `crm:tasks:assign`, validates active tenant membership via `_validate_active_membership`, verifies parent visibility for assignee (see Open Decision 3), increments `version`, and emits `crm.task.assigned`.
 - **Clearing Assignee:** Sending `assigned_to_membership_id: null` in `PATCH` clears assignee via `model_fields_set` (requires `crm:tasks:assign` or creator/manager scope).
-- **Bulk Reassignment:** `POST /api/v1/crm/ownership/reassign` supports `entity_type="task"`, requires `crm:tasks:assign`, validates target active member, locks rows `ORDER BY id ASC FOR UPDATE`, sets `assigned_to_membership_id`, increments `version += 1`, emits `crm.ownership.bulk_reassigned`.
+- **Bulk Reassignment:** `POST /api/v1/crm/ownership/reassign` supports `entity_type="task"`, requires `crm:tasks:assign`, validates target active member, locks rows `ORDER BY id ASC FOR UPDATE`, sets `assigned_to_membership_id`, increments `version += 1`, emits `crm.ownership.bulk_reassigned`. Every requested ID must exist in the caller's tenant and pass record visibility, including parent and task-level scope for tasks. A hidden, unknown, foreign-tenant or soft-deleted ID returns the same `404` before any row changes. Visible completed and cancelled tasks are skipped, as are visible converted leads.
 - **Assignee Deactivation (Completes Section C):** Extending `unassign_crm_records_for_membership` in [crm/service.py](file:///C:/Business-Suite/backend/app/modules/crm/service.py#L1795-L1870) inside the same transaction as `PATCH /memberships/{id}`:
   ```sql
   UPDATE crm_tasks
