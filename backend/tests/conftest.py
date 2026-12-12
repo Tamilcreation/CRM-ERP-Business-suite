@@ -701,3 +701,49 @@ def check_bulk_crm_visibility(crm_permission_scenario):
             assert success.json()["updated_count"] == 1
 
     return check
+
+
+@pytest.fixture
+def check_crm_2c_replay_visibility(crm_permission_scenario):
+    from contextlib import aclosing
+
+    async def check(admin):
+        async with aclosing(crm_permission_scenario(admin, permission="crm:tasks:assign")) as setup:
+            csrf, clients, _, _, _, _, _ = await anext(setup)
+            rep = clients["sales_rep"]
+            base = "/api/v1/crm"
+            deal = await rep.post(f"{base}/deals", json={"title": "Replay deal"}, headers=csrf(rep))
+            assert deal.status_code == 201, deal.text
+            deal_id = deal.json()["id"]
+            creates = {
+                "notes": {"body": "Previously visible note"},
+                "activities": {"activity_type": "call", "subject": "Previously visible call"},
+                "tasks": {"title": "Previously visible task"},
+            }
+            for path, data in creates.items():
+                data.update(entity_type="deal", entity_id=deal_id)
+                headers = {**csrf(rep), "Idempotency-Key": f"{path}-{uuid4()}"}
+                original = await rep.post(f"{base}/{path}", json=data, headers=headers)
+                assert original.status_code == 201, original.text
+                replay = await rep.post(f"{base}/{path}", json=data, headers=headers)
+                assert replay.status_code == 201, replay.text
+                assert replay.json() == original.json()
+                data["key"] = headers["Idempotency-Key"]
+
+            moved = await admin.patch(
+                f"{base}/deals/{deal_id}",
+                json={"expected_version": 1, "owner_membership_id": None},
+                headers=csrf(admin),
+            )
+            assert moved.status_code == 200, moved.text
+            for path, data in creates.items():
+                key = data.pop("key")
+                replay = await rep.post(
+                    f"{base}/{path}", json=data, headers={**csrf(rep), "Idempotency-Key": key}
+                )
+                fresh = await rep.post(f"{base}/{path}", json=data, headers=csrf(rep))
+                assert replay.status_code == fresh.status_code == 404
+                for field in ("code", "message", "details"):
+                    assert replay.json()["error"][field] == fresh.json()["error"][field]
+
+    return check

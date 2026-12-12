@@ -438,3 +438,10 @@ async def test_bulk_reassignment_checks_each_requested_record(
 ) -> None:
     client, factory = crm2c_lc_client
     await check_bulk_crm_visibility(client, factory, live=False)
+
+
+async def test_crm_create_rechecks_parent_visibility_on_replay(
+    crm2c_lc_client, check_crm_2c_replay_visibility
+) -> None:
+    client, _ = crm2c_lc_client
+    await check_crm_2c_replay_visibility(client)

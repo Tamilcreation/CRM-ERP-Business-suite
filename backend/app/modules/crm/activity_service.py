@@ -227,6 +227,13 @@ async def create_note(
             payload=payload.model_dump(mode="json"),
         )
         if replay is not None:
+            await resolve_visible_parent(
+                session,
+                principal,
+                entity_type=payload.entity_type,
+                entity_id=payload.entity_id,
+                lock_mode="share",
+            )
             return NoteRead.model_validate(replay.body)
 
     _, parent_summary = await validate_parent_for_child_write(
@@ -479,6 +486,13 @@ async def create_activity(
             payload=payload.model_dump(mode="json"),
         )
         if replay is not None:
+            await resolve_visible_parent(
+                session,
+                principal,
+                entity_type=payload.entity_type,
+                entity_id=payload.entity_id,
+                lock_mode="share",
+            )
             return ActivityRead.model_validate(replay.body)
 
     _, parent_summary = await validate_parent_for_child_write(

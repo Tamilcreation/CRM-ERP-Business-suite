@@ -37,3 +37,9 @@ async def test_bulk_reassignment_checks_each_requested_record_live(
     crm_2c_live_client, check_bulk_crm_visibility
 ) -> None:
     await check_bulk_crm_visibility(crm_2c_live_client, get_session_factory(), live=True)
+
+
+async def test_crm_create_rechecks_parent_visibility_on_replay_live(
+    crm_2c_live_client, check_crm_2c_replay_visibility
+) -> None:
+    await check_crm_2c_replay_visibility(crm_2c_live_client)
