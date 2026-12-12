@@ -71,6 +71,7 @@ from app.modules.crm.visibility import (
     apply_crm_visibility_filter,
     extract_parent_ref,
     parent_read_all_permission,
+    task_visible_expr,
 )
 from app.modules.rbac.service import get_membership_effective_permissions
 from app.modules.users.models import (
@@ -1945,82 +1946,51 @@ async def bulk_reassign_ownership(
     )
 
     unique_ids = sorted(set(payload.entity_ids), key=str)
-    locked_rows: list[CrmLead | CrmAccount | CrmContact | CrmDeal | CrmTask]
-    if payload.entity_type == "lead":
-        locked_rows = list(
-            (
-                await session.execute(
-                    select(CrmLead)
-                    .where(
-                        CrmLead.tenant_id == tenant_id,
-                        CrmLead.id.in_(unique_ids),
-                        CrmLead.deleted_at.is_(None),
-                        CrmLead.status != LeadStatus.CONVERTED.value,
-                    )
-                    .order_by(CrmLead.id.asc())
-                    .with_for_update()
-                )
-            )
-            .scalars()
-            .all()
+    if payload.entity_type == "task":
+        model = CrmTask
+        stmt = select(model).where(task_visible_expr(principal))
+    else:
+        model, _, _, read_all_permission, allow_unassigned = _PARENT_SPEC[
+            CrmEntityType(payload.entity_type)
+        ]
+        stmt = apply_crm_visibility_filter(
+            select(model),
+            model,
+            principal,
+            read_all_permission=read_all_permission,
+            allow_unassigned=allow_unassigned,
         )
-    elif payload.entity_type == "account":
-        locked_rows = list(
-            (
-                await session.execute(
-                    select(CrmAccount)
-                    .where(
-                        CrmAccount.tenant_id == tenant_id,
-                        CrmAccount.id.in_(unique_ids),
-                        CrmAccount.deleted_at.is_(None),
-                    )
-                    .order_by(CrmAccount.id.asc())
-                    .with_for_update()
-                )
-            )
-            .scalars()
-            .all()
+    stmt = (
+        stmt.where(
+            model.tenant_id == tenant_id,
+            model.id.in_(unique_ids),
+            model.deleted_at.is_(None),
         )
-    elif payload.entity_type == "contact":
-        locked_rows = list(
-            (
-                await session.execute(
-                    select(CrmContact)
-                    .where(
-                        CrmContact.tenant_id == tenant_id,
-                        CrmContact.id.in_(unique_ids),
-                        CrmContact.deleted_at.is_(None),
-                    )
-                    .order_by(CrmContact.id.asc())
-                    .with_for_update()
-                )
-            )
-            .scalars()
-            .all()
-        )
-    elif payload.entity_type == "task":
-        task_rows = list(
-            (
-                await session.execute(
-                    select(CrmTask)
-                    .where(
-                        CrmTask.tenant_id == tenant_id,
-                        CrmTask.id.in_(unique_ids),
-                        CrmTask.deleted_at.is_(None),
-                        CrmTask.status.in_((TaskStatus.OPEN.value, TaskStatus.IN_PROGRESS.value)),
-                    )
-                    .order_by(CrmTask.id.asc())
-                    .with_for_update()
-                )
-            )
-            .scalars()
-            .all()
-        )
+        .order_by(model.id.asc())
+        .with_for_update()
+    )
+    visible_rows = (await session.scalars(stmt)).all()
+    if len(visible_rows) != len(unique_ids):
+        raise NotFoundError("One or more CRM records not found.")
+
+    # Visible terminal records retain their existing skip behavior.
+    locked_rows = []
+    for row in visible_rows:
+        if isinstance(row, CrmLead) and row.status == LeadStatus.CONVERTED.value:
+            continue
+        if isinstance(row, CrmTask) and row.status not in (
+            TaskStatus.OPEN.value,
+            TaskStatus.IN_PROGRESS.value,
+        ):
+            continue
+        locked_rows.append(row)
+
+    if payload.entity_type == "task":
         _, target_perms = await get_membership_effective_permissions(
             session, tenant_id=tenant_id, membership_id=payload.target_owner_membership_id
         )
-        for task_row in task_rows:
-            ref = extract_parent_ref(task_row)
+        for row in locked_rows:
+            ref = extract_parent_ref(row)
             if ref is None:
                 continue
             parent_model = _PARENT_SPEC[ref[0]][0]
@@ -2040,25 +2010,6 @@ async def bulk_reassign_ownership(
                 raise BadRequestError(
                     "Target assignee cannot access one or more linked CRM records."
                 )
-        locked_rows = list(task_rows)
-    else:
-        locked_rows = list(
-            (
-                await session.execute(
-                    select(CrmDeal)
-                    .where(
-                        CrmDeal.tenant_id == tenant_id,
-                        CrmDeal.id.in_(unique_ids),
-                        CrmDeal.deleted_at.is_(None),
-                    )
-                    .order_by(CrmDeal.id.asc())
-                    .with_for_update()
-                )
-            )
-            .scalars()
-            .all()
-        )
-
     for row in locked_rows:
         if isinstance(row, CrmTask):
             row.assigned_to_membership_id = payload.target_owner_membership_id

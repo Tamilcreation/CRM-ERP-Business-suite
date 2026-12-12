@@ -304,7 +304,7 @@ def check_deal_owner_patch():
 def crm_permission_scenario():
     """Build tenant members with built-in and single-permission roles through the API."""
 
-    async def setup(admin, *, permission):
+    async def setup(admin, *, permission=None, permissions=None):
         from contextlib import AsyncExitStack
 
         from app.core.email import clear_sent_invitation_emails, get_sent_invitation_emails
@@ -344,7 +344,11 @@ def crm_permission_scenario():
         assert org.status_code == 201, org.text
         custom = await admin.post(
             f"{base}/roles",
-            json={"name": "Single permission", "slug": "single", "permission_codes": [permission]},
+            json={
+                "name": "Custom permissions",
+                "slug": "single",
+                "permission_codes": permissions if permissions is not None else [permission],
+            },
             headers=csrf(admin),
         )
         assert custom.status_code == 201, custom.text
@@ -562,5 +566,138 @@ def check_crm_owner_permission(crm_permission_scenario):
             owners = await clients["single"].get(f"{base}/owners")
             assert owners.status_code == 200
             assert rep_id not in {row["id"] for row in owners.json()}
+
+    return check
+
+
+@pytest.fixture
+def check_bulk_crm_visibility(crm_permission_scenario):
+    """Apply the same atomicity and visibility assertions to SQLite and PostgreSQL."""
+    from contextlib import aclosing
+
+    async def check(admin, factory, *, live):
+        permissions = [
+            "crm:tasks:assign",
+            "crm:tasks:read",
+            "crm:deals:assign",
+            "crm:deals:read",
+            "crm:leads:assign",
+            "crm:leads:read",
+            "crm:accounts:assign",
+            "crm:accounts:read",
+            "crm:contacts:read",
+        ]
+        async with aclosing(crm_permission_scenario(admin, permissions=permissions)) as setup:
+            csrf, clients, members, tenant_id, _, _, _ = await anext(setup)
+            caller = clients["single"]
+            rep = clients["sales_rep"]
+            base = "/api/v1/crm"
+            target = next(
+                item["id"]
+                for item in (await admin.get(f"{base}/owners")).json()
+                if item["id"] not in members.values()
+            )
+
+            async def create(path, fields):
+                response = await admin.post(f"{base}/{path}", json=fields, headers=csrf(admin))
+                assert response.status_code == 201, response.text
+                return response.json()["id"]
+
+            async def bulk(kind, *ids):
+                return await caller.post(
+                    f"{base}/ownership/reassign",
+                    json={
+                        "entity_type": kind,
+                        "entity_ids": ids,
+                        "target_owner_membership_id": target,
+                    },
+                    headers=csrf(caller),
+                )
+
+            def error_details(response):
+                error = response.json()["error"]
+                return error["code"], error["message"], error["details"]
+
+            orgs = await admin.get("/api/v1/organizations")
+            assert orgs.status_code == 200, orgs.text
+            foreign_id = next(org["id"] for org in orgs.json()["items"] if org["id"] != tenant_id)
+            for org_id in (foreign_id, tenant_id):
+                switched = await admin.post(
+                    "/api/v1/auth/switch-organization",
+                    json={"organization_id": org_id},
+                    headers=csrf(admin),
+                )
+                assert switched.status_code == 200, switched.text
+                if org_id == foreign_id:
+                    foreign_task = await create("tasks", {"title": "Other tenant task"})
+
+            missing_id = str(uuid4())
+            for kind, path, fields in (
+                ("lead", "leads", {"first_name": "Bulk", "last_name": "Lead"}),
+                ("account", "accounts", {"name": "Bulk Account"}),
+                ("contact", "contacts", {"first_name": "Bulk", "last_name": "Contact"}),
+                ("deal", "deals", {"title": "Bulk Deal"}),
+            ):
+                own = await create(path, {**fields, "owner_membership_id": members["single"]})
+                hidden = await create(
+                    path,
+                    {
+                        **fields,
+                        "owner_membership_id": members["sales_rep"],
+                        **({"name": "Hidden Account"} if kind == "account" else {}),
+                    },
+                )
+                first = await bulk(kind, own, missing_id)
+                second = await bulk(kind, own, hidden)
+                assert first.status_code == second.status_code == 404
+                assert error_details(first) == error_details(second)
+                unchanged = await admin.get(f"{base}/{path}/{own}")
+                assert unchanged.json()["owner_membership_id"] == members["single"]
+                visible = await bulk(kind, own)
+                assert visible.status_code == 200, visible.text
+
+            visible_task = await create(
+                "tasks", {"title": "Visible task", "assigned_to_membership_id": members["single"]}
+            )
+            deleted_task = await create(
+                "tasks", {"title": "Deleted task", "assigned_to_membership_id": members["single"]}
+            )
+            removed = await admin.delete(f"{base}/tasks/{deleted_task}", headers=csrf(admin))
+            assert removed.status_code == 204, removed.text
+            hidden_deal = await create(
+                "deals", {"title": "Hidden deal", "owner_membership_id": members["sales_rep"]}
+            )
+            rep_task = await rep.post(
+                f"{base}/tasks",
+                json={"title": "Hidden parent", "entity_type": "deal", "entity_id": hidden_deal},
+                headers=csrf(rep),
+            )
+            assert rep_task.status_code == 201, rep_task.text
+            hidden_parent_task = rep_task.json()["id"]
+            async with factory.begin() as session:
+                await set_tenant_context(session, UUID(tenant_id))
+                if live:
+                    assert await session.scalar(text("SELECT current_user")) == "app_runtime"
+                from app.modules.crm.models import CrmTask
+
+                await session.execute(
+                    update(CrmTask)
+                    .where(CrmTask.id == UUID(hidden_parent_task))
+                    .values(assigned_to_membership_id=UUID(members["single"]))
+                )
+
+            hidden_scope = await create("tasks", {"title": "Outside the caller task scope"})
+            expected = await bulk("task", visible_task, missing_id)
+            assert expected.status_code == 404, expected.text
+            for inaccessible in (deleted_task, hidden_parent_task, hidden_scope, foreign_task):
+                result = await bulk("task", visible_task, inaccessible)
+                assert result.status_code == 404, result.text
+                assert error_details(result) == error_details(expected)
+            unchanged_task = (await admin.get(f"{base}/tasks/{visible_task}")).json()
+            assert unchanged_task["version"] == 1
+            assert unchanged_task["assigned_to_membership_id"] == members["single"]
+            success = await bulk("task", visible_task)
+            assert success.status_code == 200, success.text
+            assert success.json()["updated_count"] == 1
 
     return check

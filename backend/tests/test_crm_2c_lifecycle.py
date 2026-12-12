@@ -431,3 +431,10 @@ async def test_member_deactivation_bulk_reassign_and_owners_permissions(
         await u_ra.aclose()
         await u_assign.aclose()
         await u_read_own.aclose()
+
+
+async def test_bulk_reassignment_checks_each_requested_record(
+    crm2c_lc_client, check_bulk_crm_visibility
+) -> None:
+    client, factory = crm2c_lc_client
+    await check_bulk_crm_visibility(client, factory, live=False)
