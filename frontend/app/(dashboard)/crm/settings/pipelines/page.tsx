@@ -22,6 +22,10 @@ function field(data: FormData, name: string) {
   return String(data.get(name) ?? "").trim();
 }
 
+const STAGE_COLORS = [
+  "slate", "sky", "indigo", "amber", "emerald", "rose", "blue", "violet",
+] as const;
+
 function PipelineSettings() {
   const query = usePipelines();
   const write = useCrmWrite();
@@ -75,27 +79,29 @@ function PipelineSettings() {
     <div className="space-y-4">
       <PageHeader title="Pipelines & Stages" description="Manage sales pipelines and their stages." />
       <DealFeedback error={write.error ?? query.error} reload={() => { write.reset(); void query.refetch(); }} />
-      <form aria-label="Create pipeline" className="crm-surface space-y-3" onSubmit={(event) => void savePipeline(event)}>
+      <form aria-label="Create pipeline" className="crm-surface max-w-4xl space-y-3" onSubmit={(event) => void savePipeline(event)}>
         <PipelineFields />
         <Button disabled={write.isPending}>Create pipeline</Button>
       </form>
-      <label className="crm-surface block">Pipeline
-        <select className="crm-select ml-2" value={selected} onChange={(event) => { select(event.target.value); write.reset(); }}>
+      <label className="crm-surface block max-w-4xl space-y-2">Pipeline
+        <select className="crm-select block w-full sm:w-auto" value={selected} onChange={(event) => { select(event.target.value); write.reset(); }}>
           <option value="">Choose a pipeline</option>
           {query.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.is_active ? "" : " (Archived)"}</option>)}
         </select>
       </label>
-      {current && <section className="crm-surface space-y-4" key={current.id} aria-label="Pipeline configuration">
+      {current && <section className="crm-surface max-w-4xl space-y-4" key={current.id} aria-label="Pipeline configuration">
         <form key={JSON.stringify([current.name, current.description, current.is_default])} aria-label="Edit pipeline" className="space-y-3" onSubmit={(event) => void savePipeline(event, current)}>
           <PipelineFields pipeline={current} />
-          <Button disabled={write.isPending}>Save pipeline</Button>
-          <Button type="button" variant="outline" className="ml-2" disabled={write.isPending} onClick={() => write.mutate({ path: base, method: "PATCH", body: { is_active: !current.is_active } })}>
-            {current.is_active ? "Archive pipeline" : "Activate pipeline"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={write.isPending}>Save pipeline</Button>
+            <Button type="button" variant="outline" disabled={write.isPending} onClick={() => write.mutate({ path: base, method: "PATCH", body: { is_active: !current.is_active } })}>
+              {current.is_active ? "Archive pipeline" : "Activate pipeline"}
+            </Button>
+          </div>
         </form>
         <h2 className="font-semibold">Stages</h2>
         {current.stages.map((stage, index) => (
-          <form className="crm-panel space-y-2" key={JSON.stringify(stage)} aria-label={`Edit ${stage.name}`} onSubmit={(event) => saveStage(event, stage)}>
+          <form className="crm-panel space-y-3" key={JSON.stringify(stage)} aria-label={`Edit ${stage.name}`} onSubmit={(event) => saveStage(event, stage)}>
             <StageFields stage={stage} />
             <div className="flex flex-wrap gap-2">
               <Button disabled={write.isPending}>Save stage</Button>
@@ -105,9 +111,9 @@ function PipelineSettings() {
             </div>
           </form>
         ))}
-        <form className="crm-panel space-y-2" key={JSON.stringify(current.stages.map((stage) => stage.id))} aria-label="Add stage" onSubmit={saveStage}>
+        <form className="crm-panel space-y-3" key={JSON.stringify(current.stages.map((stage) => stage.id))} aria-label="Add stage" onSubmit={saveStage}>
           <StageFields />
-          <label className="block">Slug <input className="crm-select" name="slug" minLength={2} maxLength={40} pattern="[a-z0-9][a-z0-9_]*" required /></label>
+          <label className="block max-w-xs space-y-1">Slug <input className="crm-select block w-full" name="slug" minLength={2} maxLength={40} pattern="[a-z0-9][a-z0-9_]*" required /></label>
           <input type="hidden" name="position" value={availablePosition ?? ""} />
           <Button disabled={write.isPending || availablePosition === undefined}>Add stage</Button>
         </form>
@@ -118,24 +124,42 @@ function PipelineSettings() {
 
 function PipelineFields({ pipeline }: { pipeline?: Pipeline }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <label>Name <input className="crm-select" name="name" defaultValue={pipeline?.name} minLength={2} maxLength={80} required /></label>
-      <label>Description <input className="crm-select" name="description" defaultValue={pipeline?.description ?? ""} maxLength={255} /></label>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="min-w-0 space-y-1">Name
+        <input className="crm-select block w-full" name="name" defaultValue={pipeline?.name} minLength={2} maxLength={80} required />
+      </label>
+      <label className="min-w-0 space-y-1">Description
+        <input className="crm-select block w-full" name="description" defaultValue={pipeline?.description ?? ""} maxLength={255} />
+      </label>
       {pipeline?.is_default ? <span>Default pipeline</span> : <label><input type="checkbox" name="default" /> Make default</label>}
     </div>
   );
 }
 
 function StageFields({ stage }: { stage?: Stage }) {
+  const color = stage?.color ?? "slate";
+
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <label>Name <input className="crm-select" name="name" defaultValue={stage?.name} minLength={2} maxLength={80} required /></label>
-      <label>Probability (%) <input className="crm-select w-24" name="probability" type="number" defaultValue={stage?.probability_pct ?? 0} min={0} max={100} required /></label>
-      <label>Outcome <select className="crm-select" name="outcome" defaultValue={stage?.is_closed ? stage.is_won ? "won" : "lost" : "open"}>
-        <option value="open">Open</option><option value="won">Won</option><option value="lost">Lost</option>
-      </select></label>
-      <label>Color <input className="crm-select" name="color" defaultValue={stage?.color ?? "slate"} minLength={2} maxLength={24} required /></label>
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <label className="min-w-0 space-y-1">Name
+        <input className="crm-select block w-full" name="name" defaultValue={stage?.name} minLength={2} maxLength={80} required />
+      </label>
+      <label className="min-w-0 space-y-1">Probability (%)
+        <input className="crm-select block w-full" name="probability" type="number" defaultValue={stage?.probability_pct ?? 0} min={0} max={100} required />
+      </label>
+      <label className="min-w-0 space-y-1">Outcome
+        <select className="crm-select block w-full" name="outcome" defaultValue={stage?.is_closed ? stage.is_won ? "won" : "lost" : "open"}>
+          <option value="open">Open</option>
+          <option value="won">Won</option>
+          <option value="lost">Lost</option>
+        </select>
+      </label>
+      <label className="min-w-0 space-y-1">Color
+        <select className="crm-select block w-full" name="color" defaultValue={color}>
+          {!STAGE_COLORS.some((preset) => preset === color) && <option value={color}>{color}</option>}
+          {STAGE_COLORS.map((preset) => <option key={preset} value={preset}>{preset}</option>)}
+        </select>
+      </label>
     </div>
   );
 }
-
