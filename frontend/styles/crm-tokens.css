@@ -1,13 +1,13 @@
-/* Centralized Sub-Phase 2A CRM design tokens.
- * Adjust colors, radius, spacing, and shadows here so all CRM views restyle together.
+/* CRM styling aliases mapped cleanly onto the centralized design tokens in tokens.css.
+ * Legacy `.crm-*` utility classes stay supported across CRM routes until R2 updates them.
  */
 :root {
   /* Surface & Border */
   --crm-surface: hsl(var(--card));
-  --crm-surface-subtle: hsl(var(--muted) / 0.55);
-  --crm-surface-hover: hsl(var(--accent) / 0.65);
+  --crm-surface-subtle: hsl(var(--surface-subtle));
+  --crm-surface-hover: hsl(var(--surface-hover));
   --crm-border: hsl(var(--border));
-  --crm-border-strong: hsl(var(--input));
+  --crm-border-strong: hsl(var(--border-strong));
 
   /* Typography & Accent */
   --crm-text: hsl(var(--foreground));
@@ -16,123 +16,78 @@
   --crm-accent-foreground: hsl(var(--primary-foreground));
 
   /* Radius Scale */
-  --crm-radius-sm: calc(var(--radius) - 4px);
-  --crm-radius-md: var(--radius);
-  --crm-radius-lg: calc(var(--radius) + 4px);
-  --crm-radius-pill: 9999px;
+  --crm-radius-sm: var(--radius-sm);
+  --crm-radius-md: var(--radius-md);
+  --crm-radius-lg: var(--radius-lg);
+  --crm-radius-pill: var(--radius-pill);
 
   /* Spacing Scale */
-  --crm-space-xs: 0.25rem;
-  --crm-space-sm: 0.5rem;
-  --crm-space-md: 1rem;
-  --crm-space-lg: 1.5rem;
-  --crm-space-xl: 2rem;
+  --crm-space-xs: var(--space-1);
+  --crm-space-sm: var(--space-2);
+  --crm-space-md: var(--space-4);
+  --crm-space-lg: var(--space-6);
+  --crm-space-xl: var(--space-8);
 
   /* Elevation & Focus */
-  --crm-shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.05);
-  --crm-shadow-elevated: 0 8px 20px -6px rgb(15 23 42 / 0.12);
-  --crm-shadow-focus: 0 0 0 2px hsl(var(--background)), 0 0 0 4px hsl(var(--ring));
+  --crm-shadow-card: var(--shadow-card);
+  --crm-shadow-elevated: var(--shadow-raised);
+  --crm-shadow-focus: var(--shadow-focus);
 
   /* Lead & Account Status Semantics */
-  --crm-status-new-bg: #e0f2fe;
-  --crm-status-new-fg: #0369a1;
-  --crm-status-new-border: #bae6fd;
+  --crm-status-new-bg: hsl(var(--teal-subtle));
+  --crm-status-new-fg: hsl(var(--teal-subtle-foreground));
+  --crm-status-new-border: hsl(var(--teal-border));
 
-  --crm-status-contacted-bg: #eef2ff;
-  --crm-status-contacted-fg: #4338ca;
-  --crm-status-contacted-border: #c7d2fe;
+  --crm-status-contacted-bg: hsl(var(--primary) / 0.1);
+  --crm-status-contacted-fg: hsl(var(--primary));
+  --crm-status-contacted-border: hsl(var(--primary) / 0.25);
 
-  --crm-status-qualified-bg: #ecfdf5;
-  --crm-status-qualified-fg: #047857;
-  --crm-status-qualified-border: #a7f3d0;
+  --crm-status-qualified-bg: hsl(var(--success-subtle));
+  --crm-status-qualified-fg: hsl(var(--success-subtle-foreground));
+  --crm-status-qualified-border: hsl(var(--success-border));
 
-  --crm-status-unqualified-bg: #fef2f2;
-  --crm-status-unqualified-fg: #b91c1c;
-  --crm-status-unqualified-border: #fecaca;
+  --crm-status-unqualified-bg: hsl(var(--danger-subtle));
+  --crm-status-unqualified-fg: hsl(var(--danger-subtle-foreground));
+  --crm-status-unqualified-border: hsl(var(--danger-border));
 
-  --crm-status-converted-bg: #f3e8ff;
-  --crm-status-converted-fg: #6d28d9;
-  --crm-status-converted-border: #ddd6fe;
+  --crm-status-converted-bg: hsl(var(--primary) / 0.14);
+  --crm-status-converted-fg: hsl(var(--primary-hover));
+  --crm-status-converted-border: hsl(var(--primary) / 0.3);
 
-  --crm-status-active-bg: #ecfdf5;
-  --crm-status-active-fg: #047857;
-  --crm-status-active-border: #a7f3d0;
+  --crm-status-active-bg: hsl(var(--success-subtle));
+  --crm-status-active-fg: hsl(var(--success-subtle-foreground));
+  --crm-status-active-border: hsl(var(--success-border));
 
-  --crm-status-inactive-bg: #f1f5f9;
-  --crm-status-inactive-fg: #475569;
-  --crm-status-inactive-border: #cbd5e1;
+  --crm-status-inactive-bg: hsl(var(--surface-subtle));
+  --crm-status-inactive-fg: hsl(var(--muted-foreground));
+  --crm-status-inactive-border: hsl(var(--border));
 
   /* Alert Semantics */
-  --crm-warning-bg: #fffbeb;
-  --crm-warning-fg: #92400e;
-  --crm-warning-border: #fde68a;
+  --crm-warning-bg: hsl(var(--warning-subtle));
+  --crm-warning-fg: hsl(var(--warning-subtle-foreground));
+  --crm-warning-border: hsl(var(--warning-border));
 
-  --crm-danger-bg: #fef2f2;
-  --crm-danger-fg: #b91c1c;
-  --crm-danger-border: #fecaca;
+  --crm-danger-bg: hsl(var(--danger-subtle));
+  --crm-danger-fg: hsl(var(--danger-subtle-foreground));
+  --crm-danger-border: hsl(var(--danger-border));
 
-  --crm-success-bg: #ecfdf5;
-  --crm-success-fg: #065f46;
-  --crm-success-border: #a7f3d0;
+  --crm-success-bg: hsl(var(--success-subtle));
+  --crm-success-fg: hsl(var(--success-subtle-foreground));
+  --crm-success-border: hsl(var(--success-border));
 
   /* Tag Colors */
-  --crm-tag-slate-bg: #f1f5f9;
-  --crm-tag-slate-fg: #334155;
-  --crm-tag-blue-bg: #dbeafe;
-  --crm-tag-blue-fg: #1d4ed8;
-  --crm-tag-emerald-bg: #d1fae5;
-  --crm-tag-emerald-fg: #065f46;
-  --crm-tag-amber-bg: #fef3c7;
-  --crm-tag-amber-fg: #92400e;
-  --crm-tag-rose-bg: #ffe4e6;
-  --crm-tag-rose-fg: #be123c;
-  --crm-tag-violet-bg: #ede9fe;
-  --crm-tag-violet-fg: #5b21b6;
-}
-
-.dark {
-  --crm-shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.35);
-  --crm-shadow-elevated: 0 10px 24px -6px rgb(0 0 0 / 0.5);
-
-  --crm-status-new-bg: rgb(14 165 233 / 0.16);
-  --crm-status-new-fg: #7dd3fc;
-  --crm-status-new-border: rgb(14 165 233 / 0.35);
-
-  --crm-status-contacted-bg: rgb(99 102 241 / 0.18);
-  --crm-status-contacted-fg: #a5b4fc;
-  --crm-status-contacted-border: rgb(99 102 241 / 0.35);
-
-  --crm-status-qualified-bg: rgb(16 185 129 / 0.18);
-  --crm-status-qualified-fg: #6ee7b7;
-  --crm-status-qualified-border: rgb(16 185 129 / 0.35);
-
-  --crm-status-unqualified-bg: rgb(239 68 68 / 0.18);
-  --crm-status-unqualified-fg: #fca5a5;
-  --crm-status-unqualified-border: rgb(239 68 68 / 0.35);
-
-  --crm-status-converted-bg: rgb(139 92 246 / 0.2);
-  --crm-status-converted-fg: #c4b5fd;
-  --crm-status-converted-border: rgb(139 92 246 / 0.35);
-
-  --crm-status-active-bg: rgb(16 185 129 / 0.18);
-  --crm-status-active-fg: #6ee7b7;
-  --crm-status-active-border: rgb(16 185 129 / 0.35);
-
-  --crm-status-inactive-bg: rgb(148 163 184 / 0.16);
-  --crm-status-inactive-fg: #cbd5e1;
-  --crm-status-inactive-border: rgb(148 163 184 / 0.3);
-
-  --crm-warning-bg: rgb(245 158 11 / 0.15);
-  --crm-warning-fg: #fcd34d;
-  --crm-warning-border: rgb(245 158 11 / 0.35);
-
-  --crm-danger-bg: rgb(239 68 68 / 0.18);
-  --crm-danger-fg: #fca5a5;
-  --crm-danger-border: rgb(239 68 68 / 0.35);
-
-  --crm-success-bg: rgb(16 185 129 / 0.18);
-  --crm-success-fg: #6ee7b7;
-  --crm-success-border: rgb(16 185 129 / 0.35);
+  --crm-tag-slate-bg: hsl(var(--surface-subtle));
+  --crm-tag-slate-fg: hsl(var(--foreground));
+  --crm-tag-blue-bg: hsl(var(--primary) / 0.12);
+  --crm-tag-blue-fg: hsl(var(--primary));
+  --crm-tag-emerald-bg: hsl(var(--success-subtle));
+  --crm-tag-emerald-fg: hsl(var(--success-subtle-foreground));
+  --crm-tag-amber-bg: hsl(var(--warning-subtle));
+  --crm-tag-amber-fg: hsl(var(--warning-subtle-foreground));
+  --crm-tag-rose-bg: hsl(var(--danger-subtle));
+  --crm-tag-rose-fg: hsl(var(--danger-subtle-foreground));
+  --crm-tag-violet-bg: hsl(var(--teal-subtle));
+  --crm-tag-violet-fg: hsl(var(--teal-subtle-foreground));
 }
 
 .crm-surface {
@@ -166,7 +121,7 @@
 
 .crm-table-row {
   border-bottom: 1px solid var(--crm-border);
-  transition: background-color 150ms ease;
+  transition: background-color var(--transition-fast);
 }
 
 .crm-table-row:last-child {
@@ -302,6 +257,7 @@
   padding: var(--crm-space-xs) var(--crm-space-sm);
   color: var(--crm-text);
   background: var(--crm-surface);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .crm-select:focus-visible {

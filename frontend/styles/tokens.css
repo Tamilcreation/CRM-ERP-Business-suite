@@ -1,0 +1,167 @@
+/* Business Suite centralized design tokens.
+ * Single source of truth for palette, surfaces, semantics, radii, shadows,
+ * spacing scale, layout geometry, and motion.
+ * Dark mode is prepared via `.dark` variable overrides (UI toggle deferred).
+ */
+
+:root {
+  /* Workspace & Surfaces */
+  --background: 225 33% 97.5%;
+  --foreground: 222 47% 11%;
+
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --surface: hsl(var(--card));
+  --surface-raised: 0 0% 100%;
+  --surface-subtle: 224 31% 95.5%;
+  --surface-hover: 224 32% 93.5%;
+
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 11%;
+
+  --secondary: 224 27% 94%;
+  --secondary-foreground: 222 39% 16%;
+  --muted: 224 31% 95.5%;
+  --muted-foreground: 215 19% 35%;
+  --accent: 224 32% 93.5%;
+  --accent-foreground: 222 47% 11%;
+
+  /* Borders & Inputs */
+  --border: 220 20% 88%;
+  --border-strong: 220 18% 76%;
+  --input: 220 18% 76%;
+
+  /* Brand Primary (Refined Indigo, WCAG AA >= 4.5:1 with light foreground) */
+  --primary: 245 58% 51%;
+  --primary-hover: 245 54% 41%;
+  --primary-foreground: 210 40% 98%;
+  --ring: 245 58% 51%;
+
+  /* Secondary Accent (Teal) */
+  --teal: 175 77% 26%;
+  --teal-foreground: 0 0% 100%;
+  --teal-subtle: 166 76% 97%;
+  --teal-subtle-foreground: 176 69% 22%;
+  --teal-border: 171 67% 79%;
+
+  /* Semantics (WCAG AA contrast on subtle surfaces and solid buttons) */
+  --success: 161 94% 24%;
+  --success-foreground: 0 0% 100%;
+  --success-subtle: 152 81% 96%;
+  --success-subtle-foreground: 161 94% 21%;
+  --success-border: 156 72% 80%;
+
+  --warning: 32 82% 31%;
+  --warning-foreground: 0 0% 100%;
+  --warning-subtle: 48 100% 96%;
+  --warning-subtle-foreground: 30 82% 28%;
+  --warning-border: 45 96% 64%;
+
+  --destructive: 0 74% 42%;
+  --destructive-foreground: 210 40% 98%;
+  --danger-subtle: 0 86% 97%;
+  --danger-subtle-foreground: 0 74% 38%;
+  --danger-border: 0 96% 89%;
+
+  /* Navigation Sidebar (Navy / Graphite) */
+  --sidebar: 222 39% 13%;
+  --sidebar-surface: 222 33% 19%;
+  --sidebar-hover: 222 34% 16.5%;
+  --sidebar-border: 222 27% 23%;
+  --sidebar-foreground: 220 33% 96%;
+  --sidebar-muted: 218 22% 72%;
+  --sidebar-accent: 239 84% 67%;
+
+  /* Radii */
+  --radius: 0.5rem;
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-pill: 9999px;
+
+  /* Spacing Scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Elevation, Focus & Overlay Glass (floating overlays/popovers/modals only) */
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  --shadow-raised: 0 10px 28px -8px rgb(15 23 42 / 0.14), 0 2px 6px -1px rgb(15 23 42 / 0.06);
+  --shadow-focus: 0 0 0 2px hsl(var(--card)), 0 0 0 4px hsl(var(--ring));
+  --glass-bg: rgb(255 255 255 / 0.9);
+  --glass-backdrop: rgb(15 23 42 / 0.42);
+  --glass-blur: 10px;
+
+  /* Motion */
+  --transition-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Layout Geometry */
+  --sidebar-width: 16rem;
+  --sidebar-width-collapsed: 4rem;
+  --header-height: 3.5rem;
+  --content-max-width: 84rem;
+}
+
+.dark {
+  --background: 222 44% 7%;
+  --foreground: 210 40% 96%;
+
+  --card: 222 39% 10%;
+  --card-foreground: 210 40% 96%;
+  --surface: hsl(var(--card));
+  --surface-raised: 222 36% 12%;
+  --surface-subtle: 222 32% 14%;
+  --surface-hover: 222 30% 18%;
+
+  --popover: 222 36% 12%;
+  --popover-foreground: 210 40% 96%;
+
+  --secondary: 222 30% 16%;
+  --secondary-foreground: 210 40% 96%;
+  --muted: 222 32% 14%;
+  --muted-foreground: 215 20% 68%;
+  --accent: 222 30% 18%;
+  --accent-foreground: 210 40% 96%;
+
+  --border: 222 25% 20%;
+  --border-strong: 222 23% 28%;
+  --input: 222 23% 28%;
+
+  --primary: 239 84% 67%;
+  --primary-hover: 239 78% 60%;
+  --primary-foreground: 222 47% 11%;
+  --ring: 239 84% 67%;
+
+  --teal: 172 66% 45%;
+  --teal-foreground: 222 47% 11%;
+  --teal-subtle: 175 55% 14%;
+  --teal-subtle-foreground: 171 75% 74%;
+  --teal-border: 174 52% 28%;
+
+  --success-subtle: 158 55% 13%;
+  --success-subtle-foreground: 152 69% 72%;
+  --success-border: 158 50% 26%;
+
+  --warning-subtle: 36 62% 14%;
+  --warning-subtle-foreground: 45 93% 72%;
+  --warning-border: 36 55% 28%;
+
+  --danger-subtle: 0 55% 15%;
+  --danger-subtle-foreground: 0 90% 78%;
+  --danger-border: 0 52% 30%;
+
+  --sidebar: 224 45% 8%;
+  --sidebar-surface: 224 38% 14%;
+  --sidebar-hover: 224 40% 11%;
+  --sidebar-border: 224 30% 18%;
+
+  --shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.35);
+  --shadow-raised: 0 14px 32px -8px rgb(0 0 0 / 0.55);
+  --glass-bg: rgb(18 24 38 / 0.88);
+  --glass-backdrop: rgb(2 6 23 / 0.65);
+}
