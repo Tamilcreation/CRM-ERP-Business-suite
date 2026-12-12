@@ -28,7 +28,7 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title="Platform Overview"
-        description="Phase 1 Multi-Tenant Identity, RBAC, and Audit Workspace."
+        description="Workspace overview, active organization, and platform readiness."
         actions={
           <Button variant="outline" size="sm" asChild>
             <Link href="/settings/organizations">Manage Organizations</Link>
