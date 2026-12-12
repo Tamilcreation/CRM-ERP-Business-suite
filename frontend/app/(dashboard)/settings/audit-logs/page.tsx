@@ -205,7 +205,7 @@ export default function AuditLogsPage() {
                   onChange={(e) =>
                     setDraftFilters((prev) => ({ ...prev, action: e.target.value }))
                   }
-                  placeholder="e.g. users.invitation.created"
+                  placeholder="e.g. invitation.created"
                 />
               </div>
               <div className="min-w-[12rem] flex-1 space-y-1">
