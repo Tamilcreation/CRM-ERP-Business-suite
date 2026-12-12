@@ -1,13 +1,14 @@
-﻿import { ApiClientError } from "@/services/api-client";
-import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/error-state";
+import { ApiClientError } from "@/services/api-client";
 
 export function DealFeedback({ error, reload }: { error: unknown; reload?: () => void }) {
   if (!(error instanceof ApiClientError)) return null;
   return (
-    <div className="crm-panel space-y-2" role="alert">
-      <p>{error.message}</p>
-      {error.status === 409 && reload && <Button type="button" onClick={reload}>Reload</Button>}
-    </div>
+    <ErrorState
+      title=""
+      message={error.message}
+      onRetry={error.status === 409 ? reload : undefined}
+      retryLabel="Reload"
+    />
   );
 }
-

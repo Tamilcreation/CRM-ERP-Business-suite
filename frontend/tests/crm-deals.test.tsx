@@ -239,3 +239,50 @@ it("shows which deal view is selected", () => {
   expect(screen.getByRole("link", { name: "New deal" })).toBeInTheDocument();
   expect(toggle.queryByRole("link", { name: "New deal" })).not.toBeInTheDocument();
 });
+
+it("keeps the close deal modal open and submits cleanly while account lookups are still pending", async () => {
+  let resolveAccounts!: (value: Response) => void;
+  const accountsPromise = new Promise<Response>((resolve) => {
+    resolveAccounts = resolve;
+  });
+  let current: Omit<typeof deal, "closed_at"> & { closed_at: string | null } = deal;
+
+  const request = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(async (input) => {
+    const url = String(input);
+    if (url.includes("/crm/accounts")) return accountsPromise;
+    if (url.endsWith("/deals/d1")) return json(current);
+    if (url.endsWith("/close")) {
+      current = { ...deal, closed_at: "2026-12-12", stage_id: "s3", version: 4 };
+      return json(current);
+    }
+    if (url.includes("/crm/pipelines?")) return json([pipeline]);
+    if (url.includes("/crm/owners")) return json([{ id: "m1", display_name: "Deal owner" }]);
+    if (url.includes("/crm/tags")) return json([]);
+    throw new Error(`Unexpected request ${url}`);
+  });
+  globalThis.fetch = request;
+
+  setup(<DealPage />, ["crm:accounts:read"]);
+  expect(await screen.findByRole("heading", { name: "Enterprise renewal" })).toBeInTheDocument();
+
+  // Open Close Won while GET /crm/accounts is still pending.
+  fireEvent.click(screen.getByRole("button", { name: "Close Won" }));
+  const dialog = screen.getByRole("dialog", { name: "Close Won" });
+  expect(dialog).toBeInTheDocument();
+
+  // Resolve the pending accounts lookup while the modal is open and verify it stays mounted.
+  resolveAccounts(json({ items: [{ id: "acc-1", name: "Alder Co" }], meta: { total: 1, offset: 0, limit: 100 } }));
+  await waitFor(() => expect(screen.getByRole("option", { name: "Alder Co" })).toBeInTheDocument());
+  expect(screen.getByRole("dialog", { name: "Close Won" })).toBe(dialog);
+
+  fireEvent.change(within(dialog).getByLabelText("Win/loss reason"), { target: { value: "Rep win" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close Won" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  const closeCall = request.mock.calls.find(([url]) => String(url).endsWith("/close"));
+  expect(JSON.parse(String(closeCall?.[1]?.body))).toEqual({
+    target_stage_id: "s3",
+    expected_version: 3,
+    win_loss_reason: "Rep win",
+  });
+});
