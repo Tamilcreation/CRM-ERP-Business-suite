@@ -117,6 +117,20 @@ The Leads (list, create, edit, detail, Convert `Modal`), Contacts (list, create/
 | `3db605b` | Restyle Contacts list and detail pages onto shared table, form sections, `ConfirmDialog`, and `Toast`. | [48971178722](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48971178722) |
 | `a94b792` | Restyle Companies list and detail pages with `ConfirmDialog` soft-delete 409 guard and `Toast`. | [48971751767](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48971751767) |
 | `f4863b8` | Add R2c loading, empty, error, pending Convert `Modal`, `ConfirmDialog`, and Sales Rep gating Jest tests (17 suites / 70 tests passing). | [48972646859](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48972646859) |
+| `d60d028` | Record R2c Leads, Contacts, Companies restyle and Chromium QA documentation and screenshots. | [48974375209](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48974375209) |
+
+## Frontend restyle R2d (Pipelines settings, Sources & Tags, `/dev/components` 404, Dashboard overview)
+
+R2d completed the remaining CRM configuration surfaces (`crm/settings/pipelines` and `crm/settings`), excluded `/dev/components` from production builds (`HTTP 404` under `next start`, `HTTP 200` under `next dev`), updated `/dashboard` to neutral overview wording, added `docs.zip` to `.gitignore`, and expanded Jest coverage to 75 passing tests:
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `cd9596a` | Add `docs.zip` to `.gitignore`. | [48976316358](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48976316358) |
+| `910420b` | Exclude `/dev/components` (`page.dev.tsx` + `pageExtensions`) from production builds (`404` in `next start`, `200` in `next dev`). | [48977054420](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48977054420) |
+| `3109e23` | Restyle Pipelines & Stages (`/crm/settings/pipelines`) with swatches, `Open`/`Won`/`Lost` Badges, `ConfirmDialog`, `Toast`, `Skeleton`, `EmptyState`, and `ErrorState`. | [48977493608](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48977493608) |
+| `d0ae907` | Restyle CRM Sources & Tags (`/crm/settings`) with tag color swatches, `Active`/`Inactive` Badges, `ConfirmDialog`, `Toast`, and section states. | [48977801152](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48977801152) |
+| `4fe7952` | Replace stale Phase 1 description on `/dashboard` with neutral workspace overview wording. | [48978321385](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48978321385) |
+| `97a2eb1` | Add R2d Jest tests for Pipelines and Sources/Tags loading, empty, error `Retry`, `ConfirmDialog`, and Sales Rep access denial (17 suites / 75 tests passing). | [48978636241](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48978636241) |
 
 ## Open verification risks
 
