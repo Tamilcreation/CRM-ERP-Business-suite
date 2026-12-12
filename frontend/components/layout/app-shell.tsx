@@ -10,11 +10,14 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Monitor,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   ScrollText,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   Target,
   UserCircle2,
   Users,
@@ -31,10 +34,12 @@ import {
   type ReactNode,
 } from "react";
 
+import { useTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, type DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/use-auth";
+import type { ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
@@ -131,9 +136,14 @@ function getInitials(nameOrEmail: string): string {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { sidebarCollapsed, toggleSidebar } = useWorkspaceStore();
+  const { sidebarCollapsed, hydrateSidebar, toggleSidebar } = useWorkspaceStore();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const drawer = useRef<HTMLDialogElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    hydrateSidebar();
+  }, [hydrateSidebar]);
 
   useEffect(() => {
     const desktop = window.matchMedia?.("(min-width: 768px)");
@@ -169,6 +179,33 @@ export function AppShell({ children }: { children: ReactNode }) {
   const userDisplay = context?.user
     ? context.user.profile?.full_name ?? context.user.email
     : "Workspace User";
+
+  const themeLabels: Record<ThemePreference, string> = {
+    light: "Light",
+    dark: "Dark",
+    system: "System",
+  };
+
+  const themeItems: DropdownMenuItem[] = [
+    {
+      id: "theme-light",
+      label: "Light",
+      icon: <Sun className="h-4 w-4 text-muted-foreground" aria-hidden="true" />,
+      onSelect: () => setTheme("light"),
+    },
+    {
+      id: "theme-dark",
+      label: "Dark",
+      icon: <Moon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />,
+      onSelect: () => setTheme("dark"),
+    },
+    {
+      id: "theme-system",
+      label: "System",
+      icon: <Monitor className="h-4 w-4 text-muted-foreground" aria-hidden="true" />,
+      onSelect: () => setTheme("system"),
+    },
+  ];
 
   const userMenuItems: DropdownMenuItem[] = [
     {
@@ -256,7 +293,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside
         aria-label="Primary Sidebar"
         className={cn(
-          "hidden shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-150 md:flex",
+          "chrome-sidebar hidden shrink-0 flex-col border-r border-sidebar-border text-sidebar-foreground transition-[width] duration-150 md:flex",
           sidebarCollapsed ? "w-sidebar-collapsed" : "w-sidebar"
         )}
       >
@@ -302,7 +339,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         id="mobile-navigation"
         aria-label="Navigation sidebar"
         onClose={() => setDrawerOpen(false)}
-        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-sidebar max-w-full flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-raised backdrop:bg-foreground/40 open:flex"
+        className="chrome-sidebar fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-sidebar max-w-full flex-col border-r border-sidebar-border text-sidebar-foreground shadow-raised backdrop:[background-color:var(--glass-backdrop)] open:flex"
       >
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-sidebar-border px-3">
           <Link
@@ -330,7 +367,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </dialog>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-14 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-6">
+        <header className="chrome-header sticky top-0 z-30 flex min-h-14 items-center justify-between gap-2 border-b border-border px-3 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <Button
               type="button"
@@ -376,12 +413,37 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <DropdownMenu
+              triggerLabel="Theme"
+              triggerClassName="h-11 w-11 justify-center px-0 border-border bg-surface hover:bg-surface-hover sm:h-8 sm:w-auto sm:px-2.5"
+              trigger={
+                <>
+                  {theme === "dark" ? (
+                    <Moon className="h-4 w-4 text-foreground" aria-hidden="true" />
+                  ) : theme === "light" ? (
+                    <Sun className="h-4 w-4 text-foreground" aria-hidden="true" />
+                  ) : (
+                    <Monitor className="h-4 w-4 text-foreground" aria-hidden="true" />
+                  )}
+                  <span className="hidden text-xs font-medium text-foreground sm:inline">
+                    {themeLabels[theme]}
+                  </span>
+                </>
+              }
+              header={
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Theme: {themeLabels[theme]}
+                  {theme === "system" ? ` (${themeLabels[resolvedTheme]})` : ""}
+                </p>
+              }
+              items={themeItems}
+            />
             {context?.user ? (
               <DropdownMenu
                 triggerLabel="Account menu"
                 className="hidden sm:inline-block"
-                triggerClassName="h-8 gap-2 border-border bg-surface-subtle px-2 hover:bg-surface-hover"
+                triggerClassName="h-8 gap-2 border-border bg-surface px-2 hover:bg-surface-hover"
                 trigger={
                   <>
                     <span
