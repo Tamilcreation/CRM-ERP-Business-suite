@@ -747,3 +747,31 @@ def check_crm_2c_replay_visibility(crm_permission_scenario):
                     assert replay.json()["error"][field] == fresh.json()["error"][field]
 
     return check
+
+
+@pytest.fixture
+def check_crm_2c_task_fingerprint():
+    async def check(client):
+        path = "/api/v1/crm/tasks"
+        title = f"Assignee fingerprint {uuid4()}"
+        omitted = {"title": title}
+        unassigned = {"title": title, "assigned_to_membership_id": None}
+        for original, changed in ((omitted, unassigned), (unassigned, omitted)):
+            headers = {
+                "X-CSRF-Token": client.cookies["bs_csrf_token"],
+                "Idempotency-Key": str(uuid4()),
+            }
+            first = await client.post(path, json=original, headers=headers)
+            assert first.status_code == 201, first.text
+            replay = await client.post(path, json=original, headers=headers)
+            assert replay.status_code == 201, replay.text
+            assert replay.json() == first.json()
+            assert (first.json()["assigned_to_membership_id"] is None) == (original == unassigned)
+            mismatch = await client.post(path, json=changed, headers=headers)
+            assert mismatch.status_code == 422, mismatch.text
+
+        listed = await client.get(path, params={"q": title})
+        assert listed.status_code == 200, listed.text
+        assert listed.json()["meta"]["total"] == 2
+
+    return check

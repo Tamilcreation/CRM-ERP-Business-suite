@@ -296,13 +296,16 @@ async def create_task(
 
     idem_id: UUID | None = None
     if idempotency_key:
+        fingerprint_payload = payload.model_dump(mode="json")
+        if "assigned_to_membership_id" not in payload.model_fields_set:
+            del fingerprint_payload["assigned_to_membership_id"]
         idem_id, replay = await begin_idempotency(
             session,
             tenant_id=tenant_id,
             actor_user_id=principal.user_id,
             scope="crm.task.create",
             raw_key=idempotency_key,
-            payload=payload.model_dump(mode="json"),
+            payload=fingerprint_payload,
         )
         if replay is not None:
             return TaskRead.model_validate(replay.body)

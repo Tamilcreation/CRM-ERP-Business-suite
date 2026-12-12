@@ -445,3 +445,18 @@ async def test_crm_create_rechecks_parent_visibility_on_replay(
 ) -> None:
     client, _ = crm2c_lc_client
     await check_crm_2c_replay_visibility(client)
+
+
+async def test_task_create_distinguishes_omitted_and_null_assignee(
+    crm2c_lc_client, check_crm_2c_task_fingerprint
+) -> None:
+    client, _ = crm2c_lc_client
+    suffix = uuid4().hex[:10]
+    await _register_and_login(client, email=f"fingerprint-{suffix}@example.com", full_name="Admin")
+    org = await client.post(
+        "/api/v1/organizations",
+        json={"name": "Fingerprint test", "slug": f"fingerprint-{suffix}"},
+        headers=_csrf(client),
+    )
+    assert org.status_code == 201, org.text
+    await check_crm_2c_task_fingerprint(client)
