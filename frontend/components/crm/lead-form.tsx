@@ -6,8 +6,11 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import {
   useBulkReassignOwnership,
@@ -18,6 +21,7 @@ import {
 } from "@/hooks/use-crm";
 import { ApiClientError } from "@/services/api-client";
 import { parseCrmApiError } from "@/services/crm";
+import { toast } from "@/stores/toast-store";
 import type { CrmLead, DuplicateWarning, LeadCreatePayload, LeadStatus } from "@/types/crm";
 
 const EDITABLE_STATUS_OPTIONS: readonly LeadStatus[] = [
@@ -71,13 +75,9 @@ export function LeadForm({
   const [ownerMembershipId, setOwnerMembershipId] = useState(
     initialLead?.owner_membership_id ?? ""
   );
-  const [estimatedValue, setEstimatedValue] = useState(
-    initialLead?.estimated_value ?? ""
-  );
+  const [estimatedValue, setEstimatedValue] = useState(initialLead?.estimated_value ?? "");
   const [currency, setCurrency] = useState(initialLead?.currency ?? "");
-  const [status, setStatus] = useState<LeadStatus>(
-    (initialLead?.status as LeadStatus) ?? "new"
-  );
+  const [status, setStatus] = useState<LeadStatus>((initialLead?.status as LeadStatus) ?? "new");
   const [disqualificationReason, setDisqualificationReason] = useState(
     initialLead?.disqualification_reason ?? ""
   );
@@ -121,8 +121,10 @@ export function LeadForm({
           leadId: created.id,
           warnings: created.duplicate_warnings,
         });
+        toast({ title: "Lead created with duplicate warnings.", variant: "warning" });
         return;
       }
+      toast({ title: "Lead created.", variant: "success" });
       if (canReadLead) router.push(`/crm/leads/${created.id}`);
     } catch (error) {
       if (error instanceof ApiClientError && error.status === 409) {
@@ -168,6 +170,7 @@ export function LeadForm({
         });
       }
 
+      toast({ title: "Lead updated.", variant: "success" });
       router.push(`/crm/leads/${initialLead.id}`);
     } catch (error) {
       const parsed = parseCrmApiError(error, "Unable to update lead.");
@@ -186,38 +189,54 @@ export function LeadForm({
   }
 
   if (mode === "create" && createMutation.isSuccess && !canReadLead && !createdWarnings) {
-    return <p className="crm-surface" role="status">Lead created.</p>;
+    return (
+      <Card className="max-w-lg">
+        <CardContent className="pt-5">
+          <p className="type-body font-medium text-foreground" role="status">
+            Lead created.
+          </p>
+        </CardContent>
+      </Card>
+    );
   }
 
   if (createdWarnings) {
     return (
-      <section className="crm-surface space-y-4" aria-live="polite">
-        <div className="crm-alert-warning space-y-2" role="status">
-          <div className="flex items-center gap-2 font-medium">
-            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-            <span>Lead created with potential duplicate warnings</span>
+      <Card aria-live="polite">
+        <CardHeader>
+          <CardTitle>Lead saved with notices</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div
+            className="space-y-2 rounded-md border border-warning-border bg-warning-subtle px-4 py-3 text-warning-subtle-foreground"
+            role="status"
+          >
+            <div className="flex items-center gap-2 font-medium">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Lead created with potential duplicate warnings</span>
+            </div>
+            <p className="text-sm">
+              Possible matching records were found in your visible scope:
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {createdWarnings.warnings.map((w) => (
+                <li key={`${w.entity_type}-${w.entity_id}-${w.match_field}`}>
+                  Matched <span className="font-medium">{w.match_field}</span> on{" "}
+                  {w.entity_type}: <span className="font-medium">{w.display_name}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <p className="text-sm">
-            Possible matching records were found in your visible scope:
-          </p>
-          <ul className="list-disc space-y-1 pl-5 text-sm">
-            {createdWarnings.warnings.map((w) => (
-              <li key={`${w.entity_type}-${w.entity_id}-${w.match_field}`}>
-                Matched <span className="font-medium">{w.match_field}</span> on{" "}
-                {w.entity_type}: <span className="font-medium">{w.display_name}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="flex gap-2">
+        </CardContent>
+        <CardFooter>
           <Button asChild size="sm">
             <Link href={`/crm/leads/${createdWarnings.leadId}`}>Open Created Lead</Link>
           </Button>
           <Button asChild variant="outline" size="sm">
             <Link href="/crm/leads">Back to Leads</Link>
           </Button>
-        </div>
-      </section>
+        </CardFooter>
+      </Card>
     );
   }
 
@@ -226,269 +245,284 @@ export function LeadForm({
     : [...EDITABLE_STATUS_OPTIONS];
 
   return (
-    <form onSubmit={handleSubmit} className="crm-surface space-y-6" noValidate>
+    <form onSubmit={handleSubmit} className="space-y-6" noValidate>
       {isConverted ? (
-        <div className="crm-alert-warning text-sm" role="alert">
-          Converted leads are immutable and cannot be edited. Return to the lead detail
-          page to view linked records.
+        <div
+          className="rounded-md border border-warning-border bg-warning-subtle px-4 py-3 text-sm text-warning-subtle-foreground"
+          role="alert"
+        >
+          Converted leads are immutable and cannot be edited. Return to the lead detail page to
+          view linked records.
         </div>
       ) : null}
 
       {errorMessage ? (
-        <div className="crm-alert-danger space-y-3" role="alert">
-          <p className="text-sm">{errorMessage}</p>
-          {duplicateConflict && mode === "create" ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isSubmitting}
-              onClick={() => void submitCreate(true)}
-            >
-              Create anyway
-            </Button>
-          ) : null}
-        </div>
+        <ErrorState
+          title=""
+          message={errorMessage}
+          action={
+            duplicateConflict && mode === "create" ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isSubmitting}
+                onClick={() => void submitCreate(true)}
+              >
+                Create anyway
+              </Button>
+            ) : undefined
+          }
+        />
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="leadFirstName">First Name *</Label>
-          <Input
-            id="leadFirstName"
-            value={firstName}
-            disabled={isConverted}
-            aria-invalid={Boolean(fieldErrors.first_name)}
-            onChange={(e) => setFirstName(e.target.value)}
-            required
-          />
-          {fieldErrors.first_name ? (
-            <p className="text-xs text-destructive" role="alert">
-              {fieldErrors.first_name}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="leadLastName">Last Name *</Label>
-          <Input
-            id="leadLastName"
-            value={lastName}
-            disabled={isConverted}
-            aria-invalid={Boolean(fieldErrors.last_name)}
-            onChange={(e) => setLastName(e.target.value)}
-            required
-          />
-          {fieldErrors.last_name ? (
-            <p className="text-xs text-destructive" role="alert">
-              {fieldErrors.last_name}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="leadEmail">Email</Label>
-          <Input
-            id="leadEmail"
-            type="email"
-            value={email}
-            disabled={isConverted}
-            aria-invalid={Boolean(fieldErrors.email)}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          {fieldErrors.email ? (
-            <p className="text-xs text-destructive" role="alert">
-              {fieldErrors.email}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="leadPhone">Phone</Label>
-          <Input
-            id="leadPhone"
-            value={phone}
-            disabled={isConverted}
-            aria-invalid={Boolean(fieldErrors.phone)}
-            onChange={(e) => setPhone(e.target.value)}
-          />
-          {fieldErrors.phone ? (
-            <p className="text-xs text-destructive" role="alert">
-              {fieldErrors.phone}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="leadCompany">Company Name</Label>
-          <Input
-            id="leadCompany"
-            value={companyName}
-            disabled={isConverted}
-            aria-invalid={Boolean(fieldErrors.company_name)}
-            onChange={(e) => setCompanyName(e.target.value)}
-          />
-          {fieldErrors.company_name ? (
-            <p className="text-xs text-destructive" role="alert">
-              {fieldErrors.company_name}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="leadJobTitle">Job Title</Label>
-          <Input
-            id="leadJobTitle"
-            value={jobTitle}
-            disabled={isConverted}
-            aria-invalid={Boolean(fieldErrors.job_title)}
-            onChange={(e) => setJobTitle(e.target.value)}
-          />
-          {fieldErrors.job_title ? (
-            <p className="text-xs text-destructive" role="alert">
-              {fieldErrors.job_title}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="leadSource">Lead Source</Label>
-          <select
-            id="leadSource"
-            value={sourceId}
-            disabled={isConverted}
-            aria-invalid={Boolean(fieldErrors.source_id)}
-            onChange={(e) => setSourceId(e.target.value)}
-            className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          >
-            <option value="">None</option>
-            {(sourcesQuery.data ?? []).map((src) => (
-              <option key={src.id} value={src.id}>
-                {src.name}
-                {src.is_active ? "" : " (inactive)"}
-              </option>
-            ))}
-          </select>
-          {fieldErrors.source_id ? (
-            <p className="text-xs text-destructive" role="alert">
-              {fieldErrors.source_id}
-            </p>
-          ) : null}
-        </div>
-
-        {canAssignLead ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Contact & company details</CardTitle>
+          <CardDescription>Prospect identity, work email, and organization.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="leadOwner">Assign Owner</Label>
-            <select
-              id="leadOwner"
-              value={ownerMembershipId}
+            <Label htmlFor="leadFirstName">First Name *</Label>
+            <Input
+              id="leadFirstName"
+              value={firstName}
               disabled={isConverted}
-              aria-invalid={Boolean(fieldErrors.owner_membership_id)}
-              onChange={(e) => setOwnerMembershipId(e.target.value)}
-              className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="">
-                {mode === "create" ? "Leave unassigned" : "Keep current owner"}
-              </option>
-              {(ownersQuery.data ?? []).map((owner) => (
-                <option key={owner.id} value={owner.id}>
-                  {owner.display_name}
-                </option>
-              ))}
-            </select>
-            {fieldErrors.owner_membership_id ? (
+              aria-invalid={Boolean(fieldErrors.first_name)}
+              onChange={(e) => setFirstName(e.target.value)}
+              required
+            />
+            {fieldErrors.first_name ? (
               <p className="text-xs text-destructive" role="alert">
-                {fieldErrors.owner_membership_id}
+                {fieldErrors.first_name}
               </p>
             ) : null}
           </div>
-        ) : null}
 
-        <div className="space-y-1.5">
-          <Label htmlFor="leadEstimatedValue">Estimated Value</Label>
-          <Input
-            id="leadEstimatedValue"
-            type="number"
-            min="0"
-            step="0.01"
-            value={estimatedValue}
-            disabled={isConverted}
-            aria-invalid={Boolean(fieldErrors.estimated_value)}
-            onChange={(e) => setEstimatedValue(e.target.value)}
-          />
-          {fieldErrors.estimated_value ? (
-            <p className="text-xs text-destructive" role="alert">
-              {fieldErrors.estimated_value}
-            </p>
-          ) : null}
-        </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="leadLastName">Last Name *</Label>
+            <Input
+              id="leadLastName"
+              value={lastName}
+              disabled={isConverted}
+              aria-invalid={Boolean(fieldErrors.last_name)}
+              onChange={(e) => setLastName(e.target.value)}
+              required
+            />
+            {fieldErrors.last_name ? (
+              <p className="text-xs text-destructive" role="alert">
+                {fieldErrors.last_name}
+              </p>
+            ) : null}
+          </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="leadCurrency">Currency (ISO 4217)</Label>
-          <Input
-            id="leadCurrency"
-            maxLength={3}
-            placeholder="Org default (e.g. USD)"
-            value={currency}
-            disabled={isConverted}
-            aria-invalid={Boolean(fieldErrors.currency)}
-            onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-          />
-          {fieldErrors.currency ? (
-            <p className="text-xs text-destructive" role="alert">
-              {fieldErrors.currency}
-            </p>
-          ) : null}
-        </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="leadEmail">Email</Label>
+            <Input
+              id="leadEmail"
+              type="email"
+              value={email}
+              disabled={isConverted}
+              aria-invalid={Boolean(fieldErrors.email)}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            {fieldErrors.email ? (
+              <p className="text-xs text-destructive" role="alert">
+                {fieldErrors.email}
+              </p>
+            ) : null}
+          </div>
 
-        {mode === "edit" && !isConverted ? (
-          <>
+          <div className="space-y-1.5">
+            <Label htmlFor="leadPhone">Phone</Label>
+            <Input
+              id="leadPhone"
+              value={phone}
+              disabled={isConverted}
+              aria-invalid={Boolean(fieldErrors.phone)}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+            {fieldErrors.phone ? (
+              <p className="text-xs text-destructive" role="alert">
+                {fieldErrors.phone}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="leadCompany">Company Name</Label>
+            <Input
+              id="leadCompany"
+              value={companyName}
+              disabled={isConverted}
+              aria-invalid={Boolean(fieldErrors.company_name)}
+              onChange={(e) => setCompanyName(e.target.value)}
+            />
+            {fieldErrors.company_name ? (
+              <p className="text-xs text-destructive" role="alert">
+                {fieldErrors.company_name}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="leadJobTitle">Job Title</Label>
+            <Input
+              id="leadJobTitle"
+              value={jobTitle}
+              disabled={isConverted}
+              aria-invalid={Boolean(fieldErrors.job_title)}
+              onChange={(e) => setJobTitle(e.target.value)}
+            />
+            {fieldErrors.job_title ? (
+              <p className="text-xs text-destructive" role="alert">
+                {fieldErrors.job_title}
+              </p>
+            ) : null}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Qualification & ownership</CardTitle>
+          <CardDescription>Attribution, estimated value, and lifecycle status.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="leadSource">Lead Source</Label>
+            <Select
+              id="leadSource"
+              value={sourceId}
+              disabled={isConverted}
+              aria-invalid={Boolean(fieldErrors.source_id)}
+              onChange={(e) => setSourceId(e.target.value)}
+            >
+              <option value="">None</option>
+              {(sourcesQuery.data ?? []).map((src) => (
+                <option key={src.id} value={src.id}>
+                  {src.name}
+                  {src.is_active ? "" : " (inactive)"}
+                </option>
+              ))}
+            </Select>
+            {fieldErrors.source_id ? (
+              <p className="text-xs text-destructive" role="alert">
+                {fieldErrors.source_id}
+              </p>
+            ) : null}
+          </div>
+
+          {canAssignLead ? (
             <div className="space-y-1.5">
-              <Label htmlFor="leadStatus">Status</Label>
-              <select
-                id="leadStatus"
-                value={status}
-                onChange={(e) => setStatus(e.target.value as LeadStatus)}
-                className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              <Label htmlFor="leadOwner">Assign Owner</Label>
+              <Select
+                id="leadOwner"
+                value={ownerMembershipId}
+                disabled={isConverted}
+                aria-invalid={Boolean(fieldErrors.owner_membership_id)}
+                onChange={(e) => setOwnerMembershipId(e.target.value)}
               >
-                {allowedStatuses.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
+                <option value="">
+                  {mode === "create" ? "Leave unassigned" : "Keep current owner"}
+                </option>
+                {(ownersQuery.data ?? []).map((owner) => (
+                  <option key={owner.id} value={owner.id}>
+                    {owner.display_name}
                   </option>
                 ))}
-              </select>
+              </Select>
+              {fieldErrors.owner_membership_id ? (
+                <p className="text-xs text-destructive" role="alert">
+                  {fieldErrors.owner_membership_id}
+                </p>
+              ) : null}
             </div>
+          ) : null}
 
-            {status === "unqualified" ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="leadDisqReason">Disqualification Reason</Label>
-                <Input
-                  id="leadDisqReason"
-                  value={disqualificationReason}
-                  onChange={(e) => setDisqualificationReason(e.target.value)}
-                />
-              </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="leadEstimatedValue">Estimated Value</Label>
+            <Input
+              id="leadEstimatedValue"
+              type="number"
+              min="0"
+              step="0.01"
+              value={estimatedValue}
+              disabled={isConverted}
+              aria-invalid={Boolean(fieldErrors.estimated_value)}
+              onChange={(e) => setEstimatedValue(e.target.value)}
+              className="tabular-nums"
+            />
+            {fieldErrors.estimated_value ? (
+              <p className="text-xs text-destructive" role="alert">
+                {fieldErrors.estimated_value}
+              </p>
             ) : null}
-          </>
-        ) : null}
-      </div>
+          </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-        {!isConverted ? (
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting
-              ? "Saving..."
-              : mode === "create"
-                ? "Create Lead"
-                : "Save Changes"}
+          <div className="space-y-1.5">
+            <Label htmlFor="leadCurrency">Currency (ISO 4217)</Label>
+            <Input
+              id="leadCurrency"
+              maxLength={3}
+              placeholder="Org default (e.g. USD)"
+              value={currency}
+              disabled={isConverted}
+              aria-invalid={Boolean(fieldErrors.currency)}
+              onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+            />
+            {fieldErrors.currency ? (
+              <p className="text-xs text-destructive" role="alert">
+                {fieldErrors.currency}
+              </p>
+            ) : null}
+          </div>
+
+          {mode === "edit" && !isConverted ? (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="leadStatus">Status</Label>
+                <Select
+                  id="leadStatus"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as LeadStatus)}
+                >
+                  {allowedStatuses.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              {status === "unqualified" ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="leadDisqReason">Disqualification Reason</Label>
+                  <Input
+                    id="leadDisqReason"
+                    value={disqualificationReason}
+                    onChange={(e) => setDisqualificationReason(e.target.value)}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </CardContent>
+        <CardFooter className="justify-end">
+          <Button asChild type="button" variant="outline">
+            <Link href={initialLead ? `/crm/leads/${initialLead.id}` : "/crm/leads"}>Cancel</Link>
           </Button>
-        ) : null}
-        <Button asChild type="button" variant="outline">
-          <Link href={initialLead ? `/crm/leads/${initialLead.id}` : "/crm/leads"}>
-            Cancel
-          </Link>
-        </Button>
-      </div>
+          {!isConverted ? (
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting
+                ? "Saving..."
+                : mode === "create"
+                  ? "Create Lead"
+                  : "Save Changes"}
+            </Button>
+          ) : null}
+        </CardFooter>
+      </Card>
     </form>
   );
 }

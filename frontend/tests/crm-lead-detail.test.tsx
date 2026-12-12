@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 
 import CrmLeadDetailPage from "@/app/(dashboard)/crm/leads/[id]/page";
@@ -217,22 +217,25 @@ describe("CRM Lead detail and idempotent conversion", () => {
       expect(screen.getByText("Taylor Reed")).toBeInTheDocument();
     });
 
-    if (withDeal) {
-      fireEvent.click(screen.getByRole("checkbox", {name: "Also create a deal"}));
-      await screen.findByRole("option", {name: "Sales"});
-      fireEvent.change(screen.getByLabelText("Pipeline"), {target: {value: "p1"}});
-      fireEvent.change(screen.getByLabelText("Stage"), {target: {value: "s1"}});
-      fireEvent.change(screen.getByLabelText("Deal title"), {target: {value: "Opportunity"}});
-    }
     fireEvent.click(screen.getByRole("button", { name: "Convert Lead" }));
+    const dialog = screen.getByRole("dialog", { name: "Convert Lead" });
+
+    if (withDeal) {
+      fireEvent.click(within(dialog).getByRole("checkbox", {name: "Also create a deal"}));
+      await within(dialog).findByRole("option", {name: "Sales"});
+      fireEvent.change(within(dialog).getByLabelText("Pipeline"), {target: {value: "p1"}});
+      fireEvent.change(within(dialog).getByLabelText("Stage"), {target: {value: "s1"}});
+      fireEvent.change(within(dialog).getByLabelText("Deal title"), {target: {value: "Opportunity"}});
+    }
+    fireEvent.click(within(dialog).getByRole("button", { name: "Convert Lead" }));
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Operation is currently in progress/i)
+        within(dialog).getByText(/Operation is currently in progress/i)
       ).toBeInTheDocument();
     });
 
-    const retryButton = screen.getByRole("button", { name: "Retry Conversion" });
+    const retryButton = within(dialog).getByRole("button", { name: "Retry Conversion" });
     fireEvent.click(retryButton);
 
     await waitFor(() => {
@@ -296,15 +299,17 @@ describe("CRM Lead detail and idempotent conversion", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Convert Lead" }));
+    const dialog = screen.getByRole("dialog", { name: "Convert Lead" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Convert Lead" }));
 
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: "Reset Idempotency Key" })
+        within(dialog).getByRole("button", { name: "Reset Idempotency Key" })
       ).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset Idempotency Key" }));
-    expect(screen.getByRole("button", { name: "Convert Lead" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset Idempotency Key" }));
+    expect(within(dialog).getByRole("button", { name: "Convert Lead" })).toBeInTheDocument();
   });
 
   it("detaches an attached tag via DELETE /crm/tags/attach when crm:leads:update is present", async () => {
