@@ -8,6 +8,7 @@ import {
   Handshake,
   Layers,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Menu,
   Monitor,
@@ -109,6 +110,12 @@ const NAVIGATION_SECTIONS: NavSection[] = [
         href: "/crm/deals",
         icon: Handshake,
         requiredAnyPermissions: ["crm:deals:read", "crm:deals:read_all"],
+      },
+      {
+        label: "Tasks",
+        href: "/crm/tasks",
+        icon: ListChecks,
+        requiredPermission: "crm:tasks:read",
       },
       {
         label: "Pipelines",
