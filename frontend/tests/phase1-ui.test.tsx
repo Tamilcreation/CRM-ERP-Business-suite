@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 
 import LoginPage from "@/app/(auth)/login/page";
 import OrganizationsSettingsPage from "@/app/(dashboard)/settings/organizations/page";
+import RolesSettingsPage from "@/app/(dashboard)/settings/roles/page";
 import { AppShell } from "@/components/layout/app-shell";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -147,6 +148,8 @@ it("uses a browser-compatible organization slug pattern and reports invalid inpu
   renderWithQuery(<OrganizationsSettingsPage />);
 
   const input = screen.getByLabelText("Slug") as HTMLInputElement;
+  expect(input.pattern).toBe("[a-z0-9][a-z0-9\\-]*");
+  expect(input.pattern).not.toContain("\\\\-");
   const pattern = new RegExp(`^${input.pattern}$`, "v");
   expect(pattern.test("qa-org-2")).toBe(true);
   expect(pattern.test("2-org")).toBe(true);
@@ -163,4 +166,27 @@ it("uses a browser-compatible organization slug pattern and reports invalid inpu
   fireEvent.change(input, { target: { value: "qa-org-2" } });
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(input).toHaveAttribute("aria-invalid", "false");
+});
+
+it("uses a v-mode safe role slug pattern matching backend validation", () => {
+  mockedUseAuth.mockReturnValue({
+    context: {
+      active_organization: { id: "org-1", name: "Acme", slug: "acme" },
+    },
+    hasPermission: () => true,
+  } as unknown as ReturnType<typeof useAuth>);
+  renderWithQuery(<RolesSettingsPage />);
+
+  const input = screen.getByLabelText("Role Slug") as HTMLInputElement;
+  expect(input.pattern).toBe("[a-z0-9][a-z0-9_\\-]*");
+  expect(input.pattern).not.toContain("\\\\-");
+  expect(input).toHaveAttribute("minlength", "2");
+  expect(input).toHaveAttribute("maxlength", "80");
+
+  const regex = new RegExp(`^${input.pattern}$`, "v");
+  expect(regex.test("sales-rep")).toBe(true);
+  expect(regex.test("auditor_1")).toBe(true);
+  expect(regex.test("-invalid")).toBe(false);
+  expect(regex.test("AdminRole")).toBe(false);
+  expect(regex.test("role space")).toBe(false);
 });

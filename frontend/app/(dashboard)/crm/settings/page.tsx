@@ -32,6 +32,7 @@ import { toast } from "@/stores/toast-store";
 import type { CrmTag, LeadSource } from "@/types/crm";
 
 const TAG_COLOR_OPTIONS = ["slate", "blue", "emerald", "amber", "rose", "violet"] as const;
+const SOURCE_CODE_PATTERN = "[a-z0-9][a-z0-9_\\-]*";
 
 const TAG_SWATCH_TOKENS: Record<string, string> = {
   slate: "hsl(var(--muted-foreground))",
@@ -221,7 +222,9 @@ export default function CrmSettingsPage() {
                   <Input
                     id="sourceCode"
                     placeholder="partner-referral"
-                    pattern="^[a-z0-9][a-z0-9_-]*$"
+                    pattern={SOURCE_CODE_PATTERN}
+                    minLength={2}
+                    maxLength={40}
                     value={sourceCode}
                     onChange={(e) => setSourceCode(e.target.value)}
                     required

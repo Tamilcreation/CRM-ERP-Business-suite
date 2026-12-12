@@ -137,7 +137,9 @@ export default function RolesAndRbacPage() {
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
                     placeholder="auditor"
-                    pattern="^[a-z0-9][a-z0-9_-]*$"
+                    pattern="[a-z0-9][a-z0-9_\-]*"
+                    minLength={2}
+                    maxLength={80}
                     required
                   />
                 </div>

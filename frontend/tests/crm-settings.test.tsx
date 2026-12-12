@@ -313,4 +313,28 @@ describe("CRM Lead Sources & Tags management page", () => {
       expect(screen.getByText('Deleted tag "VIP".')).toBeInTheDocument();
     });
   });
+
+  it("uses a v-mode safe lead source code pattern matching backend validation", async () => {
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/crm/lead-sources") || url.includes("/crm/tags")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as unknown as typeof fetch;
+
+    renderWithClient(<CrmSettingsPage />, ["crm:lead_sources:manage"]);
+    const input = await screen.findByLabelText("Code *") as HTMLInputElement;
+    expect(input.pattern).toBe("[a-z0-9][a-z0-9_\\-]*");
+    expect(input.pattern).not.toContain("\\\\-");
+    expect(input).toHaveAttribute("minlength", "2");
+    expect(input).toHaveAttribute("maxlength", "40");
+
+    const regex = new RegExp(`^${input.pattern}$`, "v");
+    expect(regex.test("partner-referral")).toBe(true);
+    expect(regex.test("inbound_2")).toBe(true);
+    expect(regex.test("-bad")).toBe(false);
+    expect(regex.test("UPPER")).toBe(false);
+    expect(regex.test("bad code")).toBe(false);
+  });
 });
