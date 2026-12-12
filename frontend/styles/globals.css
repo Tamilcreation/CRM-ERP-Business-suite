@@ -21,4 +21,36 @@
     backdrop-filter: blur(var(--glass-blur));
     -webkit-backdrop-filter: blur(var(--glass-blur));
   }
+
+  .type-page-title {
+    @apply text-2xl font-semibold tracking-[-0.02em] text-foreground leading-tight;
+  }
+
+  .type-section-heading {
+    @apply text-base font-semibold tracking-[-0.01em] text-foreground leading-snug;
+  }
+
+  .type-card-title {
+    @apply text-[0.9375rem] font-semibold tracking-[-0.01em] text-card-foreground leading-snug;
+  }
+
+  .type-table-header {
+    @apply text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground;
+  }
+
+  .type-body {
+    @apply text-sm leading-5 text-foreground;
+  }
+
+  .type-supporting {
+    @apply text-xs leading-4 text-muted-foreground;
+  }
+
+  .type-label {
+    @apply text-sm font-medium leading-none text-foreground;
+  }
+
+  .type-kpi {
+    @apply text-2xl font-semibold tabular-nums tracking-[-0.02em] text-foreground;
+  }
 }
