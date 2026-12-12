@@ -13,6 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AUTH_QUERY_KEY } from "@/hooks/use-auth";
@@ -145,8 +146,8 @@ export default function LoginPage() {
 
   return (
     <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between">
+      <CardHeader className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-xl">
             {mode === "login" ? "Sign in to Business Suite" : "Create your account"}
           </CardTitle>
@@ -159,48 +160,52 @@ export default function LoginPage() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {mode === "register" ? (
-            <div className="space-y-2">
-              <Label htmlFor="fullName">Full Name</Label>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-4">
+            {mode === "register" ? (
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="fullName">Full Name</Label>
+                <Input
+                  id="fullName"
+                  type="text"
+                  autoComplete="name"
+                  placeholder="Alex Morgan"
+                  value={fullName}
+                  onChange={(event) => setFullName(event.target.value)}
+                  aria-invalid={Boolean(fieldErrors.full_name)}
+                  aria-describedby={fieldErrors.full_name ? "fullNameError" : undefined}
+                  required
+                />
+                {fieldErrors.full_name ? (
+                  <p id="fullNameError" className="text-xs font-medium text-destructive" role="alert">
+                    {fieldErrors.full_name}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="email">Work Email</Label>
               <Input
-                id="fullName"
-                type="text"
-                autoComplete="name"
-                placeholder="Alex Morgan"
-                value={fullName}
-                onChange={(event) => setFullName(event.target.value)}
-                aria-invalid={Boolean(fieldErrors.full_name)}
+                id="email"
+                type="email"
+                autoComplete="email"
+                placeholder="name@company.com"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={fieldErrors.email ? "emailError" : undefined}
                 required
               />
-              {fieldErrors.full_name ? (
-                <p className="text-xs text-destructive" role="alert">
-                  {fieldErrors.full_name}
+              {fieldErrors.email ? (
+                <p id="emailError" className="text-xs font-medium text-destructive" role="alert">
+                  {fieldErrors.email}
                 </p>
               ) : null}
             </div>
-          ) : null}
-
-          <div className="space-y-2">
-            <Label htmlFor="email">Work Email</Label>
-            <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              placeholder="name@company.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              aria-invalid={Boolean(fieldErrors.email)}
-              required
-            />
-            {fieldErrors.email ? (
-              <p className="text-xs text-destructive" role="alert">
-                {fieldErrors.email}
-              </p>
-            ) : null}
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-1.5 border-t border-border pt-4">
             <Label htmlFor="password">Password</Label>
             <Input
               id="password"
@@ -209,32 +214,36 @@ export default function LoginPage() {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={
+                [
+                  mode === "register" ? "passwordRules" : null,
+                  fieldErrors.password ? "passwordError" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
               required
             />
             {mode === "register" ? (
-              <p className="text-xs text-muted-foreground">
+              <p id="passwordRules" className="type-supporting">
                 Must be at least 12 characters and include uppercase, lowercase, a digit,
                 and a special character.
               </p>
             ) : null}
             {fieldErrors.password ? (
-              <p className="text-xs text-destructive" role="alert">
+              <p id="passwordError" className="text-xs font-medium text-destructive" role="alert">
                 {fieldErrors.password}
               </p>
             ) : null}
           </div>
 
-          {errorMessage ? (
-            <p
-              className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
-              role="alert"
-            >
-              {errorMessage}
-            </p>
-          ) : null}
+          {errorMessage ? <ErrorState title="" message={errorMessage} /> : null}
 
           {infoMessage ? (
-            <p className="rounded-md border bg-muted p-3 text-xs text-foreground">
+            <p
+              role="status"
+              className="rounded-md border border-success-border bg-success-subtle p-3 text-xs font-medium text-success-subtle-foreground"
+            >
               {infoMessage}
             </p>
           ) : null}
@@ -247,7 +256,7 @@ export default function LoginPage() {
                 : "Create Account"}
           </Button>
 
-          <div className="text-center">
+          <div className="border-t border-border pt-3 text-center">
             <button
               type="button"
               onClick={() => {
@@ -256,7 +265,7 @@ export default function LoginPage() {
                 setFieldErrors({});
                 setInfoMessage(null);
               }}
-              className="text-xs text-muted-foreground underline hover:text-foreground"
+              className="type-supporting underline hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card rounded-sm px-1 py-0.5"
             >
               {mode === "login"
                 ? "Need an account? Register here"
