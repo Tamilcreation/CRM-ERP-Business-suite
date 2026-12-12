@@ -4,6 +4,7 @@
  */
 
 :root {
+  color-scheme: light;
   /* Workspace & Opaque Content Surfaces */
   --background: 225 33% 97.5%;
   --foreground: 222 47% 11%;
@@ -111,6 +112,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   /* Workspace & Opaque Content Surfaces */
   --background: 222 44% 7%;
   --foreground: 210 40% 96%;
