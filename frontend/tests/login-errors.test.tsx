@@ -150,4 +150,27 @@ describe("LoginPage authentication error handling", () => {
       ).toBeInTheDocument();
     });
   });
+
+  it("displays 401 API error on login and clears error state when toggling to registration", async () => {
+    mockedLogin.mockRejectedValueOnce(
+      new ApiClientError("Invalid email or password.", {
+        status: 401,
+        code: "unauthorized",
+      })
+    );
+
+    renderWithQuery(<LoginPage />);
+    fireEvent.change(screen.getByLabelText("Work Email"), {
+      target: { value: "alex@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "Wrong#Pass2026!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign In" }));
+
+    expect(await screen.findByText("Invalid email or password.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Need an account? Register here" }));
+    expect(screen.queryByText("Invalid email or password.")).not.toBeInTheDocument();
+  });
 });
