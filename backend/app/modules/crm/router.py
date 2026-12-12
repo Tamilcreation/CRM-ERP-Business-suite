@@ -98,6 +98,7 @@ from app.modules.crm.schemas import (
     TaskCreate,
     TaskRead,
     TaskUpdate,
+    TimelineEntryRead,
     validate_tz_aware_datetime,
 )
 from app.modules.crm.service import (
@@ -142,6 +143,7 @@ from app.modules.crm.task_service import (
     reopen_task,
     update_task,
 )
+from app.modules.crm.timeline_service import list_timeline
 
 router = APIRouter(prefix="/crm", tags=["CRM"])
 
@@ -1503,6 +1505,41 @@ async def remove_task(
 ) -> None:
     await delete_task(db, principal=principal, task_id=task_id, request=request)
     await db.commit()
+
+
+# --- Combined Timeline ---
+
+
+@router.get("/timeline", response_model=PaginatedResponse[TimelineEntryRead])
+async def get_timeline(
+    entity_type: CrmEntityType,
+    entity_id: UUID,
+    kinds: str | None = None,
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission(
+            "crm:activities:read",
+            "crm:notes:read",
+            "crm:tasks:read",
+            "crm:tasks:read_all",
+        )
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> PaginatedResponse[TimelineEntryRead]:
+    items, total = await list_timeline(
+        db,
+        principal=principal,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        kinds=kinds,
+        limit=limit,
+        offset=offset,
+    )
+    return PaginatedResponse(
+        items=items,
+        meta=PaginatedMeta(total=total, limit=limit, offset=offset),
+    )
 
 
 @router.get("/owners", response_model=list[CrmOwnerRead])

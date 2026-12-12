@@ -762,3 +762,11 @@ class TaskRead(BaseSchema):
     parent: CrmParentSummaryRead | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class TimelineEntryRead(BaseSchema):
+    kind: Literal["activity", "note", "task"]
+    event_at: datetime
+    activity: ActivityRead | None = None
+    note: NoteRead | None = None
+    task: TaskRead | None = None
