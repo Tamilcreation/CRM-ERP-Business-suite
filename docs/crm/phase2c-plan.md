@@ -1,6 +1,6 @@
 # Phase 2 — Sub-Phase 2C Implementation Plan: Activities, Tasks & Notes
 
-> **Status:** Planning Only (`main` at `22ffea1`, CI run [48989579955](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48989579955) green, Alembic head `20261211_0012`).
+> **Status:** Finalized Decisions Locked (`main` at `1ce5029`, CI run [48992286692](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48992286692) green, Alembic head `20261211_0012`).
 > **Non-Negotiable Constraints:**
 > - Zero application code, migrations, or RLS policies are modified in this planning step.
 > - **Never edit existing migrations (`0001`–`0012`) or existing RLS policies.** New tables get `ENABLE` + `FORCE ROW LEVEL SECURITY` in a new migration (`20261211_0013_crm_activities_tasks_notes`) conforming strictly to [docs/tenant-safe-schema-pattern.md](../tenant-safe-schema-pattern.md).
@@ -81,6 +81,7 @@ Constraints & Indexes:
   - `ck_crm_activities_single_parent`: `(CASE WHEN lead_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN account_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN contact_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN deal_id IS NOT NULL THEN 1 ELSE 0 END) = 1`
   - `ck_crm_activities_type`: `activity_type IN ('call', 'email', 'meeting', 'demo', 'log')`
   - `ck_crm_activities_duration_range`: `duration_minutes IS NULL OR (duration_minutes >= 0 AND duration_minutes <= 1440)`
+  - `ck_crm_activities_summary_len`: `summary IS NULL OR char_length(summary) <= 10000`
   - `ck_crm_activities_version_positive`: `version >= 1`
 - Indexes (`tenant_id` first, partial `WHERE deleted_at IS NULL`):
   - `ix_crm_activities_tenant_id` on `(tenant_id)`
@@ -130,6 +131,7 @@ Constraints & Indexes:
   - `ck_crm_tasks_status`: `status IN ('open', 'in_progress', 'completed', 'cancelled')`
   - `ck_crm_tasks_priority`: `priority IN ('low', 'medium', 'high', 'urgent')`
   - `ck_crm_tasks_completed_consistency`: `(status = 'completed' AND completed_at IS NOT NULL) OR (status <> 'completed' AND completed_at IS NULL)`
+  - `ck_crm_tasks_description_len`: `description IS NULL OR char_length(description) <= 10000`
   - `ck_crm_tasks_version_positive`: `version >= 1`
 - Indexes (`tenant_id` first, partial `WHERE deleted_at IS NULL`):
   - `ix_crm_tasks_tenant_id` on `(tenant_id)`
@@ -167,6 +169,7 @@ Constraints & Indexes:
   - `fk_crm_notes_tenant_author`: `(tenant_id, author_membership_id) -> organization_memberships(tenant_id, id)`
 - Check Constraints:
   - `ck_crm_notes_single_parent`: `(CASE WHEN lead_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN account_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN contact_id IS NOT NULL THEN 1 ELSE 0 END + CASE WHEN deal_id IS NOT NULL THEN 1 ELSE 0 END) = 1`
+  - `ck_crm_notes_body_len`: `char_length(body) >= 1 AND char_length(body) <= 10000`
   - `ck_crm_notes_version_positive`: `version >= 1`
 - Indexes (`tenant_id` first, partial `WHERE deleted_at IS NULL`):
   - `ix_crm_notes_tenant_id` on `(tenant_id)`
@@ -258,11 +261,12 @@ Added to [rbac/catalog.py](file:///C:/Business-Suite/backend/app/modules/rbac/ca
 > **Core Security Invariant:** A user who cannot read a parent CRM record (`crm_leads`, `crm_accounts`, `crm_contacts`, or `crm_deals`) must **never** read, search, count, create, modify, or delete any note, task, or activity attached to that record—and must receive zero indication that the parent or any child item exists.
 
 ### 4.1 Parent Visibility Inheritance Rule
-Every 2C query and mutation resolves parent visibility using [visibility.py](file:///C:/Business-Suite/backend/app/modules/crm/visibility.py) (`apply_crm_visibility_filter`):
-- **Lead parent (`lead_id IS NOT NULL`):** Calls `apply_crm_visibility_filter(..., CrmLead, principal, read_all_permission="crm:leads:read_all", allow_unassigned=True)` (plus `CrmLead.deleted_at.is_(None)`). Requires caller to hold `crm:leads:read` or `crm:leads:read_all` in addition to the 2C permission, OR let 2C parent SQL predicate strictly gate ownership (`crm:leads:read_all` vs `owner_membership_id == principal.membership_id` or unassigned claimable) — see concrete SQL rule below!
-- **Account parent (`account_id IS NOT NULL`):** `apply_crm_visibility_filter(..., CrmAccount, principal, read_all_permission="crm:accounts:read_all")` + `deleted_at IS NULL`.
-- **Contact parent (`contact_id IS NOT NULL`):** `apply_crm_visibility_filter(..., CrmContact, principal, read_all_permission="crm:contacts:read_all")` + `deleted_at IS NULL`.
-- **Deal parent (`deal_id IS NOT NULL`):** `apply_crm_visibility_filter(..., CrmDeal, principal, read_all_permission="crm:deals:read_all")` + `deleted_at IS NULL`.
+Every 2C query and mutation resolves parent visibility strictly via [visibility.py](file:///C:/Business-Suite/backend/app/modules/crm/visibility.py) (`apply_crm_visibility_filter`). When a 2C record links to a parent CRM record, the caller must hold the parent record's read permission (`crm:<entity>:read` or `crm:<entity>:read_all`), the parent must not be soft-deleted (`deleted_at IS NULL`), and the parent row must pass the SQL ownership predicate:
+- **Lead parent (`lead_id IS NOT NULL`):** `apply_crm_visibility_filter(..., CrmLead, principal, read_all_permission="crm:leads:read_all", allow_unassigned=True)` (`crm:leads:read` or `crm:leads:read_all` required). Note: for **writes** (`POST` notes/activities/tasks) on an unassigned lead, callers without `crm:leads:read_all` must claim the lead first (`409 Conflict`).
+- **Account parent (`account_id IS NOT NULL`):** `apply_crm_visibility_filter(..., CrmAccount, principal, read_all_permission="crm:accounts:read_all")` (`crm:accounts:read` or `crm:accounts:read_all` required).
+- **Contact parent (`contact_id IS NOT NULL`):** `apply_crm_visibility_filter(..., CrmContact, principal, read_all_permission="crm:contacts:read_all")` (`crm:contacts:read` or `crm:contacts:read_all` required).
+- **Deal parent (`deal_id IS NOT NULL`):** `apply_crm_visibility_filter(..., CrmDeal, principal, read_all_permission="crm:deals:read_all")` (`crm:deals:read` or `crm:deals:read_all` required).
+- **Ghost Tasks After Parent Reassignment (Accepted Trade-Off):** If a parent lead, account, contact, or deal changes owner after a linked task was assigned to another Sales Rep, that rep immediately loses visibility to the linked parent and therefore to the task (despite `assigned_to_membership_id` remaining set), preserving strict hidden-parent non-disclosure until a manager/admin reassigns or detaches the task.
 
 ### 4.2 Exact SQL Visibility Rules for Each 2C Table
 Define a dedicated SQLAlchemy visibility predicate helper in `visibility.py` (or `crm/activity_service.py` calling `apply_crm_visibility_filter`) applied to **all** get, list, search, timeline, update, state-change, and delete queries:
@@ -291,13 +295,19 @@ Define a dedicated SQLAlchemy visibility predicate helper in `visibility.py` (or
 
 ## 5. API Design, Validation, Optimistic Versioning & Audit Events
 
-### 5.1 Request Schemas & Conventions
+### 5.1 Request & Response Schemas & Conventions
 - All POST, PATCH, and action request models subclass `Crm2CRequest(BaseSchema)` declaring `model_config = ConfigDict(extra="forbid")` (matching `Crm2BRequest` in [schemas.py](file:///C:/Business-Suite/backend/app/modules/crm/schemas.py#L244-L246)).
-- Parent linking in Create payloads uses `(entity_type: Literal["lead", "account", "contact", "deal"], entity_id: UUID)` (both required on `ActivityCreate` and `NoteCreate`; both optional-together on `TaskCreate` via `@model_validator` rejecting half-populated parent pairs with `422 Unprocessable Entity`).
+- Parent linking on creation uses `(entity_type: Literal["lead", "account", "contact", "deal"], entity_id: UUID)` (both required on `ActivityCreate` and `NoteCreate`; both optional-together on `TaskCreate` via `@model_validator` rejecting half-populated parent pairs with `422`).
+- **Parent Immutability After Creation:** Once created, the parent association (`lead_id`/`account_id`/`contact_id`/`deal_id`) is immutable (`PATCH` schemas omit parent fields and `extra="forbid"` rejects them).
+- **Embedded Parent Summary on Read DTOs:** `ActivityRead`, `TaskRead`, and `NoteRead` embed `parent: CrmParentSummaryRead | None` (`{ "type": "lead"|"account"|"contact"|"deal", "id": UUID, "label": str }`, `None` for standalone tasks). Labels are populated strictly from the caller-visible parent record (`first_name + last_name` for leads/contacts, `name` for accounts, `title` for deals).
+- **Datetime & Search Query Hygiene:**
+  - All incoming datetimes (`occurred_at`, `due_at`) must be timezone-aware (`tzinfo is not None` and `utcoffset() is not None`; naive timestamps are rejected with `422`). `occurred_at` must not be more than `5` minutes in the future (`occurred_at <= now(UTC) + timedelta(minutes=5)`).
+  - Query string `q` is bounded (`max_length=200`) and SQL `LIKE` wildcards (`\`, `%`, `_`) are escaped before `ILIKE ... ESCAPE '\\'`.
+  - Invalid `kinds` (e.g. `?kinds=unknown`), `sort_by`, or `entity_type` query parameters fail strictly with `422 Unprocessable Entity`.
 - Every `PATCH` schema (`ActivityUpdate`, `TaskUpdate`, `NoteUpdate`):
-  - Uses `payload.model_fields_set` via `apply_patch_fields` (`common.py`) so explicitly sent `null` clears nullable fields (`summary`, `outcome`, `duration_minutes`, `description`, `due_at`, `assigned_to_membership_id`, or clearing parent fields to detach a task when permitted), while omitted fields remain unchanged.
+  - Uses `payload.model_fields_set` via `apply_patch_fields` (`common.py`) so explicitly sent `null` clears nullable fields (`summary`, `outcome`, `duration_minutes`, `description`, `due_at`, `assigned_to_membership_id`), while omitted fields remain unchanged.
   - Uses `_reject_explicit_null` validator on non-nullable fields (`subject`, `activity_type`, `occurred_at`, `body`, `title`, `priority`, `status`, `expected_version`).
-  - **Requires `expected_version: int = Field(ge=1)`** on every mutation endpoint (`PATCH`, `complete`, `reopen`, `cancel`, `assign`) — returning `409 Conflict` if mismatched.
+  - **Requires `expected_version: int = Field(ge=1)`** on every mutation endpoint (`PATCH`, `/complete`, `/reopen`) — returning `409 Conflict` if mismatched.
 - Pagination bounds aligned with [crm/router.py](file:///C:/Business-Suite/backend/app/modules/crm/router.py) & CRM services:
   - `limit: int = Query(default=50, ge=1, le=100)` (`default=25, ge=1, le=100` for `/crm/timeline`)
   - `offset: int = Query(default=0, ge=0, le=2**63 - 1)`
@@ -316,25 +326,26 @@ Define a dedicated SQLAlchemy visibility predicate helper in `visibility.py` (or
 | `PATCH /activities/{activity_id}` | `crm:activities:update` | Update `activity_type`/`subject`/`summary`/`outcome`/`occurred_at`/`duration_minutes` (`expected_version` required -> `409` on mismatch; author-only unless caller has parent `read_all`) |
 | `DELETE /activities/{activity_id}` | `crm:activities:delete` | Soft-delete (`deleted_at = now()`; author or manager with parent visibility) |
 | `GET /tasks` | `crm:tasks:read` (+ `read_all`) | List visible tasks (`entity_type`, `entity_id`, `status`, `priority`, `assigned_to_membership_id`, `unassigned`, `overdue`, `due_before`, `q`, `sort_by=due_at\|created_at\|priority`, `sort_dir`, `limit`, `offset`); `404` if `entity_id` hidden |
-| `POST /tasks` | `crm:tasks:create` (+ `crm:tasks:assign` if assigning to non-self) | Create task (`Idempotency-Key` optional); validates visible parent (if supplied), active assignee (`_validate_active_membership`), and parent visibility check; computes `is_overdue` |
+| `POST /tasks` | `crm:tasks:create` (+ `crm:tasks:assign` if assigning to non-self) | Create task (`Idempotency-Key` optional); validates visible parent (if supplied), active assignee (`_validate_active_membership`), and assignee parent visibility (`400` generic if unable to view parent); computes `is_overdue` |
 | `GET /tasks/{task_id}` | `crm:tasks:read` | Fetch single task (`404` if parent hidden or outside task visibility) |
-| `PATCH /tasks/{task_id}` | `crm:tasks:update` (+ `crm:tasks:assign` if changing `assigned_to_membership_id`) | Update title/description/priority/due_at/assignee/parent or `status` (`open` <-> `in_progress` <-> `cancelled` ONLY — `completed` transitions go strictly through `/complete` & `/reopen`), `expected_version` required |
+| `PATCH /tasks/{task_id}` | `crm:tasks:update` (+ `crm:tasks:assign` if changing `assigned_to_membership_id`) | Update title/description/priority/due_at/assignee or `status` (`open`, `in_progress`, `cancelled` ONLY; cannot set `status='completed'` or modify a `completed`/`cancelled` task via `PATCH` -> `400`/`409`), `expected_version` required |
 | `POST /tasks/{task_id}/complete` | `crm:tasks:update` | Requires `expected_version`; sets `status='completed'`, `completed_at=now()`, `completed_by_membership_id=principal.membership_id`, `version += 1` (`409` if already `completed`/`cancelled` or stale version) |
-| `POST /tasks/{task_id}/reopen` | `crm:tasks:update` | Requires `expected_version`; transitions `completed` or `cancelled` back to `open`, clears `completed_at = NULL`, `completed_by_membership_id = NULL`, `version += 1` (`409` if already open/in_progress) |
+| `POST /tasks/{task_id}/reopen` | `crm:tasks:update` | Requires `expected_version`; transitions `completed` or `cancelled` back to `open`, clears `completed_at = NULL`, `completed_by_membership_id = NULL`, `version += 1` (`409` if already `open`/`in_progress`) |
 | `DELETE /tasks/{task_id}` | `crm:tasks:delete` | Soft-delete task (`deleted_at = now()`) |
 | `GET /notes` | `crm:notes:read` | List visible notes (`entity_type`, `entity_id`, `author_membership_id`, `q`, `limit`, `offset`); `404` if `entity_id` hidden |
 | `POST /notes` | `crm:notes:create` | Create note on visible parent (`Idempotency-Key` optional); converted leads still allow notes; sets `author_membership_id = principal.membership_id`, `version = 1` |
 | `GET /notes/{note_id}` | `crm:notes:read` | Fetch single note (`404` if hidden parent or deleted) |
-| `PATCH /notes/{note_id}` | `crm:notes:update` | Edit `body` (`expected_version` required; author-only unless manager/admin) |
-| `DELETE /notes/{note_id}` | `crm:notes:delete` | Soft-delete note (`deleted_at = now()`) |
-| `GET /timeline` | `crm:activities:read` or `crm:notes:read` or `crm:tasks:read` | Combined chronological timeline for visible `entity_type` + `entity_id` (`kinds` filter respects caller's per-kind read permissions, `limit=25, le=100`, `offset`) |
+| `PATCH /notes/{note_id}` | `crm:notes:update` | Edit `body` (`expected_version` required; author-only unless manager/admin with parent `read_all`) |
+| `DELETE /notes/{note_id}` | `crm:notes:delete` | Soft-delete note (`deleted_at = now()`; author-only unless manager/admin with parent `read_all`) |
+| `GET /timeline` | `crm:activities:read` or `crm:notes:read` or `crm:tasks:read` | Combined chronological timeline for visible `entity_type` + `entity_id` (`kinds` validated -> `422` if invalid, intersected with caller read permissions, `limit=25, le=100`, `offset`) |
+| `GET /owners` | Existing + `crm:tasks:read_all`, `crm:tasks:assign` | Active tenant members `{ id, display_name }` for task assignee filters and selectors |
 | `POST /ownership/reassign` | `crm:tasks:assign` (when `entity_type == "task"`) | Extended Section C bulk reassignment for open/in-progress `crm_tasks` (`assigned_to_membership_id` update + `version += 1`) |
 
 ### 5.3 Audit Events (`AUDIT-01` Sanitized)
 All audit writes pass through `_bounded_metadata_dict` / `sanitize_metadata` in [audit/service.py](file:///C:/Business-Suite/backend/app/modules/audit/service.py):
 - `crm.activity.created`, `crm.activity.updated`, `crm.activity.deleted` (`metadata`: `entity_type`, `entity_id`, `activity_type`, `changed_fields`; **never** raw long summary text)
-- `crm.task.created`, `crm.task.updated`, `crm.task.completed`, `crm.task.reopened`, `crm.task.assigned`, `crm.task.deleted` (`metadata`: `entity_type`, `entity_id`, `status`, `priority`, `assigned_to_membership_id`, `changed_fields`)
-- `crm.note.created`, `crm.note.updated`, `crm.note.deleted` (`metadata`: `entity_type`, `entity_id`, `body_length`; **never** raw note body text to avoid leaking sensitive customer text into immutable logs)
+- `crm.task.created`, `crm.task.updated`, `crm.task.completed`, `crm.task.reopened`, `crm.task.assigned`, `crm.task.deleted`, `crm.task.auto_cancelled` (`metadata`: `entity_type`, `entity_id`, `status`, `priority`, `assigned_to_membership_id`, `changed_fields`; **never** raw `description` text)
+- `crm.note.created`, `crm.note.updated`, `crm.note.deleted` (`metadata`: `entity_type`, `entity_id`, `body_length`; **never** raw note `body` text)
 - Updated existing event: `crm.ownership.unassigned_on_member_deactivation` adds `"tasks": <count>` alongside `"leads"`, `"accounts"`, `"contacts"`, `"deals"`, and `crm.ownership.bulk_reassigned` supports `entity_type="task"`.
 
 ---
@@ -446,28 +457,23 @@ Uses existing tokens ([tokens.css](file:///C:/Business-Suite/frontend/styles/tok
 
 ---
 
-## 11. Risks & Open Decisions (Approval Needed Before 2C Coding)
+## 11. Risks & Finalized Decisions
 
 ### 11.1 Key Technical Risks
 1. **Complex SQL Visibility Joins on Unfiltered `/crm/tasks` Lists:** A single `/crm/tasks` list can include tasks pointing to leads, accounts, contacts, deals, or standalone tasks (`NULL` parents). Naive joins risk either leaking hidden-parent tasks or scanning poorly. **Mitigation:** Use explicit partial indexes `(tenant_id, <parent>_id)` combined with `EXISTS` subqueries scoped by `(tenant_id, id)` and `apply_crm_visibility_filter`, tested explicitly against Rep A / Rep B datasets in live PostgreSQL.
 2. **Timeline Query Latency on Active Records:** A long-lived account/deal could accumulate hundreds of activities, notes, and tasks. **Mitigation:** Union only minimal key tuples `(kind, id, event_at, created_at)` over indexed `(tenant_id, <parent>_id, ...)` slices, apply `LIMIT/OFFSET` inside SQL, and batch-hydrate at most 100 rows.
-3. **Overdue Timezone Consistency:** Client browsers display local time while database timestamps are UTC `TIMESTAMPTZ`. **Mitigation:** Store/compare all `due_at` and `overdue` predicates strictly in UTC (`now()` on PostgreSQL) and format in user locale in UI only.
+3. **Overdue Timezone Consistency:** Client browsers display local time while database timestamps are UTC `TIMESTAMPTZ`. **Mitigation:** Validate all input datetimes as timezone-aware (reject naive datetimes and `occurred_at` > 5 minutes in the future), compare all `due_at` and `overdue` predicates strictly in UTC (`now()` on PostgreSQL), and format in user locale in UI only.
+4. **Ghost Tasks After Parent Owner Reassignment (Accepted Trade-Off):** If a parent record's owner is reassigned after a task was assigned to a different Sales Rep, strict parent visibility hides that task from the previous assignee until a manager/admin reassigns or cancels it.
 
-### 11.2 Open Decisions (With Recommended Answers)
+### 11.2 Finalized Sub-Phase 2C Decisions *(Locked In)*
 
-1. **Standalone Tasks (`NULL` Parent) Support:** Should 2C allow standalone CRM tasks with no linked lead, account, contact, or deal, or require every task to attach to a parent record?
-   - **Recommended Answer:** **Allow optional parent (`0` or `1` parent via `ck_crm_tasks_max_one_parent`)** so reps and managers can track general follow-ups (e.g., "Prepare Q1 call sheet") visible to assignee/creator (or `crm:tasks:read_all`), while still permitting direct parent linkage from Lead/Account/Contact/Deal detail views.
-2. **Writing Notes / Activities / Tasks on Unassigned Claimable Leads:** A Sales Rep with `crm:leads:claim` can read an unassigned lead before claiming it. Should they be allowed to attach notes/activities/tasks to an unassigned lead, or must they claim the lead first?
-   - **Recommended Answer:** **Require claiming first for writes when caller lacks `crm:leads:read_all`** (`409 Conflict`: `"Claim this unassigned lead before adding notes, activities, or tasks."`), while still allowing timeline reads on claimable unassigned leads. Managers/Admins (`crm:leads:read_all`) may write on any visible lead, including unassigned ones.
-3. **Assigning a Parent-Linked Task to a Member Who Cannot See the Parent:** What if a Sales Manager creates a task on Rep A's deal (`crm:deals:read_all` required to see Rep A's deal) and assigns it to Rep B? Under Section 4, Rep B would not see the task because Rep B cannot see Rep A's deal.
-   - **Recommended Answer:** **Validate on `POST`/`PATCH /crm/tasks` that the target `assigned_to_membership_id` has visibility to the linked parent record (`400 Bad Request` `"Target assignee does not have read access to the linked record."`)** (or allow Manager assignment only if assignee owns the parent or holds parent `read_all`), preventing silent "ghost assignments" at creation time.
-4. **Parent Soft-Delete Behavior for Linked Open Tasks / Notes / Activities:** When a user soft-deletes a lead, account, contact, or deal, what happens to its linked 2C records?
-   - **Recommended Answer:** **Keep soft-deleted parent filter (`Parent.deleted_at IS NULL`) so all child notes/activities/tasks become hidden from reads, and additionally auto-cancel open/in-progress linked tasks (`status='cancelled'`, `version += 1`) inside the `delete_<parent>` transaction** so stale tasks never linger in overdue counts or `/crm/tasks`.
-5. **Post-Conversion Lead 2C Rules:** [phase2-plan.md](./phase2-plan.md#22-lead-conversion-scope-2a-vs-2b) locks core fields on converted leads while allowing notes. Should `crm_activities` and `crm_tasks` also be blocked from new writes on converted leads (directing new work to the converted Contact/Account/Deal)?
-   - **Recommended Answer:** **Allow reading the full timeline and adding notes (`crm_notes`) on converted leads**, while rejecting new `crm_activities` and `crm_tasks` targeting a `converted` lead with `409 Conflict` (`"Lead is converted; log new activities and tasks on the converted contact, company, or deal."`).
-6. **`Idempotency-Key` Requirement on 2C Create Endpoints:** Should `Idempotency-Key` be required (`400`) or optional on `POST /crm/activities`, `POST /crm/tasks`, and `POST /crm/notes`?
-   - **Recommended Answer:** **Optional header, honored via `idempotency_keys` when supplied, with the frontend always sending `crypto.randomUUID()` per submit** — matching `POST /crm/deals` in Sub-Phase 2B (while keeping `POST /crm/leads/{id}/convert` required).
-7. **Who May Edit or Delete Another User's Notes and Activities?** Should Sales Reps be able to edit/delete notes or activity logs created by a manager or previous owner on the same account/lead?
-   - **Recommended Answer:** **Author-only for Sales Reps (`actor_membership_id` / `author_membership_id == principal.membership_id`)** even when the rep owns the parent record; **Managers / Organization Admins** (holding parent `read_all` + `crm:{notes,activities}:{update,delete}`) may edit or soft-delete any entry on visible tenant records.
-8. **`crm_tasks` Event Timestamp in Unified `/crm/timeline`:** What timestamp should a task use for ordering inside the combined parent timeline?
-   - **Recommended Answer:** **Use `COALESCE(completed_at, created_at)`** so newly created tasks appear at creation time and completed tasks surface chronologically at completion time, leaving upcoming `due_at` deadlines dedicated to the Tasks list and `/crm/tasks` filters.
+1. **Standalone Tasks (`NULL` Parent) Allowed:** `crm_tasks` permits `0` or `1` linked parent via `ck_crm_tasks_max_one_parent`; standalone tasks obey task visibility (`assigned_to_membership_id == caller OR created_by_membership_id == caller` for reps; `crm:tasks:read_all` for Managers/Admins/Read-Only).
+2. **Claim Before Writing on Unassigned Leads:** Callers without `crm:leads:read_all` must claim an unassigned lead before adding notes, activities, or tasks (`409 Conflict`). Timeline and 2C reads on claimable unassigned leads remain permitted.
+3. **Assignee Parent Visibility Requirement:** On `POST`/`PATCH /crm/tasks`, if linked to a parent record, `assigned_to_membership_id` must own that parent (or hold that parent's `read_all` permission). Violations fail with a generic, non-disclosing `400 Bad Request` (`"Target assignee cannot access the linked record."`).
+4. **Parent Soft-Delete Auto-Cancels Open Tasks:** Inside `delete_lead`, `delete_account`, `delete_contact`, and `delete_deal`, soft-deleting the parent automatically cancels all linked `open` / `in_progress` `crm_tasks` (`status='cancelled'`, `version += 1`) and emits `crm.task.auto_cancelled` audit events.
+5. **Converted Leads Accept Notes Only:** Converted leads remain readable on `/crm/timeline` and accept new `crm_notes` (`crm:notes:create`), while new `crm_activities` and `crm_tasks` targeting a `converted` lead are rejected with `409 Conflict`.
+6. **`Idempotency-Key` Optional on 2C Create Endpoints:** Optional header honored via `idempotency_keys` on `POST /crm/activities`, `POST /crm/tasks`, and `POST /crm/notes` (UI forms always send `crypto.randomUUID()`).
+7. **Author-Only Edit/Delete for Sales Reps:** Sales Reps with update/delete permissions may edit or soft-delete only their own notes and activities (`actor_membership_id` / `author_membership_id == principal.membership_id`); Sales Managers and Organization Admins (holding parent `read_all`) may moderate any visible note or activity.
+8. **Task Timeline Sort Timestamp:** `/crm/timeline` orders tasks using `COALESCE(completed_at, created_at)` alongside `occurred_at` for activities and `created_at` for notes (`ORDER BY event_at DESC, created_at DESC, item_id DESC`).
+9. **Read-Only Retains `crm:tasks:read_all`:** Default `Read-Only` role includes `crm:tasks:read_all` alongside `crm:activities:read`, `crm:tasks:read`, and `crm:notes:read`.
+10. **Additional Locked Contracts:** Parent association is immutable after creation; `PATCH /tasks/{id}` cannot set `status='completed'` or edit/reopen from `completed`/`cancelled` (only `/complete` and `/reopen` may); `GET /crm/owners` grants include `crm:tasks:read_all` and `crm:tasks:assign`; `TaskRead`/`ActivityRead`/`NoteRead` embed `parent: { type, id, label } | null`; DB `CHECK` enforces `char_length <= 10000` on `summary`, `description`, and `body`; datetimes must be timezone-aware (`occurred_at <= now + 5m`); invalid `kinds`/`sort_by`/`entity_type` return `422` and `q` enforces `max_length` with escaped `LIKE` wildcards.
