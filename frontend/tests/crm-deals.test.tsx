@@ -361,3 +361,64 @@ it("confirms soft-deletion of a deal via ConfirmDialog modal", async () => {
     request.mock.calls.some(([url, init]) => String(url).endsWith("/deals/d1") && init?.method === "DELETE")
   ).toBe(true);
 });
+
+it("renders Pipelines loading, empty, and error Retry states", async () => {
+  let resolveInitial!: (value: Response) => void;
+  let attempts = 0;
+  globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (!url.includes("/crm/pipelines")) throw new Error(`Unexpected request ${url}`);
+    attempts += 1;
+    if (attempts === 1) {
+      return new Promise<Response>((resolve) => {
+        resolveInitial = resolve;
+      });
+    }
+    return json([]);
+  });
+
+  setup(<PipelinePage />, ["crm:pipelines:manage"]);
+  expect(screen.getByLabelText("Loading pipelines")).toHaveAttribute("aria-busy", "true");
+  expect(screen.getByText("Loading pipelines…")).toBeInTheDocument();
+
+  resolveInitial(json({ error: { message: "Pipelines service unavailable." } }, 500));
+  expect(await screen.findByText("Pipelines service unavailable.")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("No pipelines defined")).toBeInTheDocument();
+});
+
+it("confirms stage deletion via ConfirmDialog and surfaces 409 guard text", async () => {
+  const message = "Cannot delete stage with existing deals.";
+  const request = mockApi((url, init) => {
+    if (url.endsWith("/crm/pipelines/p1/stages/s1") && init?.method === "DELETE") {
+      return json({ error: { code: "conflict", message } }, 409);
+    }
+  });
+
+  setup(<PipelinePage />, ["crm:pipelines:manage"]);
+  await screen.findByRole("option", { name: "Sales" });
+  fireEvent.change(screen.getByLabelText("Pipeline"), { target: { value: "p1" } });
+
+  const stageForm = await screen.findByRole("form", { name: "Edit Discovery" });
+  fireEvent.click(within(stageForm).getByRole("button", { name: "Delete stage" }));
+
+  const dialog = screen.getByRole("dialog", { name: "Delete stage" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(request.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+
+  fireEvent.click(within(stageForm).getByRole("button", { name: "Delete stage" }));
+  const confirmDialog = screen.getByRole("dialog", { name: "Delete stage" });
+  fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete stage" }));
+
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(request.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(true);
+});
+
+it("denies Pipelines settings access to a Sales Rep without crm:pipelines:manage", () => {
+  mockApi(() => undefined);
+  setup(<PipelinePage />, [], ["crm:leads:read", "crm:deals:read"]);
+  expect(screen.getByText("You do not have access to this CRM view")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create pipeline" })).not.toBeInTheDocument();
+});
