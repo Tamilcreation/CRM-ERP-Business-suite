@@ -68,9 +68,23 @@ Chromium browser QA at `1920`, `1440`, `1280`, and `390 px` verified zero page-l
 | `c23cd1b` | Add `frontend/app/favicon.ico`. | [48948585206](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48948585206) |
 | `14a1c15` | Build CSP `connect-src` from the configured `NEXT_PUBLIC_API_BASE_URL` origin without wildcards. | [48948842268](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48948842268) |
 
+## Frontend restyle R1 (tokens, typography, shell, shared components)
+
+R1 established the centralized design system (`tokens.css`, typography scale, navy/graphite `AppShell`, and shared `ui/*` primitives) without altering backend behavior or RBAC gating. See [the design system specification](design/design-system.md) and [R1 Chromium verification](qa/restyle-r1/README.md).
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `bac3570` | Add centralized CSS tokens (`tokens.css`) and Tailwind theme mappings (`teal`, `sidebar`, semantic colors, shadows, layout widths). | [48950550250](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48950550250) |
+| `df77bfc` | Define typography scale classes and apply them to `PageHeader` and `Label`. | [48951000293](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48951000293) |
+| `286ccfd` | Restyle `Button`, `Input`, `Badge` on tokens (`44 px` mobile targets) and add `SegmentedControl`, `SearchField`, `Select`, and `DateInput`. | [48951476837](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48951476837) |
+| `ffa1d05` | Update `Card` and add `DataTable`, `Pagination`, `FilterToolbar`, `Breadcrumbs`, `EmptyState`, `Skeleton`, and `ErrorState`. | [48951919135](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48951919135) |
+| `086d9a9` | Add `Modal`, `ConfirmDialog`, `DropdownMenu`, `Toast` store, and `<Toaster />` overlays with subtle glass surfaces. | [48952470001](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48952470001) |
+| `a7eb90d` | Restyle `AppShell` with navy/graphite sidebar, grouped sections, account menu dropdown, and `max-w-content` workspace container. | [48953203514](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48953203514) |
+| `d598c32` | Add R1 shared component Jest tests (57 total passing) and development-only component preview page. | [48953750730](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48953750730) |
+
 ## Open verification risks
 
-- Earlier browser QA findings on 12 December 2026 ([Browser QA report](qa/2a-2b-browser-test.md)) — page overflow, sidebar shrinking, clipped `Sign Out`, Chromium slug regex error, `/favicon.ico` 404, and alternate-port CSP — are resolved and verified in Chromium ([layout fix verification](qa/layout-fix/README.md)).
+- Earlier browser QA findings on 12 December 2026 ([Browser QA report](qa/2a-2b-browser-test.md)) — page overflow, sidebar shrinking, clipped `Sign Out`, Chromium slug regex error, `/favicon.ico` 404, and alternate-port CSP — are resolved and verified in Chromium ([layout fix verification](qa/layout-fix/README.md) and [R1 verification](qa/restyle-r1/README.md)).
 - Local verification depends on the local `.env`, Redis test state, and PostgreSQL extensions, including pgvector. The combined SQLite and live 2B test run passed with a separate local Redis database after isolating the SQLite fixtures.
 - Deal-only custom roles need the corresponding account or contact read permission to use those optional directory lookups.
 
