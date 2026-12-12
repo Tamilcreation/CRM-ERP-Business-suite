@@ -92,6 +92,18 @@ R2a implemented the `light` / `dark` / `system` theme system with pre-paint no-f
 | `319e500` | Add `lib/theme.ts`, synchronous `THEME_INIT_SCRIPT`, `ThemeProvider`, and `try/catch` sidebar persistence in `workspace-store.ts`. | [48957727839](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48957727839) |
 | `6f7ea20` | Add `Theme` selector (`Light`, `Dark`, `System`) and `.chrome-header`/`.chrome-sidebar` frosted surfaces to `AppShell`. | [48958277392](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48958277392) |
 | `4779e04` | Add R2a theme, no-flash init, and persistent sidebar Jest coverage (61 total passing). | [48958805966](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48958805966) |
+| `913e9ff` | Record R2a theme, chrome, and dark contrast verification docs and screenshots. | [48960999986](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48960999986) |
+
+## Frontend restyle R2b (Deals list, Board, analytics strip, detail, new, close Modal)
+
+R2b migrated `DealClose` onto the shared frosted-glass `Modal` (eliminating the pending-lookup DOM detachment race), migrated `DealFeedback` onto `ErrorState` and `Delete deal` onto `ConfirmDialog`, added the Board-only per-currency `DealAnalyticsStrip` labelled `"visible to you"` without weighted estimates, and restyled the Deals Board, Deals List (`DataTable` + `Pagination`), New Deal, Deal Detail, and `DealFields` onto opaque R1/R2a tokens while preserving all drag, keyboard move, Load more, conflict reload, and Close/Reopen RBAC behavior. Full 21-step Light QA and Dark `1280`/`390 px` contrast checks passed in Chromium ([R2b verification](qa/restyle-r2b/README.md)).
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `2cc8975` | Move `DealClose` onto shared `Modal`, `DealFeedback` onto `ErrorState`, and add pending-account Modal test. | [48962985088](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48962985088) |
+| `5504870` | Add `DealAnalyticsStrip` (per-currency visible-to-you, Board-only) and restyle Deals Board & List pages. | [48963637829](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48963637829) |
+| `9f166d7` | Restyle `DealFields`, `NewDealPage`, and `DealPage` onto opaque Cards, Breadcrumbs, Inputs, and `ConfirmDialog`. | [48964157942](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48964157942) |
+| `6b7c36f` | Add Jest tests for multi-currency analytics strip, List view strip hiding, and deal deletion confirm modal (64 total passing). | [48964670615](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48964670615) |
 
 ## Open verification risks
 
