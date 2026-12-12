@@ -71,6 +71,7 @@ from app.modules.crm.visibility import (
     apply_crm_visibility_filter,
     extract_parent_ref,
     parent_read_all_permission,
+    resolve_visible_parent,
     task_visible_expr,
 )
 from app.modules.rbac.service import get_membership_effective_permissions
@@ -1939,12 +1940,6 @@ async def bulk_reassign_ownership(
         raise ForbiddenError(f"Missing required permission: {required_perm}")
 
     tenant_id = principal.active_organization_id
-    await _validate_active_membership(
-        session,
-        tenant_id=tenant_id,
-        membership_id=payload.target_owner_membership_id,
-    )
-
     unique_ids = sorted(set(payload.entity_ids), key=str)
     if payload.entity_type == "task":
         model = CrmTask
@@ -1960,18 +1955,39 @@ async def bulk_reassign_ownership(
             read_all_permission=read_all_permission,
             allow_unassigned=allow_unassigned,
         )
-    stmt = (
-        stmt.where(
-            model.tenant_id == tenant_id,
-            model.id.in_(unique_ids),
-            model.deleted_at.is_(None),
-        )
-        .order_by(model.id.asc())
-        .with_for_update()
-    )
-    visible_rows = (await session.scalars(stmt)).all()
+    stmt = stmt.where(
+        model.tenant_id == tenant_id,
+        model.id.in_(unique_ids),
+        model.deleted_at.is_(None),
+    ).order_by(model.id.asc())
+    not_found = "One or more CRM records not found."
+    if payload.entity_type == "task":
+        candidates = (await session.scalars(stmt)).all()
+        if len(candidates) != len(unique_ids):
+            raise NotFoundError(not_found)
+        refs = {ref for task in candidates if (ref := extract_parent_ref(task)) is not None}
+        for entity_type, entity_id in sorted(refs):
+            try:
+                await resolve_visible_parent(
+                    session,
+                    principal,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    lock_mode="share",
+                )
+            except NotFoundError:
+                raise NotFoundError(not_found) from None
+
+    visible_rows = (
+        await session.scalars(stmt.with_for_update().execution_options(populate_existing=True))
+    ).all()
     if len(visible_rows) != len(unique_ids):
-        raise NotFoundError("One or more CRM records not found.")
+        raise NotFoundError(not_found)
+    await _validate_active_membership(
+        session,
+        tenant_id=tenant_id,
+        membership_id=payload.target_owner_membership_id,
+    )
 
     # Visible terminal records retain their existing skip behavior.
     locked_rows = []

@@ -116,11 +116,33 @@ async def _get_visible_task(
         task_visible_expr(principal),
     )
     if for_update:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     row = (await session.execute(stmt)).scalar_one_or_none()
     if row is None:
         raise NotFoundError("Task not found.")
     return row
+
+
+async def _lock_task_for_write(
+    session: AsyncSession, principal: TenantPrincipalContext, task_id: UUID
+) -> tuple[CrmTask, Any]:
+    """Lock the immutable parent before the task, matching parent deletion."""
+    candidate = await _get_visible_task(session, principal, task_id=task_id)
+    ref = extract_parent_ref(candidate)
+    parent = None
+    if ref is not None:
+        try:
+            parent, _ = await resolve_visible_parent(
+                session,
+                principal,
+                entity_type=ref[0],
+                entity_id=ref[1],
+                lock_mode="share",
+            )
+        except NotFoundError:
+            raise NotFoundError("Task not found.") from None
+    task = await _get_visible_task(session, principal, task_id=task_id, for_update=True)
+    return task, parent
 
 
 async def list_tasks(
@@ -367,22 +389,13 @@ async def update_task(
     request: Request | None = None,
 ) -> TaskRead:
     """Update open/in-progress task fields or cancel with expected_version and assignee guards."""
-    task = await _get_visible_task(session, principal, task_id=task_id, for_update=True)
+    task, parent_row = await _lock_task_for_write(session, principal, task_id)
     if payload.expected_version != task.version:
         raise ConflictError("Task was updated by another user; refresh and try again.")
     if task.status in (TaskStatus.COMPLETED.value, TaskStatus.CANCELLED.value):
         raise ConflictError("Completed or cancelled tasks must be reopened before editing.")
 
     ref = extract_parent_ref(task)
-    parent_row: Any = None
-    if ref is not None:
-        parent_row, _ = await resolve_visible_parent(
-            session,
-            principal,
-            entity_type=ref[0],
-            entity_id=ref[1],
-            lock_mode="share",
-        )
 
     assignee_changed = False
     if "assigned_to_membership_id" in payload.model_fields_set:
@@ -471,7 +484,7 @@ async def complete_task(
     request: Request | None = None,
 ) -> TaskRead:
     """Atomically complete an open/in-progress task using expected_version + row lock."""
-    task = await _get_visible_task(session, principal, task_id=task_id, for_update=True)
+    task, _ = await _lock_task_for_write(session, principal, task_id)
     if payload.expected_version != task.version:
         raise ConflictError("Task was updated by another user; refresh and try again.")
     if task.status in (TaskStatus.COMPLETED.value, TaskStatus.CANCELLED.value):
@@ -520,7 +533,7 @@ async def reopen_task(
     request: Request | None = None,
 ) -> TaskRead:
     """Reopen a completed or cancelled task back to open status."""
-    task = await _get_visible_task(session, principal, task_id=task_id, for_update=True)
+    task, _ = await _lock_task_for_write(session, principal, task_id)
     if payload.expected_version != task.version:
         raise ConflictError("Task was updated by another user; refresh and try again.")
     if task.status not in (TaskStatus.COMPLETED.value, TaskStatus.CANCELLED.value):
@@ -568,7 +581,7 @@ async def delete_task(
     request: Request | None = None,
 ) -> None:
     """Soft-delete a visible CRM task."""
-    task = await _get_visible_task(session, principal, task_id=task_id, for_update=True)
+    task, _ = await _lock_task_for_write(session, principal, task_id)
     task.deleted_at = datetime.now(UTC)
     task.updated_by = principal.user_id
     await session.flush()
@@ -600,7 +613,7 @@ async def auto_cancel_open_tasks_for_parent(
     entity_id: UUID,
     request: Request | None = None,
 ) -> int:
-    """Auto-cancel active tasks linked to a soft-deleted parent CRM record."""
+    """Auto-cancel active tasks after the caller locks and soft-deletes the parent."""
     fk_attr = getattr(CrmTask, f"{entity_type.value}_id")
     tasks = list(
         (
