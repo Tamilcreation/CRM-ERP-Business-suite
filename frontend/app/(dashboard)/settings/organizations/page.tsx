@@ -19,11 +19,15 @@ import { AUTH_QUERY_KEY, useAuth } from "@/hooks/use-auth";
 import { ApiClientError } from "@/services/api-client";
 import { createBranch, createOrganization, listBranches } from "@/services/platform";
 
+const slugPattern = "[a-z0-9][a-z0-9\\-]*";
+const slugErrorMessage = "Use 2 to 100 lowercase letters, digits, or hyphens. Start with a letter or digit.";
+
 export default function OrganizationsSettingsPage() {
   const queryClient = useQueryClient();
   const { context, hasPermission } = useAuth();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
+  const [invalidSlug, setInvalidSlug] = useState(false);
   const [industry, setIndustry] = useState("");
   const [branchCode, setBranchCode] = useState("");
   const [branchName, setBranchName] = useState("");
@@ -70,6 +74,10 @@ export default function OrganizationsSettingsPage() {
 
   function handleCreateOrg(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (slug.length < 2 || slug.length > 100 || !new RegExp(`^${slugPattern}$`).test(slug)) {
+      setInvalidSlug(true);
+      return;
+    }
     createOrgMutation.mutate({
       name,
       slug,
@@ -123,11 +131,24 @@ export default function OrganizationsSettingsPage() {
                 <Input
                   id="orgSlug"
                   value={slug}
-                  onChange={(e) => setSlug(e.target.value)}
+                  onChange={(e) => {
+                    setSlug(e.target.value);
+                    setInvalidSlug(false);
+                  }}
+                  onInvalid={() => setInvalidSlug(true)}
                   placeholder="acme-manufacturing"
-                  pattern="^[a-z0-9][a-z0-9-]*$"
+                  pattern={slugPattern}
+                  minLength={2}
+                  maxLength={100}
+                  aria-invalid={invalidSlug}
+                  aria-describedby={invalidSlug ? "orgSlugError" : undefined}
                   required
                 />
+                {invalidSlug && (
+                  <p id="orgSlugError" className="text-sm text-destructive" role="alert">
+                    {slugErrorMessage}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="orgIndustry">Industry (optional)</Label>
