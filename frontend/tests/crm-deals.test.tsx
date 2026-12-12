@@ -167,7 +167,12 @@ it("shows the API guard when a manager archives a default pipeline", async () =>
   setup(<PipelinePage />, ["crm:pipelines:manage"]);
   await screen.findByRole("option", {name: "Sales"});
   fireEvent.change(screen.getByLabelText("Pipeline"), { target: { value: "p1" } });
-  fireEvent.click(screen.getByRole("button", {name: "Archive pipeline"}));
+  fireEvent.click(screen.getByRole("button", { name: "Archive pipeline" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog", { name: "Archive pipeline" })).getByRole("button", {
+      name: "Archive pipeline",
+    })
+  );
   expect(await screen.findByText(message)).toBeInTheDocument();
 });
 
