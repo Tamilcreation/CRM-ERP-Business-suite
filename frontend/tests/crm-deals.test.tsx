@@ -219,3 +219,23 @@ it("attaches an existing deal tag with record update permission", async () => {
     expect(JSON.parse(String(attach?.[1]?.body))).toEqual({entity_type: "deal", entity_id: "d1", tag_id: "t1"});
   });
 });
+
+
+it("shows which deal view is selected", () => {
+  mockApi((url) => {
+    if (url.includes("/kanban")) return json({ pipeline, columns: [] });
+    if (url.includes("/crm/deals?")) return json({ items: [], meta: { total: 0 } });
+  });
+  setup(<DealsPage />);
+
+  const toggle = within(screen.getByRole("group", { name: "Deal view" }));
+  const board = toggle.getByRole("button", { name: "Board" });
+  const list = toggle.getByRole("button", { name: "List" });
+  expect(board).toHaveAttribute("aria-pressed", "true");
+  expect(list).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(list);
+  expect(board).toHaveAttribute("aria-pressed", "false");
+  expect(list).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("link", { name: "New deal" })).toBeInTheDocument();
+  expect(toggle.queryByRole("link", { name: "New deal" })).not.toBeInTheDocument();
+});

@@ -99,12 +99,18 @@ function Deals() {
   return <div className="space-y-4">
     <PageHeader title="Deals" description="Track opportunities across your sales pipeline." />
     <div className="flex flex-wrap gap-2">
-      <Button aria-pressed={view === "board"} onClick={() => { setView("board"); if (picked === "all") filter("stage_id", ""); }}>Board</Button>
-      <Button aria-pressed={view === "list"} onClick={() => setView("list")}>List</Button>
+      <div role="group" aria-label="Deal view" className="inline-flex items-center gap-0.5 rounded-md border bg-muted p-0.5">
+        <Button size="sm" variant="ghost" aria-pressed={view === "board"}
+          className="aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+          onClick={() => { setView("board"); if (picked === "all") filter("stage_id", ""); }}>Board</Button>
+        <Button size="sm" variant="ghost" aria-pressed={view === "list"}
+          className="aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+          onClick={() => setView("list")}>List</Button>
+      </div>
       {hasPermission("crm:deals:create") && <Button asChild><Link href="/crm/deals/new">New deal</Link></Button>}
       {hasPermission("crm:deals:export") && <Button variant="outline" onClick={() => void download()}>Export CSV</Button>}
     </div>
-    <div className="crm-surface flex flex-wrap items-center gap-3">
+    <div className="crm-surface flex min-w-0 flex-wrap items-end gap-3 [&_input[type=search]]:max-w-full [&_label]:min-w-0 [&_label]:max-w-full [&_select]:max-w-full">
       <label>Pipeline <select className="crm-select" value={view === "list" && picked === "all" ? "all" : pipeline?.id ?? ""} onChange={(event) => { setPicked(event.target.value); filter("stage_id", ""); }}>
         {view === "list" && <option value="all">All pipelines</option>}
         {!pipelines.data?.length && <option value="">No pipelines</option>}
@@ -132,20 +138,22 @@ function Deals() {
       reload={() => { write.reset(); void board.refetch(); }} />
     <div role="status" className="sr-only">{notice}</div>
     {view === "list" && <section className="crm-surface space-y-3" aria-label="Deal list">
-      <table className="w-full text-left">
-        <thead><tr><th>Deal</th><th>Stage</th><th>Amount</th><th>Expected close</th></tr></thead>
-        <tbody>{list.data?.items.map((deal) => <tr key={deal.id}>
-          <td><Link className="underline" href={`/crm/deals/${deal.id}`}>{deal.title}</Link></td>
-          <td>{pipelines.data?.find((p) => p.id === deal.pipeline_id)?.stages.find((stage) => stage.id === deal.stage_id)?.name}</td>
-          <td>{deal.currency} {deal.amount}</td><td>{deal.expected_close_date}</td>
-        </tr>)}</tbody>
-      </table>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[36rem] text-left">
+          <thead><tr><th>Deal</th><th>Stage</th><th>Amount</th><th>Expected close</th></tr></thead>
+          <tbody>{list.data?.items.map((deal) => <tr key={deal.id}>
+            <td><Link className="underline" href={`/crm/deals/${deal.id}`}>{deal.title}</Link></td>
+            <td>{pipelines.data?.find((p) => p.id === deal.pipeline_id)?.stages.find((stage) => stage.id === deal.stage_id)?.name}</td>
+            <td>{deal.currency} {deal.amount}</td><td>{deal.expected_close_date}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
       {list.isLoading ? <p>Loading deals…</p> : list.data?.meta.total === 0 && <p>No deals found.</p>}
       <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Previous</Button>{" "}
       <Button variant="outline" disabled={offset + PAGE_SIZE >= (list.data?.meta.total ?? 0)} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Button>
     </section>}
     {view === "board" && board.isLoading && <p>Loading deals…</p>}
-    {view === "board" && <div className="flex gap-3 overflow-x-auto pb-3" aria-label="Kanban board">
+    {view === "board" && <div className="flex w-full min-w-0 items-start gap-3 overflow-x-auto pb-3" role="region" aria-label="Kanban board" tabIndex={0}>
       {columns?.map((column) => <BoardColumn key={JSON.stringify([column.stage.id, boardFilters, board.dataUpdatedAt])}
         column={column} tenant={tenant} pipeline={pipeline!.id} filters={boardFilters} revision={board.dataUpdatedAt} optimistic={optimistic}
         stages={pipeline!.stages} dragging={dragging} setDragging={setDragging}
@@ -209,7 +217,7 @@ function BoardColumn({ column, tenant, pipeline, filters, revision, stages, drag
       onDrop={(event) => { if (canDrop && dragging && dragging.id !== deal.id) {
         event.preventDefault(); event.stopPropagation(); void move(dragging, stage.id, deal.id); setDragging(null);
       } }}>
-      <Link className="font-medium underline" href={`/crm/deals/${deal.id}`}>{deal.title}</Link>
+      <Link className="break-words font-medium underline" href={`/crm/deals/${deal.id}`}>{deal.title}</Link>
       <p className="text-sm">{deal.currency} {deal.amount}{deal.expected_close_date && ` · ${deal.expected_close_date}`}</p>
       <CardReferences deal={deal} />
       {canMove && !deal.closed_at && <div className="space-y-1">
@@ -222,7 +230,7 @@ function BoardColumn({ column, tenant, pipeline, filters, revision, stages, drag
         <Button size="sm" variant="outline" disabled={pending || index === 0} onClick={() => void move(deal, stage.id, cards[index - 1]?.id)}>Move up</Button>{" "}
         <Button size="sm" variant="outline" disabled={pending || index === cards.length - 1} onClick={() => void move(deal, stage.id, undefined, cards[index + 1]?.id)}>Move down</Button>
       </div>}
-      {canClose && !deal.closed_at && <div className="flex gap-2">
+      {canClose && !deal.closed_at && <div className="flex flex-wrap gap-2">
         {stages.some((s) => s.is_closed && s.is_won) && <Button size="sm" variant="outline" disabled={pending} onClick={() => close(deal, "won")}>Close Won</Button>}
         {stages.some((s) => s.is_closed && !s.is_won) && <Button size="sm" variant="outline" disabled={pending} onClick={() => close(deal, "lost")}>Close Lost</Button>}
       </div>}
