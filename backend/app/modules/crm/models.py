@@ -18,6 +18,7 @@ from sqlalchemy import (
     Numeric,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     func,
@@ -51,6 +52,43 @@ class AccountStatus(StrEnum):
 
     ACTIVE = "active"
     INACTIVE = "inactive"
+
+
+class CrmEntityType(StrEnum):
+    """Supported CRM parent record types for activities, tasks, and notes."""
+
+    LEAD = "lead"
+    ACCOUNT = "account"
+    CONTACT = "contact"
+    DEAL = "deal"
+
+
+class ActivityType(StrEnum):
+    """Supported CRM activity log channels."""
+
+    CALL = "call"
+    EMAIL = "email"
+    MEETING = "meeting"
+    DEMO = "demo"
+    LOG = "log"
+
+
+class TaskStatus(StrEnum):
+    """Lifecycle states for a CRM task."""
+
+    OPEN = "open"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class TaskPriority(StrEnum):
+    """Priority levels for a CRM task."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    URGENT = "urgent"
 
 
 class CrmLeadSource(
@@ -708,3 +746,401 @@ class CrmDealTag(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class CrmActivity(
+    Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMixin, AuditUserMixin, SoftDeleteMixin
+):
+    """Tenant-scoped interaction log attached to one visible CRM parent record."""
+
+    __tablename__ = "crm_activities"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_crm_activities_tenant_id_id"),
+        CheckConstraint(
+            "(CASE WHEN lead_id IS NOT NULL THEN 1 ELSE 0 END "
+            "+ CASE WHEN account_id IS NOT NULL THEN 1 ELSE 0 END "
+            "+ CASE WHEN contact_id IS NOT NULL THEN 1 ELSE 0 END "
+            "+ CASE WHEN deal_id IS NOT NULL THEN 1 ELSE 0 END) = 1",
+            name="single_parent",
+        ),
+        CheckConstraint(
+            "activity_type IN ('call', 'email', 'meeting', 'demo', 'log')",
+            name="type_valid",
+        ),
+        CheckConstraint(
+            "duration_minutes IS NULL OR (duration_minutes >= 0 AND duration_minutes <= 1440)",
+            name="duration_range",
+        ),
+        CheckConstraint(
+            "summary IS NULL OR length(summary) <= 10000",
+            name="summary_len",
+        ),
+        CheckConstraint("version >= 1", name="version_positive"),
+        ForeignKeyConstraint(
+            ["tenant_id", "lead_id"],
+            ["crm_leads.tenant_id", "crm_leads.id"],
+            name="fk_crm_activities_tenant_lead",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "account_id"],
+            ["crm_accounts.tenant_id", "crm_accounts.id"],
+            name="fk_crm_activities_tenant_account",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "contact_id"],
+            ["crm_contacts.tenant_id", "crm_contacts.id"],
+            name="fk_crm_activities_tenant_contact",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "deal_id"],
+            ["crm_deals.tenant_id", "crm_deals.id"],
+            name="fk_crm_activities_tenant_deal",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "actor_membership_id"],
+            ["organization_memberships.tenant_id", "organization_memberships.id"],
+            name="fk_crm_activities_tenant_actor_membership",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_crm_activities_tenant_occurred",
+            "tenant_id",
+            "occurred_at",
+            "created_at",
+            "id",
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_crm_activities_tenant_lead",
+            "tenant_id",
+            "lead_id",
+            "occurred_at",
+            postgresql_where=text("deleted_at IS NULL AND lead_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND lead_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_activities_tenant_account",
+            "tenant_id",
+            "account_id",
+            "occurred_at",
+            postgresql_where=text("deleted_at IS NULL AND account_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND account_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_activities_tenant_contact",
+            "tenant_id",
+            "contact_id",
+            "occurred_at",
+            postgresql_where=text("deleted_at IS NULL AND contact_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND contact_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_activities_tenant_deal",
+            "tenant_id",
+            "deal_id",
+            "occurred_at",
+            postgresql_where=text("deleted_at IS NULL AND deal_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND deal_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_activities_tenant_actor",
+            "tenant_id",
+            "actor_membership_id",
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    deal_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    actor_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    activity_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outcome: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class CrmTask(
+    Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMixin, AuditUserMixin, SoftDeleteMixin
+):
+    """Tenant-scoped CRM follow-up task with optional parent link."""
+
+    __tablename__ = "crm_tasks"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_crm_tasks_tenant_id_id"),
+        CheckConstraint(
+            "(CASE WHEN lead_id IS NOT NULL THEN 1 ELSE 0 END "
+            "+ CASE WHEN account_id IS NOT NULL THEN 1 ELSE 0 END "
+            "+ CASE WHEN contact_id IS NOT NULL THEN 1 ELSE 0 END "
+            "+ CASE WHEN deal_id IS NOT NULL THEN 1 ELSE 0 END) <= 1",
+            name="max_one_parent",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'completed', 'cancelled')",
+            name="status_valid",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'medium', 'high', 'urgent')",
+            name="priority_valid",
+        ),
+        CheckConstraint(
+            "(status = 'completed' AND completed_at IS NOT NULL) "
+            "OR (status <> 'completed' AND completed_at IS NULL)",
+            name="completed_consistency",
+        ),
+        CheckConstraint(
+            "description IS NULL OR length(description) <= 10000",
+            name="description_len",
+        ),
+        CheckConstraint("version >= 1", name="version_positive"),
+        ForeignKeyConstraint(
+            ["tenant_id", "lead_id"],
+            ["crm_leads.tenant_id", "crm_leads.id"],
+            name="fk_crm_tasks_tenant_lead",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "account_id"],
+            ["crm_accounts.tenant_id", "crm_accounts.id"],
+            name="fk_crm_tasks_tenant_account",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "contact_id"],
+            ["crm_contacts.tenant_id", "crm_contacts.id"],
+            name="fk_crm_tasks_tenant_contact",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "deal_id"],
+            ["crm_deals.tenant_id", "crm_deals.id"],
+            name="fk_crm_tasks_tenant_deal",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "assigned_to_membership_id"],
+            ["organization_memberships.tenant_id", "organization_memberships.id"],
+            name="fk_crm_tasks_tenant_assignee",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "created_by_membership_id"],
+            ["organization_memberships.tenant_id", "organization_memberships.id"],
+            name="fk_crm_tasks_tenant_creator",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "completed_by_membership_id"],
+            ["organization_memberships.tenant_id", "organization_memberships.id"],
+            name="fk_crm_tasks_tenant_completer",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_crm_tasks_tenant_assignee_status_due",
+            "tenant_id",
+            "assigned_to_membership_id",
+            "status",
+            "due_at",
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_crm_tasks_tenant_status_due",
+            "tenant_id",
+            "status",
+            "due_at",
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_crm_tasks_tenant_lead",
+            "tenant_id",
+            "lead_id",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL AND lead_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND lead_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_tasks_tenant_account",
+            "tenant_id",
+            "account_id",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL AND account_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND account_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_tasks_tenant_contact",
+            "tenant_id",
+            "contact_id",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL AND contact_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND contact_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_tasks_tenant_deal",
+            "tenant_id",
+            "deal_id",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL AND deal_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND deal_id IS NOT NULL"),
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    deal_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    assigned_to_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    created_by_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    completed_by_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default=TaskStatus.OPEN.value
+    )
+    priority: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=TaskPriority.MEDIUM.value
+    )
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class CrmNote(
+    Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMixin, AuditUserMixin, SoftDeleteMixin
+):
+    """Tenant-scoped collaboration note attached to one visible CRM parent record."""
+
+    __tablename__ = "crm_notes"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_crm_notes_tenant_id_id"),
+        CheckConstraint(
+            "(CASE WHEN lead_id IS NOT NULL THEN 1 ELSE 0 END "
+            "+ CASE WHEN account_id IS NOT NULL THEN 1 ELSE 0 END "
+            "+ CASE WHEN contact_id IS NOT NULL THEN 1 ELSE 0 END "
+            "+ CASE WHEN deal_id IS NOT NULL THEN 1 ELSE 0 END) = 1",
+            name="single_parent",
+        ),
+        CheckConstraint(
+            "length(body) >= 1 AND length(body) <= 10000",
+            name="body_len",
+        ),
+        CheckConstraint("version >= 1", name="version_positive"),
+        ForeignKeyConstraint(
+            ["tenant_id", "lead_id"],
+            ["crm_leads.tenant_id", "crm_leads.id"],
+            name="fk_crm_notes_tenant_lead",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "account_id"],
+            ["crm_accounts.tenant_id", "crm_accounts.id"],
+            name="fk_crm_notes_tenant_account",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "contact_id"],
+            ["crm_contacts.tenant_id", "crm_contacts.id"],
+            name="fk_crm_notes_tenant_contact",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "deal_id"],
+            ["crm_deals.tenant_id", "crm_deals.id"],
+            name="fk_crm_notes_tenant_deal",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "author_membership_id"],
+            ["organization_memberships.tenant_id", "organization_memberships.id"],
+            name="fk_crm_notes_tenant_author",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_crm_notes_tenant_lead",
+            "tenant_id",
+            "lead_id",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL AND lead_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND lead_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_notes_tenant_account",
+            "tenant_id",
+            "account_id",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL AND account_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND account_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_notes_tenant_contact",
+            "tenant_id",
+            "contact_id",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL AND contact_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND contact_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_notes_tenant_deal",
+            "tenant_id",
+            "deal_id",
+            "created_at",
+            postgresql_where=text("deleted_at IS NULL AND deal_id IS NOT NULL"),
+            sqlite_where=text("deleted_at IS NULL AND deal_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_crm_notes_tenant_author",
+            "tenant_id",
+            "author_membership_id",
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    deal_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    author_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
