@@ -75,7 +75,8 @@ Uses the configured application font stack with numeric alignment where financia
 ### Controls & Inputs (`ui/`)
 - `Button` (`ui/button.tsx`): `primary` (`default`), `secondary`, `outline`, `ghost`, `danger` (`destructive`); sizes `default`, `sm`, `lg`, `icon`; `44 px` minimum touch target below `sm` (`min-h-[44px] sm:h-...`).
 - `SegmentedControl` (`ui/segmented-control.tsx`): Accessible `role="group"` view toggle with `aria-pressed` state.
-- `Input` (`ui/input.tsx`), `SearchField` (`ui/search-field.tsx`), `Select` (`ui/select.tsx`), `DateInput` (`ui/date-input.tsx`), `Label` (`ui/label.tsx`): Consistent hairline borders, focus rings, `aria-invalid` error borders, and `44 px` mobile hit height.
+- `Input` (`ui/input.tsx`), `SearchField` (`ui/search-field.tsx`), `Select` (`ui/select.tsx`), `DateInput` (`ui/date-input.tsx`), `Label` (`ui/label.tsx`): Consistent hairline borders, focus rings, `aria-invalid` error borders, and `44 px` mobile hit height. `DateInput` relies solely on the native `<input type="date">` indicator without a duplicate overlay icon, paired with `color-scheme: light` on `:root` and `color-scheme: dark` on `.dark` in `styles/tokens.css`.
+- R2c CRM pages (`crm/leads/**`, `crm/contacts/**`, `crm/accounts/**`): List views use `PageHeader`, `FilterToolbar`, `DataTable` inside `overflow-x-auto`, `Pagination`, `Skeleton`, `EmptyState`, and `ErrorState` (`title=""` so only exact API error text renders). Forms group fields into themed `Card` sections with `Select`/`Input`/`Label`. Detail views pair summary `Card` headers and metadata blocks with `ConfirmDialog` soft-delete guards, `Modal` for Lead conversion (`"Also create a deal"` & `"View Converted Deal"`), and `Toast` notifications backed by `sr-only` status announcements.
 - `Badge` (`ui/badge.tsx`): `default`, `secondary`, `teal`, `outline`, `success`, `warning`, `danger`.
 
 ### Data Display & Feedback (`ui/`)

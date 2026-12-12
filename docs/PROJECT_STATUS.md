@@ -104,6 +104,19 @@ R2b migrated `DealClose` onto the shared frosted-glass `Modal` (eliminating the 
 | `5504870` | Add `DealAnalyticsStrip` (per-currency visible-to-you, Board-only) and restyle Deals Board & List pages. | [48963637829](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48963637829) |
 | `9f166d7` | Restyle `DealFields`, `NewDealPage`, and `DealPage` onto opaque Cards, Breadcrumbs, Inputs, and `ConfirmDialog`. | [48964157942](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48964157942) |
 | `6b7c36f` | Add Jest tests for multi-currency analytics strip, List view strip hiding, and deal deletion confirm modal (64 total passing). | [48964670615](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48964670615) |
+| `ba138e1` | Record R2b Deals restyle and Light/Dark Chromium QA documentation and screenshots. | Recorded baseline |
+
+## Frontend restyle R2c
+
+The Leads (list, create, edit, detail, Convert `Modal`), Contacts (list, create/edit, detail), Companies (list, create/edit, detail), and `DateInput` Chromium fix completed across 5 implementation/test commits:
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `5c79de3` | Remove duplicate calendar icon SVG from `DateInput` and sync `color-scheme` light/dark in `tokens.css`. | [48969126821](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48969126821) |
+| `ae194ff` | Restyle Leads list, create/edit forms, detail page, and Convert `Modal` with `ErrorState`, `ConfirmDialog`, and `Toast`. | [48970591913](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48970591913) |
+| `3db605b` | Restyle Contacts list and detail pages onto shared table, form sections, `ConfirmDialog`, and `Toast`. | [48971178722](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48971178722) |
+| `a94b792` | Restyle Companies list and detail pages with `ConfirmDialog` soft-delete 409 guard and `Toast`. | [48971751767](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48971751767) |
+| `f4863b8` | Add R2c loading, empty, error, pending Convert `Modal`, `ConfirmDialog`, and Sales Rep gating Jest tests (17 suites / 70 tests passing). | [48972646859](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48972646859) |
 
 ## Open verification risks
 
