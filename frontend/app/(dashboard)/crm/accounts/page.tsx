@@ -1,15 +1,33 @@
 "use client";
 
-import { Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Building2, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { CrmRouteGuard } from "@/components/crm/crm-route-guard";
 import { CrmStatusBadge } from "@/components/crm/status-badge";
 import { PageHeader } from "@/components/layout/page-header";
+import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { FilterToolbar } from "@/components/ui/filter-toolbar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/ui/modal";
+import { Pagination } from "@/components/ui/pagination";
+import { SearchField } from "@/components/ui/search-field";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 import {
   useAccounts,
@@ -18,7 +36,8 @@ import {
   useDeleteAccount,
 } from "@/hooks/use-crm";
 import { parseCrmApiError } from "@/services/crm";
-import type { AccountStatus } from "@/types/crm";
+import { toast } from "@/stores/toast-store";
+import type { AccountStatus, CrmAccount } from "@/types/crm";
 
 const PAGE_SIZE = 20;
 
@@ -44,11 +63,10 @@ export default function CrmAccountsPage() {
   const [annualRevenue, setAnnualRevenue] = useState("");
   const [currency, setCurrency] = useState("");
 
-  const [feedback, setFeedback] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
   const accountsQuery = useAccounts(
     {
@@ -72,7 +90,8 @@ export default function CrmAccountsPage() {
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFeedback(null);
+    setActionError(null);
+    setStatusMessage(null);
     setFieldErrors({});
     try {
       await createMutation.mutateAsync({
@@ -90,36 +109,103 @@ export default function CrmAccountsPage() {
       setAnnualRevenue("");
       setCurrency("");
       setShowCreateForm(false);
-      setFeedback({ kind: "success", text: "Company created." });
+      setStatusMessage("Company created.");
+      toast({ title: "Company created.", variant: "success" });
     } catch (error) {
       const parsed = parseCrmApiError(error, "Unable to create company.");
-      setFeedback({ kind: "error", text: parsed.summary });
+      setActionError(parsed.summary);
       setFieldErrors(parsed.fieldErrors);
     }
   }
 
-  async function handleDelete(accountId: string, accountName: string) {
-    setFeedback(null);
+  async function handleDeleteConfirm() {
+    if (!deleteTarget) return;
+    setActionError(null);
+    setStatusMessage(null);
     try {
-      await deleteMutation.mutateAsync(accountId);
-      setFeedback({ kind: "success", text: `Deleted company "${accountName}".` });
+      await deleteMutation.mutateAsync(deleteTarget.id);
+      const msg = `Deleted company "${deleteTarget.name}".`;
+      setDeleteTarget(null);
+      setStatusMessage(msg);
+      toast({ title: msg, variant: "success" });
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: parseCrmApiError(error, "Unable to delete company.").summary,
-      });
+      setDeleteTarget(null);
+      setActionError(parseCrmApiError(error, "Unable to delete company.").summary);
     }
   }
 
   const items = accountsQuery.data?.items ?? [];
   const total = accountsQuery.data?.meta.total ?? 0;
-  const startRow = total === 0 ? 0 : offset + 1;
-  const endRow = Math.min(offset + items.length, total);
+
+  const columns: DataTableColumn<CrmAccount>[] = [
+    {
+      key: "company",
+      header: "Company",
+      cell: (account) => (
+        <div className="min-w-0">
+          <Link
+            href={`/crm/accounts/${account.id}`}
+            className="font-medium text-primary hover:underline"
+          >
+            {account.name}
+          </Link>
+          {account.website ? (
+            <p className="type-supporting truncate">{account.website}</p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: "industry",
+      header: "Industry",
+      className: "text-muted-foreground",
+      cell: (account) => account.industry ?? "—",
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (account) => <CrmStatusBadge status={account.status} context="Company" />,
+    },
+    {
+      key: "currency",
+      header: "Currency",
+      className: "font-mono text-xs tabular-nums",
+      cell: (account) => account.currency,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      cell: (account) => (
+        <div className="flex justify-end gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/crm/accounts/${account.id}`}>View</Link>
+          </Button>
+          {canDelete ? (
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              aria-label={`Delete ${account.name}`}
+              disabled={deleteMutation.isPending}
+              onClick={() => setDeleteTarget({ id: account.id, name: account.name })}
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Delete</span>
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <CrmRouteGuard permission="crm:accounts:read" title="CRM Companies">
       <div className="space-y-6">
         <PageHeader
+          breadcrumbs={
+            <Breadcrumbs items={[{ label: "CRM", href: "/crm/deals" }, { label: "Companies" }]} />
+          }
           title="CRM Companies"
           description="Manage customer accounts, business profiles, and linked contacts."
           actions={
@@ -136,154 +222,160 @@ export default function CrmAccountsPage() {
           }
         />
 
-        {feedback ? (
-          <div
-            role="alert"
-            aria-live="polite"
-            className={
-              feedback.kind === "error"
-                ? "crm-alert-danger text-sm"
-                : "crm-alert-success text-sm"
-            }
-          >
-            {feedback.text}
-          </div>
+        {statusMessage ? (
+          <p className="sr-only" role="status" aria-live="polite">
+            {statusMessage}
+          </p>
         ) : null}
+
+        {actionError ? <ErrorState title="" message={actionError} /> : null}
 
         {showCreateForm && canCreate ? (
-          <form onSubmit={handleCreate} className="crm-surface space-y-4" noValidate>
-            <h2 className="text-base font-semibold">Create Company</h2>
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="accountName">Company Name *</Label>
-                <Input
-                  id="accountName"
-                  value={name}
-                  aria-invalid={Boolean(fieldErrors.name)}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-                {fieldErrors.name ? (
-                  <p className="text-xs text-destructive" role="alert">
-                    {fieldErrors.name}
-                  </p>
-                ) : null}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="accountIndustry">Industry</Label>
-                <Input
-                  id="accountIndustry"
-                  value={industry}
-                  onChange={(e) => setIndustry(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="accountWebsite">Website</Label>
-                <Input
-                  id="accountWebsite"
-                  value={website}
-                  placeholder="https://company.example"
-                  onChange={(e) => setWebsite(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="accountPhone">Phone</Label>
-                <Input
-                  id="accountPhone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="accountRevenue">Annual Revenue</Label>
-                <Input
-                  id="accountRevenue"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={annualRevenue}
-                  onChange={(e) => setAnnualRevenue(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="accountCurrency">Currency (ISO 4217)</Label>
-                <Input
-                  id="accountCurrency"
-                  maxLength={3}
-                  placeholder="Org default"
-                  value={currency}
-                  aria-invalid={Boolean(fieldErrors.currency)}
-                  onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                />
-                {fieldErrors.currency ? (
-                  <p className="text-xs text-destructive" role="alert">
-                    {fieldErrors.currency}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <Button type="submit" size="sm" disabled={createMutation.isPending}>
-                {createMutation.isPending ? "Creating..." : "Save Company"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setShowCreateForm(false)}
-              >
-                Cancel
-              </Button>
-            </div>
-          </form>
+          <Card>
+            <form onSubmit={handleCreate} noValidate>
+              <CardHeader>
+                <CardTitle>Create Company</CardTitle>
+                <CardDescription>Register a customer organization and billing currency.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountName">Company Name *</Label>
+                  <Input
+                    id="accountName"
+                    value={name}
+                    aria-invalid={Boolean(fieldErrors.name)}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                  {fieldErrors.name ? (
+                    <p className="text-xs text-destructive" role="alert">
+                      {fieldErrors.name}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountIndustry">Industry</Label>
+                  <Input
+                    id="accountIndustry"
+                    value={industry}
+                    onChange={(e) => setIndustry(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountWebsite">Website</Label>
+                  <Input
+                    id="accountWebsite"
+                    value={website}
+                    placeholder="https://company.example"
+                    onChange={(e) => setWebsite(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountPhone">Phone</Label>
+                  <Input
+                    id="accountPhone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountRevenue">Annual Revenue</Label>
+                  <Input
+                    id="accountRevenue"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={annualRevenue}
+                    onChange={(e) => setAnnualRevenue(e.target.value)}
+                    className="tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountCurrency">Currency (ISO 4217)</Label>
+                  <Input
+                    id="accountCurrency"
+                    maxLength={3}
+                    placeholder="Org default"
+                    value={currency}
+                    aria-invalid={Boolean(fieldErrors.currency)}
+                    onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                  />
+                  {fieldErrors.currency ? (
+                    <p className="text-xs text-destructive" role="alert">
+                      {fieldErrors.currency}
+                    </p>
+                  ) : null}
+                </div>
+              </CardContent>
+              <CardFooter className="justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowCreateForm(false)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={createMutation.isPending}>
+                  {createMutation.isPending ? "Creating..." : "Save Company"}
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
         ) : null}
 
-        <section className="crm-surface" aria-label="Company Filters">
-          <form onSubmit={handleSearch} className="grid gap-3 md:grid-cols-4">
+        <FilterToolbar label="Company Filters">
+          <form onSubmit={handleSearch} className="grid w-full gap-3 md:grid-cols-4">
             <div className="space-y-1.5 md:col-span-2">
               <Label htmlFor="accountSearch">Search Companies</Label>
               <div className="flex gap-2">
-                <Input
+                <SearchField
                   id="accountSearch"
-                  type="search"
                   placeholder="Company name or industry..."
                   value={searchDraft}
                   onChange={(e) => setSearchDraft(e.target.value)}
+                  onClear={
+                    searchDraft || searchQuery
+                      ? () => {
+                          setSearchDraft("");
+                          setOffset(0);
+                          setSearchQuery("");
+                        }
+                      : undefined
+                  }
                 />
                 <Button type="submit" variant="secondary" size="sm" aria-label="Search companies">
-                  <Search className="h-4 w-4" aria-hidden="true" />
+                  Search
                 </Button>
               </div>
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="accountStatusFilter">Status</Label>
-              <select
+              <Select
                 id="accountStatusFilter"
                 value={statusFilter}
                 onChange={(e) => {
                   setOffset(0);
                   setStatusFilter(e.target.value as AccountStatus | "");
                 }}
-                className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">All statuses</option>
                 <option value="active">active</option>
                 <option value="inactive">inactive</option>
-              </select>
+              </Select>
             </div>
 
             {canReadTags ? (
               <div className="space-y-1.5">
                 <Label htmlFor="accountTagFilter">Tag</Label>
-                <select
+                <Select
                   id="accountTagFilter"
                   value={tagFilter}
                   onChange={(e) => {
                     setOffset(0);
                     setTagFilter(e.target.value);
                   }}
-                  className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
                   <option value="">All tags</option>
                   {(tagsQuery.data ?? []).map((tag) => (
@@ -291,125 +383,83 @@ export default function CrmAccountsPage() {
                       {tag.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             ) : null}
           </form>
-        </section>
+        </FilterToolbar>
 
         {accountsQuery.isLoading ? (
-          <div className="crm-surface space-y-3" aria-busy="true">
-            <p className="text-sm text-muted-foreground">Loading companies...</p>
-            <div className="h-10 animate-pulse rounded bg-muted" />
-          </div>
+          <Card aria-busy="true" aria-label="Loading companies">
+            <CardContent className="space-y-3 pt-5">
+              <p className="sr-only">Loading companies...</p>
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </CardContent>
+          </Card>
         ) : accountsQuery.isError ? (
-          <div className="crm-alert-danger flex items-center justify-between gap-3 text-sm" role="alert">
-            <span>
-              {parseCrmApiError(accountsQuery.error, "Unable to load companies.").summary}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void accountsQuery.refetch()}
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Retry</span>
-            </Button>
-          </div>
-        ) : items.length === 0 ? (
-          <section className="crm-surface space-y-2 text-center">
-            <h2 className="text-base font-medium">No companies found</h2>
-            <p className="text-sm text-muted-foreground">
-              Convert a lead or create a company directly to start managing accounts.
-            </p>
-          </section>
+          <ErrorState
+            title=""
+            message={parseCrmApiError(accountsQuery.error, "Unable to load companies.").summary}
+            onRetry={() => void accountsQuery.refetch()}
+            retryLabel="Retry"
+          />
         ) : (
-          <div className="crm-table-shell">
-            <table className="w-full text-left text-sm" aria-label="CRM Companies">
-              <thead className="crm-table-head text-xs uppercase tracking-wide">
-                <tr>
-                  <th scope="col" className="px-4 py-3">Company</th>
-                  <th scope="col" className="px-4 py-3">Industry</th>
-                  <th scope="col" className="px-4 py-3">Status</th>
-                  <th scope="col" className="px-4 py-3">Currency</th>
-                  <th scope="col" className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((account) => (
-                  <tr key={account.id} className="crm-table-row">
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/crm/accounts/${account.id}`}
-                        className="font-medium text-primary hover:underline"
-                      >
-                        {account.name}
-                      </Link>
-                      {account.website ? (
-                        <p className="text-xs text-muted-foreground">{account.website}</p>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {account.industry ?? "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <CrmStatusBadge status={account.status} context="Company" />
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs">{account.currency}</td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-2">
-                        <Button asChild variant="outline" size="sm">
-                          <Link href={`/crm/accounts/${account.id}`}>View</Link>
-                        </Button>
-                        {canDelete ? (
-                          <Button
-                            type="button"
-                            variant="destructive"
-                            size="sm"
-                            aria-label={`Delete ${account.name}`}
-                            disabled={deleteMutation.isPending}
-                            onClick={() => void handleDelete(account.id, account.name)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Delete</span>
-                          </Button>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div className="flex items-center justify-between border-t px-4 py-3 text-xs text-muted-foreground">
-              <span>
-                Showing {startRow}–{endRow} of {total} companies
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={offset + PAGE_SIZE >= total}
-                  onClick={() => setOffset(offset + PAGE_SIZE)}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          </div>
+          <DataTable
+            ariaLabel="CRM Companies"
+            scrollRegionLabel="Scrollable company results"
+            columns={columns}
+            rows={items}
+            rowKey={(account) => account.id}
+            minWidthClassName="min-w-[40rem]"
+            emptyState={
+              <EmptyState
+                icon={<Building2 className="h-5 w-5" />}
+                title="No companies found"
+                description="Convert a lead or create a company directly to start managing accounts."
+                action={
+                  canCreate ? (
+                    <Button type="button" size="sm" onClick={() => setShowCreateForm(true)}>
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      <span>New Company</span>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            }
+            footer={
+              total > 0 ? (
+                <Pagination
+                  total={total}
+                  offset={offset}
+                  limit={PAGE_SIZE}
+                  visibleCount={items.length}
+                  itemLabel="companies"
+                  onOffsetChange={setOffset}
+                />
+              ) : undefined
+            }
+          />
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleteMutation.isPending) setDeleteTarget(null);
+        }}
+        onConfirm={() => void handleDeleteConfirm()}
+        title="Delete company"
+        description={
+          deleteTarget
+            ? `Are you sure you want to delete "${deleteTarget.name}"? Companies with open deals or active contacts cannot be deleted.`
+            : "Are you sure you want to delete this company?"
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        loading={deleteMutation.isPending}
+      />
     </CrmRouteGuard>
   );
 }

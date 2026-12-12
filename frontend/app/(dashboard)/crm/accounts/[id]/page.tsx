@@ -8,9 +8,23 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CrmRouteGuard } from "@/components/crm/crm-route-guard";
 import { CrmStatusBadge, CrmTagChip } from "@/components/crm/status-badge";
 import { PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 import {
   useAccount,
@@ -21,6 +35,7 @@ import {
   useUpdateAccount,
 } from "@/hooks/use-crm";
 import { parseCrmApiError } from "@/services/crm";
+import { toast } from "@/stores/toast-store";
 import type { AccountStatus } from "@/types/crm";
 
 export default function CrmAccountDetailPage() {
@@ -56,10 +71,9 @@ export default function CrmAccountDetailPage() {
   const [currency, setCurrency] = useState("USD");
   const [status, setStatus] = useState<AccountStatus>("active");
 
-  const [feedback, setFeedback] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -76,7 +90,8 @@ export default function CrmAccountDetailPage() {
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFeedback(null);
+    setActionError(null);
+    setStatusMessage(null);
     setFieldErrors({});
     try {
       await updateMutation.mutateAsync({
@@ -89,43 +104,44 @@ export default function CrmAccountDetailPage() {
         status,
       });
       setEditing(false);
-      setFeedback({ kind: "success", text: "Company updated." });
+      setStatusMessage("Company updated.");
+      toast({ title: "Company updated.", variant: "success" });
     } catch (error) {
       const parsed = parseCrmApiError(error, "Unable to update company.");
-      setFeedback({ kind: "error", text: parsed.summary });
+      setActionError(parsed.summary);
       setFieldErrors(parsed.fieldErrors);
     }
   }
 
   async function handleDelete() {
     if (!accountId) return;
-    setFeedback(null);
+    setActionError(null);
+    setStatusMessage(null);
     try {
       await deleteMutation.mutateAsync(accountId);
+      setConfirmDeleteOpen(false);
+      toast({ title: "Company deleted.", variant: "success" });
       router.push("/crm/accounts");
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: parseCrmApiError(error, "Unable to delete company.").summary,
-      });
+      setConfirmDeleteOpen(false);
+      setActionError(parseCrmApiError(error, "Unable to delete company.").summary);
     }
   }
 
   async function handleDetachTag(tagId: string) {
     if (!accountId) return;
-    setFeedback(null);
+    setActionError(null);
+    setStatusMessage(null);
     try {
       await detachTagMutation.mutateAsync({
         entity_type: "account",
         entity_id: accountId,
         tag_id: tagId,
       });
-      setFeedback({ kind: "success", text: "Tag removed from company." });
+      setStatusMessage("Tag removed from company.");
+      toast({ title: "Tag removed from company.", variant: "success" });
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: parseCrmApiError(error, "Unable to remove tag.").summary,
-      });
+      setActionError(parseCrmApiError(error, "Unable to remove tag.").summary);
     }
   }
 
@@ -135,6 +151,15 @@ export default function CrmAccountDetailPage() {
     <CrmRouteGuard permission="crm:accounts:read" title="Company Details">
       <div className="space-y-6">
         <PageHeader
+          breadcrumbs={
+            <Breadcrumbs
+              items={[
+                { label: "CRM", href: "/crm/deals" },
+                { label: "Companies", href: "/crm/accounts" },
+                { label: "Details" },
+              ]}
+            />
+          }
           title={account ? account.name : "Company Details"}
           description="Account profile, active contacts, and soft-delete dependency checks."
           actions={
@@ -156,10 +181,10 @@ export default function CrmAccountDetailPage() {
               {account && canDelete ? (
                 <Button
                   type="button"
-                  variant="destructive"
+                  variant="danger"
                   size="sm"
                   disabled={deleteMutation.isPending}
-                  onClick={() => void handleDelete()}
+                  onClick={() => setConfirmDeleteOpen(true)}
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                   <span>Delete Company</span>
@@ -169,193 +194,234 @@ export default function CrmAccountDetailPage() {
           }
         />
 
-        {feedback ? (
-          <div
-            role="alert"
-            aria-live="polite"
-            className={
-              feedback.kind === "error"
-                ? "crm-alert-danger text-sm"
-                : "crm-alert-success text-sm"
-            }
-          >
-            {feedback.text}
-          </div>
+        {statusMessage ? (
+          <p className="sr-only" role="status" aria-live="polite">
+            {statusMessage}
+          </p>
         ) : null}
 
+        {actionError ? <ErrorState title="" message={actionError} /> : null}
+
         {accountQuery.isLoading ? (
-          <div className="crm-surface text-sm text-muted-foreground" aria-busy="true">
-            Loading company details...
+          <div className="grid gap-6 lg:grid-cols-2" aria-busy="true" aria-label="Loading company details">
+            <p className="sr-only">Loading company details...</p>
+            <Card>
+              <CardHeader>
+                <Skeleton className="h-5 w-36" />
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <Skeleton className="h-5 w-36" />
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <Skeleton className="h-12 w-full" />
+              </CardContent>
+            </Card>
           </div>
         ) : accountQuery.isError || !account ? (
-          <div className="crm-alert-danger text-sm" role="alert">
-            {parseCrmApiError(accountQuery.error, "Company not found.").summary}
-          </div>
+          <ErrorState
+            title=""
+            message={parseCrmApiError(accountQuery.error, "Company not found.").summary}
+            onRetry={() => void accountQuery.refetch()}
+            retryLabel="Retry"
+          />
         ) : editing ? (
-          <form onSubmit={handleSave} className="crm-surface space-y-4" noValidate>
-            <h2 className="text-base font-semibold">Edit Company</h2>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="editAccName">Company Name *</Label>
-                <Input
-                  id="editAccName"
-                  value={name}
-                  aria-invalid={Boolean(fieldErrors.name)}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-                {fieldErrors.name ? (
-                  <p className="text-xs text-destructive" role="alert">
-                    {fieldErrors.name}
-                  </p>
-                ) : null}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="editAccStatus">Status</Label>
-                <select
-                  id="editAccStatus"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as AccountStatus)}
-                  className="crm-focus-ring flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="active">active</option>
-                  <option value="inactive">inactive</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="editAccIndustry">Industry</Label>
-                <Input
-                  id="editAccIndustry"
-                  value={industry}
-                  onChange={(e) => setIndustry(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="editAccWebsite">Website</Label>
-                <Input
-                  id="editAccWebsite"
-                  value={website}
-                  onChange={(e) => setWebsite(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="editAccPhone">Phone</Label>
-                <Input
-                  id="editAccPhone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="editAccCurrency">Currency</Label>
-                <Input
-                  id="editAccCurrency"
-                  maxLength={3}
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                />
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <Button type="submit" size="sm" disabled={updateMutation.isPending}>
-                {updateMutation.isPending ? "Saving..." : "Save Changes"}
-              </Button>
-            </div>
-          </form>
+          <Card>
+            <form onSubmit={handleSave} noValidate>
+              <CardHeader>
+                <CardTitle>Edit Company</CardTitle>
+                <CardDescription>Update company profile, status, and billing currency.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="editAccName">Company Name *</Label>
+                  <Input
+                    id="editAccName"
+                    value={name}
+                    aria-invalid={Boolean(fieldErrors.name)}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                  {fieldErrors.name ? (
+                    <p className="text-xs text-destructive" role="alert">
+                      {fieldErrors.name}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="editAccStatus">Status</Label>
+                  <Select
+                    id="editAccStatus"
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as AccountStatus)}
+                  >
+                    <option value="active">active</option>
+                    <option value="inactive">inactive</option>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="editAccIndustry">Industry</Label>
+                  <Input
+                    id="editAccIndustry"
+                    value={industry}
+                    onChange={(e) => setIndustry(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="editAccWebsite">Website</Label>
+                  <Input
+                    id="editAccWebsite"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="editAccPhone">Phone</Label>
+                  <Input
+                    id="editAccPhone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="editAccCurrency">Currency</Label>
+                  <Input
+                    id="editAccCurrency"
+                    maxLength={3}
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                  />
+                </div>
+              </CardContent>
+              <CardFooter className="justify-end">
+                <Button type="button" variant="outline" size="sm" onClick={() => setEditing(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={updateMutation.isPending}>
+                  {updateMutation.isPending ? "Saving..." : "Save Changes"}
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
         ) : (
           <div className="grid gap-6 lg:grid-cols-2">
-            <section className="crm-surface space-y-4">
-              <div className="flex items-center justify-between border-b pb-3">
-                <h2 className="text-base font-semibold">Company Profile</h2>
+            <Card>
+              <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b border-border pb-4">
+                <CardTitle>Company Profile</CardTitle>
                 <CrmStatusBadge status={account.status} context="Company" />
-              </div>
-              <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                <div>
-                  <dt className="text-xs text-muted-foreground">Industry</dt>
-                  <dd className="font-medium">{account.industry ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Website</dt>
-                  <dd className="font-medium">{account.website ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Phone</dt>
-                  <dd className="font-medium">{account.phone ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Annual Revenue</dt>
-                  <dd className="font-mono font-medium">
-                    {account.annual_revenue
-                      ? `${account.currency} ${account.annual_revenue}`
-                      : account.currency}
-                  </dd>
-                </div>
-              </dl>
-
-              {canReadTags ? (
-                <div className="space-y-2 border-t pt-3">
-                  <h3 className="text-xs font-semibold uppercase text-muted-foreground">
-                    Tags
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {(tagsQuery.data ?? []).length === 0 ? (
-                      <span className="text-xs text-muted-foreground">No tags</span>
-                    ) : (
-                      (tagsQuery.data ?? []).map((tag) => (
-                        <CrmTagChip
-                          key={tag.id}
-                          tag={tag}
-                          onRemove={
-                            canUpdate ? () => void handleDetachTag(tag.id) : undefined
-                          }
-                          removeDisabled={detachTagMutation.isPending}
-                        />
-                      ))
-                    )}
+              </CardHeader>
+              <CardContent className="space-y-5 pt-5">
+                <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="type-supporting">Industry</dt>
+                    <dd className="mt-0.5 font-medium text-foreground">
+                      {account.industry ?? "—"}
+                    </dd>
                   </div>
-                </div>
-              ) : null}
-            </section>
+                  <div>
+                    <dt className="type-supporting">Website</dt>
+                    <dd className="mt-0.5 break-all font-medium text-foreground">
+                      {account.website ?? "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-supporting">Phone</dt>
+                    <dd className="mt-0.5 font-medium text-foreground">{account.phone ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="type-supporting">Annual Revenue</dt>
+                    <dd className="mt-0.5 font-mono font-medium tabular-nums text-foreground">
+                      {account.annual_revenue
+                        ? `${account.currency} ${account.annual_revenue}`
+                        : account.currency}
+                    </dd>
+                  </div>
+                </dl>
+
+                {canReadTags ? (
+                  <div className="space-y-2 border-t border-border pt-4">
+                    <h3 className="type-table-header">Tags</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {(tagsQuery.data ?? []).length === 0 ? (
+                        <span className="type-supporting">No tags</span>
+                      ) : (
+                        (tagsQuery.data ?? []).map((tag) => (
+                          <CrmTagChip
+                            key={tag.id}
+                            tag={tag}
+                            onRemove={canUpdate ? () => void handleDetachTag(tag.id) : undefined}
+                            removeDisabled={detachTagMutation.isPending}
+                          />
+                        ))
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
 
             {canReadContacts ? (
-              <section className="crm-surface space-y-3" aria-label="Linked Contacts">
-                <h2 className="text-base font-semibold">Linked Contacts</h2>
-                {(contactsQuery.data?.items ?? []).length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No contacts are linked to this company yet.
-                  </p>
-                ) : (
-                  <ul className="space-y-2 text-sm">
-                    {(contactsQuery.data?.items ?? []).map((contact) => (
-                      <li
-                        key={contact.id}
-                        className="flex items-center justify-between rounded-md border px-3 py-2"
-                      >
-                        <div>
-                          <Link
-                            href={`/crm/contacts/${contact.id}`}
-                            className="font-medium text-primary hover:underline"
-                          >
-                            {contact.first_name} {contact.last_name}
-                          </Link>
-                          <p className="text-xs text-muted-foreground">
-                            {contact.email ?? contact.job_title ?? "Contact"}
-                          </p>
-                        </div>
-                        {contact.is_primary ? (
-                          <span className="crm-tag-chip" data-color="blue">
-                            Primary
-                          </span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+              <Card aria-label="Linked Contacts">
+                <CardHeader>
+                  <CardTitle>Linked Contacts</CardTitle>
+                  <CardDescription>People associated with this company account.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {(contactsQuery.data?.items ?? []).length === 0 ? (
+                    <p className="type-body text-muted-foreground">
+                      No contacts are linked to this company yet.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2 text-sm">
+                      {(contactsQuery.data?.items ?? []).map((contact) => (
+                        <li
+                          key={contact.id}
+                          className="flex items-center justify-between gap-3 rounded-md border border-border bg-surface-subtle px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <Link
+                              href={`/crm/contacts/${contact.id}`}
+                              className="font-medium text-primary hover:underline"
+                            >
+                              {contact.first_name} {contact.last_name}
+                            </Link>
+                            <p className="type-supporting truncate">
+                              {contact.email ?? contact.job_title ?? "Contact"}
+                            </p>
+                          </div>
+                          {contact.is_primary ? <Badge variant="teal">Primary</Badge> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
             ) : null}
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onClose={() => {
+          if (!deleteMutation.isPending) setConfirmDeleteOpen(false);
+        }}
+        onConfirm={() => void handleDelete()}
+        title="Delete company"
+        description={
+          account
+            ? `Are you sure you want to delete "${account.name}"? Companies with open deals or active contacts cannot be deleted.`
+            : "Are you sure you want to delete this company?"
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        loading={deleteMutation.isPending}
+      />
     </CrmRouteGuard>
   );
 }
