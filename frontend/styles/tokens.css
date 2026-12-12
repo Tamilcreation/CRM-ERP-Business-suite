@@ -1,11 +1,10 @@
 /* Business Suite centralized design tokens.
  * Single source of truth for palette, surfaces, semantics, radii, shadows,
- * spacing scale, layout geometry, and motion.
- * Dark mode is prepared via `.dark` variable overrides (UI toggle deferred).
+ * spacing scale, layout geometry, and motion in both light and dark themes.
  */
 
 :root {
-  /* Workspace & Surfaces */
+  /* Workspace & Opaque Content Surfaces */
   --background: 225 33% 97.5%;
   --foreground: 222 47% 11%;
 
@@ -31,7 +30,7 @@
   --border-strong: 220 18% 76%;
   --input: 220 18% 76%;
 
-  /* Brand Primary (Refined Indigo, WCAG AA >= 4.5:1 with light foreground) */
+  /* Brand Primary (Refined Indigo, WCAG AA >= 4.5:1 on both white & primary buttons) */
   --primary: 245 58% 51%;
   --primary-hover: 245 54% 41%;
   --primary-foreground: 210 40% 98%;
@@ -72,6 +71,13 @@
   --sidebar-muted: 218 22% 72%;
   --sidebar-accent: 239 84% 67%;
 
+  /* Chrome & Overlay Glass (reserved strictly for header, sidebar chrome & overlays) */
+  --chrome-header-bg: rgb(255 255 255 / 0.86);
+  --chrome-sidebar-bg: rgb(20 27 45 / 0.94);
+  --glass-bg: rgb(255 255 255 / 0.9);
+  --glass-backdrop: rgb(15 23 42 / 0.42);
+  --glass-blur: 12px;
+
   /* Radii */
   --radius: 0.5rem;
   --radius-xs: 0.25rem;
@@ -89,13 +95,10 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
 
-  /* Elevation, Focus & Overlay Glass (floating overlays/popovers/modals only) */
+  /* Elevation & Focus */
   --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04);
   --shadow-raised: 0 10px 28px -8px rgb(15 23 42 / 0.14), 0 2px 6px -1px rgb(15 23 42 / 0.06);
   --shadow-focus: 0 0 0 2px hsl(var(--card)), 0 0 0 4px hsl(var(--ring));
-  --glass-bg: rgb(255 255 255 / 0.9);
-  --glass-backdrop: rgb(15 23 42 / 0.42);
-  --glass-blur: 10px;
 
   /* Motion */
   --transition-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -108,6 +111,7 @@
 }
 
 .dark {
+  /* Workspace & Opaque Content Surfaces */
   --background: 222 44% 7%;
   --foreground: 210 40% 96%;
 
@@ -124,44 +128,63 @@
   --secondary: 222 30% 16%;
   --secondary-foreground: 210 40% 96%;
   --muted: 222 32% 14%;
-  --muted-foreground: 215 20% 68%;
+  --muted-foreground: 215 22% 72%;
   --accent: 222 30% 18%;
   --accent-foreground: 210 40% 96%;
 
-  --border: 222 25% 20%;
-  --border-strong: 222 23% 28%;
-  --input: 222 23% 28%;
+  /* Borders & Inputs */
+  --border: 222 25% 21%;
+  --border-strong: 222 23% 31%;
+  --input: 222 23% 31%;
 
-  --primary: 239 84% 67%;
-  --primary-hover: 239 78% 60%;
+  /* Brand Primary (WCAG AA >= 5.2:1 for both card text and button foreground) */
+  --primary: 239 84% 73%;
+  --primary-hover: 239 84% 78%;
   --primary-foreground: 222 47% 11%;
-  --ring: 239 84% 67%;
+  --ring: 239 84% 73%;
 
+  /* Secondary Accent (Teal, >= 7.7:1 contrast) */
   --teal: 172 66% 45%;
   --teal-foreground: 222 47% 11%;
   --teal-subtle: 175 55% 14%;
   --teal-subtle-foreground: 171 75% 74%;
   --teal-border: 174 52% 28%;
 
+  /* Semantics (WCAG AA >= 6.0:1 across both subtle surfaces and solid buttons) */
+  --success: 158 64% 52%;
+  --success-foreground: 222 47% 11%;
   --success-subtle: 158 55% 13%;
   --success-subtle-foreground: 152 69% 72%;
   --success-border: 158 50% 26%;
 
+  --warning: 43 96% 58%;
+  --warning-foreground: 222 47% 11%;
   --warning-subtle: 36 62% 14%;
   --warning-subtle-foreground: 45 93% 72%;
   --warning-border: 36 55% 28%;
 
+  --destructive: 0 84% 72%;
+  --destructive-foreground: 222 47% 11%;
   --danger-subtle: 0 55% 15%;
   --danger-subtle-foreground: 0 90% 78%;
   --danger-border: 0 52% 30%;
 
+  /* Navigation Sidebar (Deep Navy / Graphite) */
   --sidebar: 224 45% 8%;
   --sidebar-surface: 224 38% 14%;
   --sidebar-hover: 224 40% 11%;
   --sidebar-border: 224 30% 18%;
+  --sidebar-foreground: 210 40% 96%;
+  --sidebar-muted: 218 22% 72%;
+  --sidebar-accent: 239 84% 73%;
 
+  /* Chrome & Overlay Glass */
+  --chrome-header-bg: rgb(15 23 39 / 0.84);
+  --chrome-sidebar-bg: rgb(11 16 29 / 0.92);
+  --glass-bg: rgb(18 24 38 / 0.90);
+  --glass-backdrop: rgb(2 6 23 / 0.65);
+
+  /* Elevation */
   --shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.35);
   --shadow-raised: 0 14px 32px -8px rgb(0 0 0 / 0.55);
-  --glass-bg: rgb(18 24 38 / 0.88);
-  --glass-backdrop: rgb(2 6 23 / 0.65);
 }

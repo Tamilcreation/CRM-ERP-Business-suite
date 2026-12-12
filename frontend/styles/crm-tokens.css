@@ -38,9 +38,9 @@
   --crm-status-new-fg: hsl(var(--teal-subtle-foreground));
   --crm-status-new-border: hsl(var(--teal-border));
 
-  --crm-status-contacted-bg: hsl(var(--primary) / 0.1);
+  --crm-status-contacted-bg: hsl(var(--primary) / 0.14);
   --crm-status-contacted-fg: hsl(var(--primary));
-  --crm-status-contacted-border: hsl(var(--primary) / 0.25);
+  --crm-status-contacted-border: hsl(var(--primary) / 0.28);
 
   --crm-status-qualified-bg: hsl(var(--success-subtle));
   --crm-status-qualified-fg: hsl(var(--success-subtle-foreground));
@@ -50,9 +50,9 @@
   --crm-status-unqualified-fg: hsl(var(--danger-subtle-foreground));
   --crm-status-unqualified-border: hsl(var(--danger-border));
 
-  --crm-status-converted-bg: hsl(var(--primary) / 0.14);
+  --crm-status-converted-bg: hsl(var(--primary) / 0.18);
   --crm-status-converted-fg: hsl(var(--primary-hover));
-  --crm-status-converted-border: hsl(var(--primary) / 0.3);
+  --crm-status-converted-border: hsl(var(--primary) / 0.34);
 
   --crm-status-active-bg: hsl(var(--success-subtle));
   --crm-status-active-fg: hsl(var(--success-subtle-foreground));
