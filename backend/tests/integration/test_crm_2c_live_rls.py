@@ -164,5 +164,5 @@ async def test_task_patch_locks_parent_before_deal_delete(
 async def test_task_create_distinguishes_omitted_and_null_assignee_live(
     crm_2c_live_admin, check_crm_2c_task_fingerprint
 ) -> None:
-    client, _ = crm_2c_live_admin
-    await check_crm_2c_task_fingerprint(client)
+    client, tenant_id = crm_2c_live_admin
+    await check_crm_2c_task_fingerprint(client, get_session_factory(), tenant_id)

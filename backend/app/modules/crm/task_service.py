@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Literal
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import (
+    AppError,
     BadRequestError,
     ConflictError,
     ForbiddenError,
@@ -263,10 +265,9 @@ async def create_task(
 ) -> TaskRead:
     """Create a CRM task (standalone or attached to a visible non-converted parent)."""
     tenant_id = principal.active_organization_id
+    assignee_omitted = "assigned_to_membership_id" not in payload.model_fields_set
     assignee_id = (
-        payload.assigned_to_membership_id
-        if "assigned_to_membership_id" in payload.model_fields_set
-        else principal.membership_id
+        principal.membership_id if assignee_omitted else payload.assigned_to_membership_id
     )
     if (
         assignee_id is not None
@@ -296,18 +297,33 @@ async def create_task(
 
     idem_id: UUID | None = None
     if idempotency_key:
-        fingerprint_payload = payload.model_dump(mode="json")
-        if "assigned_to_membership_id" not in payload.model_fields_set:
-            del fingerprint_payload["assigned_to_membership_id"]
-        idem_id, replay = await begin_idempotency(
+        begin = partial(
+            begin_idempotency,
             session,
             tenant_id=tenant_id,
             actor_user_id=principal.user_id,
             scope="crm.task.create",
             raw_key=idempotency_key,
-            payload=fingerprint_payload,
         )
+        fingerprint_payload = payload.model_dump(mode="json")
+        if assignee_omitted:
+            del fingerprint_payload["assigned_to_membership_id"]
+        try:
+            idem_id, replay = await begin(payload=fingerprint_payload)
+        except AppError as exc:
+            if not assignee_omitted or exc.code != "idempotency_payload_mismatch":
+                raise
+            # Older fingerprints encoded omission as null. The stored response
+            # distinguishes assignment to the caller from an unassigned task.
+            idem_id, replay = await begin(payload=payload.model_dump(mode="json"))
         if replay is not None:
+            expected_assignee = str(assignee_id) if assignee_id is not None else None
+            if replay.body.get("assigned_to_membership_id") != expected_assignee:
+                raise AppError(
+                    "Idempotency-Key was already used with a different request payload.",
+                    code="idempotency_payload_mismatch",
+                    status_code=422,
+                )
             return TaskRead.model_validate(replay.body)
 
     fk_cols = parent_fk_columns(payload.entity_type, payload.entity_id)
