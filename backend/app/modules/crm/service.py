@@ -34,11 +34,14 @@ from app.modules.crm.models import (
     CrmContactTag,
     CrmDeal,
     CrmDealTag,
+    CrmEntityType,
     CrmLead,
     CrmLeadSource,
     CrmLeadTag,
     CrmTag,
+    CrmTask,
     LeadStatus,
+    TaskStatus,
 )
 from app.modules.crm.schemas import (
     AccountCreate,
@@ -62,7 +65,14 @@ from app.modules.crm.schemas import (
     TagAttachRequest,
     TagCreate,
 )
-from app.modules.crm.visibility import apply_crm_visibility_filter
+from app.modules.crm.task_service import auto_cancel_open_tasks_for_parent
+from app.modules.crm.visibility import (
+    _PARENT_SPEC,
+    apply_crm_visibility_filter,
+    extract_parent_ref,
+    parent_read_all_permission,
+)
+from app.modules.rbac.service import get_membership_effective_permissions
 from app.modules.users.models import (
     MembershipStatus,
     OrganizationMembership,
@@ -493,6 +503,13 @@ async def delete_account(
     account.deleted_at = datetime.now(UTC)
     account.updated_by = principal.user_id
     await session.flush()
+    await auto_cancel_open_tasks_for_parent(
+        session,
+        principal=principal,
+        entity_type=CrmEntityType.ACCOUNT,
+        entity_id=account.id,
+        request=request,
+    )
     await record_audit_event(
         session,
         tenant_id=principal.active_organization_id,
@@ -701,6 +718,13 @@ async def delete_contact(
     contact.deleted_at = datetime.now(UTC)
     contact.updated_by = principal.user_id
     await session.flush()
+    await auto_cancel_open_tasks_for_parent(
+        session,
+        principal=principal,
+        entity_type=CrmEntityType.CONTACT,
+        entity_id=contact.id,
+        request=request,
+    )
     await record_audit_event(
         session,
         tenant_id=principal.active_organization_id,
@@ -1110,6 +1134,13 @@ async def delete_lead(
     lead.deleted_at = datetime.now(UTC)
     lead.updated_by = principal.user_id
     await session.flush()
+    await auto_cancel_open_tasks_for_parent(
+        session,
+        principal=principal,
+        entity_type=CrmEntityType.LEAD,
+        entity_id=lead.id,
+        request=request,
+    )
     await record_audit_event(
         session,
         tenant_id=principal.active_organization_id,
@@ -1849,11 +1880,29 @@ async def unassign_crm_records_for_membership(
             )
         ),
     )
+    tasks_res = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(CrmTask)
+            .where(
+                CrmTask.tenant_id == tenant_id,
+                CrmTask.assigned_to_membership_id == target_membership_id,
+                CrmTask.deleted_at.is_(None),
+                CrmTask.status.in_((TaskStatus.OPEN.value, TaskStatus.IN_PROGRESS.value)),
+            )
+            .values(
+                assigned_to_membership_id=None,
+                updated_by=actor_user_id,
+                version=CrmTask.version + 1,
+            )
+        ),
+    )
     counts = {
         "leads": int(leads_res.rowcount or 0),
         "accounts": int(accounts_res.rowcount or 0),
         "contacts": int(contacts_res.rowcount or 0),
         "deals": int(deals_res.rowcount or 0),
+        "tasks": int(tasks_res.rowcount or 0),
     }
     if any(counts.values()):
         await record_audit_event(
@@ -1877,12 +1926,13 @@ async def bulk_reassign_ownership(
     payload: BulkOwnershipReassignRequest,
     request: Request | None = None,
 ) -> BulkOwnershipReassignResponse:
-    """Reassign ownership of leads, accounts, contacts, or deals in one locked transaction."""
+    """Reassign ownership of leads, accounts, contacts, deals, or open tasks."""
     required_perm = {
         "lead": "crm:leads:assign",
         "account": "crm:accounts:assign",
         "contact": "crm:accounts:assign",
         "deal": "crm:deals:assign",
+        "task": "crm:tasks:assign",
     }[payload.entity_type]
     if required_perm not in principal.permissions:
         raise ForbiddenError(f"Missing required permission: {required_perm}")
@@ -1895,7 +1945,7 @@ async def bulk_reassign_ownership(
     )
 
     unique_ids = sorted(set(payload.entity_ids), key=str)
-    locked_rows: list[CrmLead | CrmAccount | CrmContact | CrmDeal]
+    locked_rows: list[CrmLead | CrmAccount | CrmContact | CrmDeal | CrmTask]
     if payload.entity_type == "lead":
         locked_rows = list(
             (
@@ -1948,6 +1998,49 @@ async def bulk_reassign_ownership(
             .scalars()
             .all()
         )
+    elif payload.entity_type == "task":
+        task_rows = list(
+            (
+                await session.execute(
+                    select(CrmTask)
+                    .where(
+                        CrmTask.tenant_id == tenant_id,
+                        CrmTask.id.in_(unique_ids),
+                        CrmTask.deleted_at.is_(None),
+                        CrmTask.status.in_((TaskStatus.OPEN.value, TaskStatus.IN_PROGRESS.value)),
+                    )
+                    .order_by(CrmTask.id.asc())
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        _, target_perms = await get_membership_effective_permissions(
+            session, tenant_id=tenant_id, membership_id=payload.target_owner_membership_id
+        )
+        for task_row in task_rows:
+            ref = extract_parent_ref(task_row)
+            if ref is None:
+                continue
+            parent_model = _PARENT_SPEC[ref[0]][0]
+            parent_owner = (
+                await session.execute(
+                    select(parent_model.owner_membership_id).where(
+                        parent_model.tenant_id == tenant_id,
+                        parent_model.id == ref[1],
+                        parent_model.deleted_at.is_(None),
+                    )
+                )
+            ).scalar_one_or_none()
+            if (
+                parent_owner != payload.target_owner_membership_id
+                and parent_read_all_permission(ref[0]) not in target_perms
+            ):
+                raise BadRequestError(
+                    "Target assignee cannot access one or more linked CRM records."
+                )
+        locked_rows = list(task_rows)
     else:
         locked_rows = list(
             (
@@ -1967,10 +2060,15 @@ async def bulk_reassign_ownership(
         )
 
     for row in locked_rows:
-        row.owner_membership_id = payload.target_owner_membership_id
-        row.updated_by = principal.user_id
-        if isinstance(row, CrmDeal):
+        if isinstance(row, CrmTask):
+            row.assigned_to_membership_id = payload.target_owner_membership_id
+            row.updated_by = principal.user_id
             row.version += 1
+        else:
+            row.owner_membership_id = payload.target_owner_membership_id
+            row.updated_by = principal.user_id
+            if isinstance(row, CrmDeal):
+                row.version += 1
 
     await session.flush()
     await record_audit_event(

@@ -1551,6 +1551,8 @@ async def get_crm_owners(
             "crm:deals:assign",
             "crm:deals:read",
             "crm:deals:read_all",
+            "crm:tasks:read_all",
+            "crm:tasks:assign",
         )
     ),
     db: AsyncSession = Depends(get_db_session),

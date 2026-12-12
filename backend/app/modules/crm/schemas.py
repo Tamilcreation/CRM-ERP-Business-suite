@@ -509,7 +509,7 @@ class TagAttachRequest(Crm2BRequest):
 
 
 class BulkOwnershipReassignRequest(Crm2BRequest):
-    entity_type: Literal["lead", "account", "contact", "deal"]
+    entity_type: Literal["lead", "account", "contact", "deal", "task"]
     entity_ids: list[UUID] = Field(min_length=1, max_length=200)
     target_owner_membership_id: UUID
 

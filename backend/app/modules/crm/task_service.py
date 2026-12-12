@@ -590,3 +590,64 @@ async def delete_task(
             "priority": task.priority,
         },
     )
+
+
+async def auto_cancel_open_tasks_for_parent(
+    session: AsyncSession,
+    *,
+    principal: TenantPrincipalContext,
+    entity_type: CrmEntityType,
+    entity_id: UUID,
+    request: Request | None = None,
+) -> int:
+    """Auto-cancel active tasks linked to a soft-deleted parent CRM record."""
+    fk_attr = getattr(CrmTask, f"{entity_type.value}_id")
+    tasks = list(
+        (
+            await session.execute(
+                select(CrmTask)
+                .where(
+                    CrmTask.tenant_id == principal.active_organization_id,
+                    fk_attr == entity_id,
+                    CrmTask.deleted_at.is_(None),
+                    CrmTask.status.in_((TaskStatus.OPEN.value, TaskStatus.IN_PROGRESS.value)),
+                )
+                .order_by(CrmTask.id.asc())
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not tasks:
+        return 0
+
+    for task in tasks:
+        task.status = TaskStatus.CANCELLED.value
+        task.version += 1
+        task.updated_by = principal.user_id
+    await session.flush()
+
+    for task in tasks:
+        await record_audit_event(
+            session,
+            tenant_id=principal.active_organization_id,
+            action="crm.task.auto_cancelled",
+            resource_type="crm_task",
+            resource_id=task.id,
+            actor_user_id=principal.user_id,
+            actor_membership_id=principal.membership_id,
+            request=request,
+            metadata={
+                "entity_type": entity_type.value,
+                "entity_id": str(entity_id),
+                "status": task.status,
+                "priority": task.priority,
+                "assigned_to_membership_id": (
+                    str(task.assigned_to_membership_id)
+                    if task.assigned_to_membership_id
+                    else None
+                ),
+            },
+        )
+    return len(tasks)

@@ -28,6 +28,7 @@ from app.modules.crm.models import (
     CrmContact,
     CrmDeal,
     CrmDealTag,
+    CrmEntityType,
     CrmPipeline,
     CrmPipelineStage,
 )
@@ -50,6 +51,7 @@ from app.modules.crm.schemas import (
     PipelineStageUpdate,
     PipelineUpdate,
 )
+from app.modules.crm.task_service import auto_cancel_open_tasks_for_parent
 from app.modules.crm.visibility import apply_crm_visibility_filter
 
 _RANK_STEP = Decimal("1000.0000000000")
@@ -1297,6 +1299,13 @@ async def delete_deal(
     deal.deleted_at = datetime.now(UTC)
     deal.updated_by = principal.user_id
     await session.flush()
+    await auto_cancel_open_tasks_for_parent(
+        session,
+        principal=principal,
+        entity_type=CrmEntityType.DEAL,
+        entity_id=deal.id,
+        request=request,
+    )
     await record_audit_event(
         session,
         tenant_id=principal.active_organization_id,
