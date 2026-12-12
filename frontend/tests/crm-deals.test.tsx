@@ -286,3 +286,73 @@ it("keeps the close deal modal open and submits cleanly while account lookups ar
     win_loss_reason: "Rep win",
   });
 });
+
+it("renders the Board analytics strip per currency labelled visible to you, omits weighted value, and hides it on List view", async () => {
+  mockApi((url) => {
+    if (url.includes("/kanban")) {
+      return json({
+        pipeline,
+        columns: [
+          {
+            stage: stages[0],
+            deals: [deal],
+            total_count: 2,
+            has_more: false,
+            totals_by_currency: [
+              { currency: "USD", total_amount: "1000.50", deal_count: 1 },
+              { currency: "EUR", total_amount: "500.25", deal_count: 1 },
+            ],
+          },
+          {
+            stage: stages[1],
+            deals: [],
+            total_count: 1,
+            has_more: false,
+            totals_by_currency: [
+              { currency: "USD", total_amount: "250.50", deal_count: 1 },
+            ],
+          },
+          { stage: stages[2], deals: [], total_count: 0, has_more: false, totals_by_currency: [] },
+          { stage: stages[3], deals: [], total_count: 0, has_more: false, totals_by_currency: [] },
+        ],
+      });
+    }
+    if (url.includes("/crm/deals?")) {
+      return json({ items: [deal], meta: { total: 1, offset: 0, limit: 25 } });
+    }
+  });
+
+  setup(<DealsPage />);
+  const strip = await screen.findByRole("region", { name: "Board summary visible to you" });
+  expect(within(strip).getByText("Deals visible to you")).toBeInTheDocument();
+  expect(within(strip).getByText("3")).toBeInTheDocument();
+  expect(within(strip).getByText("USD visible to you")).toBeInTheDocument();
+  expect(within(strip).getByText("USD 1,251.00")).toBeInTheDocument();
+  expect(within(strip).getByText("EUR visible to you")).toBeInTheDocument();
+  expect(within(strip).getByText("EUR 500.25")).toBeInTheDocument();
+  expect(screen.queryByText(/weighted/i)).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "List" }));
+  expect(screen.queryByRole("region", { name: "Board summary visible to you" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("table", { name: "Deals" })).toBeInTheDocument();
+});
+
+it("confirms soft-deletion of a deal via ConfirmDialog modal", async () => {
+  const request = mockApi((url, init) => {
+    if (url.endsWith("/deals/d1") && init?.method === "DELETE") return json(null, 204);
+    if (url.endsWith("/deals/d1")) return json(deal);
+  });
+
+  setup(<DealPage />, ["crm:deals:delete"]);
+  expect(await screen.findByRole("heading", { name: "Enterprise renewal" })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete deal" }));
+  const confirmModal = screen.getByRole("dialog", { name: "Delete deal" });
+  expect(confirmModal).toBeInTheDocument();
+
+  fireEvent.click(within(confirmModal).getByRole("button", { name: "Delete deal" }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/crm/deals"));
+  expect(
+    request.mock.calls.some(([url, init]) => String(url).endsWith("/deals/d1") && init?.method === "DELETE")
+  ).toBe(true);
+});
