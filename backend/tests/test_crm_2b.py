@@ -33,14 +33,8 @@ STRONG_PASSWORD = "Enterprise#Pass2026!"
 
 @pytest_asyncio.fixture
 async def crm2b_client(
-    monkeypatch: pytest.MonkeyPatch,
+    crm_offline_redis: None,
 ) -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[AsyncSession]]]:
-    from app.modules.authentication import rate_limit
-
-    def _offline_redis() -> object:
-        raise RuntimeError("SQLite unit tests use in-process rate-limit windows")
-
-    monkeypatch.setattr(rate_limit, "get_redis_client", _offline_redis)
     get_settings.cache_clear()
     reset_local_rate_limits()
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")

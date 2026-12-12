@@ -20,6 +20,18 @@ from app.modules.audit.models import AuditLog  # noqa: E402
 from app.modules.crm.models import CrmPipelineStage  # noqa: E402
 
 
+@pytest.fixture
+def crm_offline_redis(monkeypatch):
+    """Keep SQLite CRM fixtures from opening Redis pools on pytest's per-test loops."""
+    from app.modules.authentication import rate_limit, service
+
+    def unavailable():
+        raise RuntimeError("SQLite CRM tests use in-process authentication fallbacks")
+
+    monkeypatch.setattr(rate_limit, "get_redis_client", unavailable)
+    monkeypatch.setattr(service, "get_redis_client", unavailable)
+
+
 @pytest_asyncio.fixture
 async def async_client() -> AsyncIterator[AsyncClient]:
     """Yield an AsyncClient bound to a fresh FastAPI application instance."""
