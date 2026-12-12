@@ -260,6 +260,40 @@ describe("CRM Leads List page", () => {
     await waitFor(() => {
       expect(screen.getByText("Leads backend error")).toBeInTheDocument();
     });
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Retry/i })).toBeInTheDocument();
+  });
+
+  it("renders loading skeleton and empty state with primary Create Lead action", async () => {
+    let resolveLeads!: (value: Response) => void;
+    const leadsPromise = new Promise<Response>((resolve) => {
+      resolveLeads = resolve;
+    });
+
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(async (input) => {
+      const url = String(input);
+      if (url.includes("/crm/lead-sources") || url.includes("/crm/tags") || url.includes("/crm/owners")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
+      if (url.includes("/crm/leads")) return leadsPromise;
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    renderWithClient(<CrmLeadsPage />, makeContext(["crm:leads:read", "crm:leads:create"]));
+
+    expect(screen.getByLabelText("Loading leads")).toHaveAttribute("aria-busy", "true");
+
+    resolveLeads({
+      ok: true,
+      status: 200,
+      json: async () => ({ items: [], meta: { total: 0, limit: 20, offset: 0 } }),
+    } as Response);
+
+    expect(await screen.findByText("No matching leads found")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Create Lead" })).toHaveAttribute(
+      "href",
+      "/crm/leads/new"
+    );
   });
 });

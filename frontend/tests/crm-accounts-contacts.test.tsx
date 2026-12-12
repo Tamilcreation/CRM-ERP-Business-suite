@@ -249,4 +249,147 @@ describe("CRM Companies and Contacts pages", () => {
       expect(screen.getByText("Contact created.")).toBeInTheDocument();
     });
   });
+
+  it("renders Contacts loading skeleton, empty state with New Contact action, error Retry, and ConfirmDialog delete", async () => {
+    document.cookie = "bs_csrf_token=csrf-con-del; path=/";
+    let phase: "error" | "empty" | "populated" = "error";
+    let resolveInitial!: (value: Response) => void;
+    const initialPromise = new Promise<Response>((resolve) => {
+      resolveInitial = resolve;
+    });
+
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/crm/tags")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
+      if (url.includes("/crm/accounts")) {
+        return { ok: true, status: 200, json: async () => ({ items: [], meta: { total: 0 } }) } as Response;
+      }
+      if (url.endsWith("/crm/contacts/con-9") && init?.method === "DELETE") {
+        return { ok: true, status: 204, json: async () => null } as Response;
+      }
+      if (url.includes("/crm/contacts")) {
+        if (fetchMock.mock.calls.filter(([u]) => String(u).includes("/crm/contacts")).length === 1) {
+          return initialPromise;
+        }
+        if (phase === "error") {
+          return {
+            ok: false,
+            status: 500,
+            json: async () => ({ error: { code: "error", message: "Contacts backend unavailable" } }),
+          } as Response;
+        }
+        if (phase === "empty") {
+          return { ok: true, status: 200, json: async () => ({ items: [], meta: { total: 0, limit: 20, offset: 0 } }) } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [
+              {
+                id: "con-9",
+                tenant_id: "org-1",
+                account_id: null,
+                owner_membership_id: "mem-1",
+                first_name: "Sam",
+                last_name: "Rivera",
+                email: "sam@rivera.test",
+                phone: null,
+                job_title: null,
+                is_primary: false,
+                created_at: "2026-12-11T00:00:00Z",
+                updated_at: "2026-12-11T00:00:00Z",
+              },
+            ],
+            meta: { total: 1, limit: 20, offset: 0 },
+          }),
+        } as Response;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    renderWithClient(<CrmContactsPage />, [
+      "crm:contacts:read",
+      "crm:contacts:create",
+      "crm:contacts:delete",
+    ]);
+
+    expect(screen.getByLabelText("Loading contacts")).toHaveAttribute("aria-busy", "true");
+
+    resolveInitial({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: { code: "error", message: "Contacts backend unavailable" } }),
+    } as Response);
+
+    expect(await screen.findByText("Contacts backend unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+
+    phase = "empty";
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No contacts found")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New Contact" }).length).toBeGreaterThanOrEqual(1);
+
+    phase = "populated";
+    fireEvent.change(screen.getByLabelText("Search Contacts"), { target: { value: "Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search contacts" }));
+    expect(await screen.findByText("Sam Rivera")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Sam Rivera" }));
+    const confirmModal = screen.getByRole("dialog", { name: "Delete contact" });
+    fireEvent.click(within(confirmModal).getByRole("button", { name: "Cancel" }));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Sam Rivera" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete contact" })).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText('Deleted contact "Sam Rivera".')).toBeInTheDocument();
+  });
+
+  it("renders Companies loading skeleton, empty state with New Company action, and error state with Retry", async () => {
+    let phase: "error" | "empty" = "error";
+    let resolveInitial!: (value: Response) => void;
+    const initialPromise = new Promise<Response>((resolve) => {
+      resolveInitial = resolve;
+    });
+
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(async (input) => {
+      const url = String(input);
+      if (url.includes("/crm/tags")) return { ok: true, status: 200, json: async () => [] } as Response;
+      if (url.includes("/crm/accounts")) {
+        if (fetchMock.mock.calls.filter(([u]) => String(u).includes("/crm/accounts")).length === 1) {
+          return initialPromise;
+        }
+        if (phase === "error") {
+          return {
+            ok: false,
+            status: 500,
+            json: async () => ({ error: { code: "error", message: "Companies service unreachable" } }),
+          } as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({ items: [], meta: { total: 0, limit: 20, offset: 0 } }) } as Response;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    renderWithClient(<CrmAccountsPage />, ["crm:accounts:read", "crm:accounts:create"]);
+
+    expect(screen.getByLabelText("Loading companies")).toHaveAttribute("aria-busy", "true");
+    resolveInitial({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: { code: "error", message: "Companies service unreachable" } }),
+    } as Response);
+
+    expect(await screen.findByText("Companies service unreachable")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+
+    phase = "empty";
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No companies found")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New Company" }).length).toBeGreaterThanOrEqual(1);
+  });
 });

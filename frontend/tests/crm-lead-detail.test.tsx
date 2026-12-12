@@ -7,8 +7,10 @@ import { AUTH_QUERY_KEY, useAuth } from "@/hooks/use-auth";
 import type { AuthContextResponse } from "@/types/api";
 import type { CrmLead } from "@/types/crm";
 
+const mockPush = jest.fn();
+
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ replace: jest.fn(), push: mockPush }),
   usePathname: () => "/crm/leads/lead-1",
   useParams: () => ({ id: "lead-1" }),
 }));
@@ -109,6 +111,7 @@ describe("CRM Lead detail and idempotent conversion", () => {
   afterEach(() => {
     globalThis.fetch = originalFetch;
     document.cookie = "bs_csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    mockPush.mockClear();
     jest.restoreAllMocks();
   });
 
@@ -365,5 +368,161 @@ describe("CRM Lead detail and idempotent conversion", () => {
       expect(detachedTagId).toBe("tag-1");
       expect(screen.getByText("Tag removed from lead.")).toBeInTheDocument();
     });
+  });
+
+  it("keeps Convert Lead modal open while company lookups are pending and submits cleanly once resolved", async () => {
+    document.cookie = "bs_csrf_token=csrf-pending; path=/";
+    let resolveAccounts!: (value: Response) => void;
+    const accountsPromise = new Promise<Response>((resolve) => {
+      resolveAccounts = resolve;
+    });
+    let currentLead: CrmLead = { ...LEAD_QUALIFIED };
+
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/crm/accounts")) return accountsPromise;
+      if (url.includes("/crm/lead-sources") || url.includes("/crm/tags") || url.includes("/crm/owners")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
+      if (url.endsWith("/crm/leads/lead-1") && (!init?.method || init.method === "GET")) {
+        return { ok: true, status: 200, json: async () => currentLead } as Response;
+      }
+      if (url.endsWith("/crm/leads/lead-1/convert") && init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toMatchObject({ existing_account_id: "acc-1" });
+        currentLead = { ...currentLead, status: "converted", converted_account_id: "acc-1", converted_contact_id: "con-1" };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            lead: currentLead,
+            account: { id: "acc-1", name: "Pending Lookup Co" },
+            contact: { id: "con-1", first_name: "Taylor", last_name: "Reed" },
+            created_account: false,
+            created_contact: true,
+          }),
+        } as Response;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    renderWithClient(<CrmLeadDetailPage />, ["crm:leads:read", "crm:leads:convert", "crm:accounts:read"]);
+    expect(await screen.findByRole("heading", { name: "Taylor Reed" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Convert Lead" }));
+    const dialog = screen.getByRole("dialog", { name: "Convert Lead" });
+    expect(within(dialog).getByRole("option", { name: "Loading companies..." })).toBeInTheDocument();
+
+    resolveAccounts({
+      ok: true,
+      status: 200,
+      json: async () => ({ items: [{ id: "acc-1", name: "Pending Lookup Co" }], meta: { total: 1, limit: 100, offset: 0 } }),
+    } as Response);
+
+    expect(await within(dialog).findByRole("option", { name: "Pending Lookup Co" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Convert Lead" })).toBe(dialog);
+
+    fireEvent.change(within(dialog).getByLabelText("Link Existing Company (optional)"), { target: { value: "acc-1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Convert Lead" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("link", { name: "View Converted Company" })).toHaveAttribute("href", "/crm/accounts/acc-1");
+  });
+
+  it("gates Sales Rep vs Manager lead actions and deletes lead through ConfirmDialog", async () => {
+    document.cookie = "bs_csrf_token=csrf-rbac; path=/";
+    const unassignedLead: CrmLead = { ...LEAD_QUALIFIED, owner_membership_id: null };
+
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/crm/lead-sources") || url.includes("/crm/tags")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
+      if (url.includes("/crm/owners")) {
+        return { ok: true, status: 200, json: async () => [{ id: "m2", display_name: "Manager One" }] } as Response;
+      }
+      if (url.endsWith("/crm/leads/lead-1") && init?.method === "DELETE") {
+        return { ok: true, status: 204, json: async () => null } as Response;
+      }
+      if (url.endsWith("/crm/leads/lead-1")) {
+        return { ok: true, status: 200, json: async () => unassignedLead } as Response;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const { unmount } = renderWithClient(<CrmLeadDetailPage />, [
+      "crm:leads:read",
+      "crm:leads:claim",
+      "crm:leads:update",
+      "crm:leads:convert",
+    ]);
+
+    expect(await screen.findByRole("heading", { name: "Taylor Reed" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Claim Lead" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Edit Lead" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Convert Lead" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Assign Lead" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+
+    unmount();
+
+    renderWithClient(<CrmLeadDetailPage />, [
+      "crm:leads:read",
+      "crm:leads:assign",
+      "crm:leads:delete",
+    ]);
+
+    expect(await screen.findByRole("button", { name: "Assign Lead" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Claim Lead" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Convert Lead" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const confirmModal = screen.getByRole("dialog", { name: "Delete lead" });
+    fireEvent.click(within(confirmModal).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/crm/leads"));
+    expect(
+      fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/crm/leads/lead-1") && init?.method === "DELETE")
+    ).toBe(true);
+  });
+
+  it("renders Lead detail loading skeleton and error state with Retry", async () => {
+    let attempt = 0;
+    let resolveSecond!: (value: Response) => void;
+    const secondPromise = new Promise<Response>((resolve) => {
+      resolveSecond = resolve;
+    });
+
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(async (input) => {
+      const url = String(input);
+      if (url.includes("/crm/lead-sources") || url.includes("/crm/tags") || url.includes("/crm/owners")) {
+        return { ok: true, status: 200, json: async () => [] } as Response;
+      }
+      if (url.endsWith("/crm/leads/lead-1")) {
+        attempt += 1;
+        if (attempt === 1) {
+          return {
+            ok: false,
+            status: 500,
+            json: async () => ({ error: { code: "error", message: "Lead lookup failed" } }),
+          } as Response;
+        }
+        return secondPromise;
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    renderWithClient(<CrmLeadDetailPage />, ["crm:leads:read"]);
+    expect(screen.getByLabelText("Loading lead record")).toHaveAttribute("aria-busy", "true");
+
+    expect(await screen.findByText("Lead lookup failed")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    resolveSecond({ ok: true, status: 200, json: async () => LEAD_QUALIFIED } as Response);
+
+    expect(await screen.findByRole("heading", { name: "Taylor Reed" })).toBeInTheDocument();
   });
 });
