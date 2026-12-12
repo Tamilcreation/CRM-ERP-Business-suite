@@ -273,6 +273,20 @@ async def backfill_organization_rbac_2b(
     )
 
 
+async def backfill_organization_rbac_2c(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID | None = None,
+) -> dict[str, int]:
+    """Idempotently grant 2C CRM permissions to existing org admin and CRM roles."""
+    return await _sync_default_crm_roles(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+    )
+
+
 async def get_membership_effective_permissions(
     session: AsyncSession,
     *,

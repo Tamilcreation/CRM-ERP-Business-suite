@@ -227,8 +227,100 @@ CRM_2B_PERMISSIONS: tuple[PermissionSpec, ...] = (
     ),
 )
 
+CRM_2C_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    # Activities
+    PermissionSpec(
+        "crm:activities:read",
+        "crm",
+        "activities",
+        "read",
+        "View CRM activity logs on visible records.",
+    ),
+    PermissionSpec(
+        "crm:activities:create",
+        "crm",
+        "activities",
+        "create",
+        "Log new CRM activities on visible records.",
+    ),
+    PermissionSpec(
+        "crm:activities:update",
+        "crm",
+        "activities",
+        "update",
+        "Update CRM activity logs on visible records.",
+    ),
+    PermissionSpec(
+        "crm:activities:delete",
+        "crm",
+        "activities",
+        "delete",
+        "Soft-delete CRM activity logs on visible records.",
+    ),
+    # Tasks
+    PermissionSpec("crm:tasks:read", "crm", "tasks", "read", "View accessible CRM tasks."),
+    PermissionSpec(
+        "crm:tasks:read_all",
+        "crm",
+        "tasks",
+        "read_all",
+        "View all tenant CRM tasks on visible parent records.",
+    ),
+    PermissionSpec("crm:tasks:create", "crm", "tasks", "create", "Create CRM tasks."),
+    PermissionSpec(
+        "crm:tasks:update",
+        "crm",
+        "tasks",
+        "update",
+        "Update, complete, and reopen accessible CRM tasks.",
+    ),
+    PermissionSpec(
+        "crm:tasks:delete",
+        "crm",
+        "tasks",
+        "delete",
+        "Soft-delete accessible CRM tasks.",
+    ),
+    PermissionSpec(
+        "crm:tasks:assign",
+        "crm",
+        "tasks",
+        "assign",
+        "Assign or reassign CRM tasks to active tenant members.",
+    ),
+    # Notes
+    PermissionSpec(
+        "crm:notes:read",
+        "crm",
+        "notes",
+        "read",
+        "View CRM notes on visible records.",
+    ),
+    PermissionSpec(
+        "crm:notes:create",
+        "crm",
+        "notes",
+        "create",
+        "Add CRM notes on visible records.",
+    ),
+    PermissionSpec(
+        "crm:notes:update",
+        "crm",
+        "notes",
+        "update",
+        "Edit CRM notes on visible records.",
+    ),
+    PermissionSpec(
+        "crm:notes:delete",
+        "crm",
+        "notes",
+        "delete",
+        "Soft-delete CRM notes on visible records.",
+    ),
+)
+
 ALL_PERMISSIONS: tuple[PermissionSpec, ...] = (
-    PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS
+    PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
@@ -275,6 +367,20 @@ SALES_MANAGER_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + 
     "crm:deals:close",
     "crm:deals:reopen",
     "crm:deals:export",
+    "crm:activities:read",
+    "crm:activities:create",
+    "crm:activities:update",
+    "crm:activities:delete",
+    "crm:tasks:read",
+    "crm:tasks:read_all",
+    "crm:tasks:create",
+    "crm:tasks:update",
+    "crm:tasks:delete",
+    "crm:tasks:assign",
+    "crm:notes:read",
+    "crm:notes:create",
+    "crm:notes:update",
+    "crm:notes:delete",
 )
 
 SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -294,6 +400,15 @@ SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "crm:deals:update",
     "crm:deals:move_stage",
     "crm:deals:close",
+    "crm:activities:read",
+    "crm:activities:create",
+    "crm:activities:update",
+    "crm:tasks:read",
+    "crm:tasks:create",
+    "crm:tasks:update",
+    "crm:notes:read",
+    "crm:notes:create",
+    "crm:notes:update",
 )
 
 READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -305,4 +420,8 @@ READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "crm:contacts:read_all",
     "crm:deals:read",
     "crm:deals:read_all",
+    "crm:activities:read",
+    "crm:tasks:read",
+    "crm:tasks:read_all",
+    "crm:notes:read",
 )
