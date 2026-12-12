@@ -9,9 +9,9 @@ Baseline verified on 11 December 2026 at `02d3572` on `main`. [CI run 4883669603
 | 0 | DONE | Alembic baseline migration 0001. |
 | 1 | DONE | Foundation migrations 0002 through 0009, authentication, organizations, memberships, RBAC, invitations and audit. |
 | 2A backend | DONE | Migrations 0010 and 0011, leads, sources, accounts, contacts, tags, ownership, conversion and lead CSV export. |
-| 2A frontend | DONE in code | Lead list, detail, new and edit routes under `/crm/leads`. Contacts use `/crm/contacts` and companies use `/crm/accounts`, each with list and detail pages. The `/crm/settings` page manages lead sources and tags. Frontend Jest tests cover these pages. Browser functional checks passed. Responsive layout findings remain open. |
+| 2A frontend | DONE | Lead list, detail, new and edit routes under `/crm/leads`. Contacts use `/crm/contacts` and companies use `/crm/accounts`, each with list and detail pages. The `/crm/settings` page manages lead sources and tags. Frontend Jest tests cover these pages. Browser functional and responsive layout checks passed across 1920, 1440, 1280, and 390 px. |
 | 2B backend | DONE | Migration 0012, pipelines and stages, deals, Kanban, close and reopen, deal CSV export, lead conversion with a deal, account and contact guards, deal reassignment and the tenant backfill script. |
-| 2B frontend | DONE in code | Pipeline settings, deals list and Kanban, create and detail pages, lead conversion with deals, and tenant-scoped navigation and cache. Browser functional checks passed. Responsive layout findings remain open. |
+| 2B frontend | DONE | Pipeline settings, deals list and Kanban, create and detail pages, lead conversion with deals, and tenant-scoped navigation and cache. Browser functional and responsive layout checks passed across 1920, 1440, 1280, and 390 px. |
 | 2C | NOT STARTED | Activities, tasks and notes. |
 | 2D | NOT STARTED | CRM dashboard and reports. |
 | 3 through 13 | NOT STARTED | Later roadmap phases. |
@@ -54,10 +54,23 @@ CI covered the permission changes, frontend updates, and test fixture fix. [Back
 - Sales Reps have `crm:deals:close` for their own deals. They cannot reopen them. Only Organization Admin and Sales Manager have `crm:deals:reopen`.
 - When a linked contact has an account, that account must match the deal's `account_id`.
 
+## 2A/2B frontend layout fix commits
+
+Chromium browser QA at `1920`, `1440`, `1280`, and `390 px` verified zero page-level horizontal overflow (`scrollWidth === innerWidth`), visible `Sign Out`, mobile `<dialog>` drawer behavior, Chromium organization slug validation, `/favicon.ico` HTTP 200, dynamic `connect-src` CSP on alternate port `8002`, and unchanged Sales Rep permission gating. Evidence is stored in [the layout fix QA folder](qa/layout-fix/README.md).
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `bbe58ad` | Constrain app shell, keep sidebar fixed (`256 px`), add mobile drawer, and prevent header `<select>` overflow at `390 px`. | [48947213095](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48947213095) |
+| `4a1d4ee` | Contain Deals Kanban in `overflow-x-auto` with `288 px` columns, wrap filters, and distinguish Board/List toggle from New deal and Export CSV. | [48947529476](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48947529476) |
+| `25a73f0` | Reflow Leads and Organizations on mobile and keep Leads table scrolling inside `overflow-x-auto`. | [48947799039](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48947799039) |
+| `02fe6ea` | Constrain pipeline/stage forms (`max-w-4xl`), apply stage grid layout, and replace free-text color input with preset select. | [48948025878](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48948025878) |
+| `181d4f5` | Fix Chromium organization slug pattern regex (`[a-z0-9][a-z0-9\\-]*`) and explicit validation error alert. | [48948310800](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48948310800) |
+| `c23cd1b` | Add `frontend/app/favicon.ico`. | [48948585206](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48948585206) |
+| `14a1c15` | Build CSP `connect-src` from the configured `NEXT_PUBLIC_API_BASE_URL` origin without wildcards. | [48948842268](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48948842268) |
+
 ## Open verification risks
 
-- Browser QA on 12 December 2026 passed steps 1 through 20. Step 21 failed for page overflow, sidebar wrapping, and clipped controls on the Deals board at all tested widths and on Pipelines, Leads, and Organizations at 390 px.
-- Chromium rejected the native organization slug validation pattern. Valid organization creation passed. The alternate-port dev setup also hit the frontend CSP before testing continued on port 8000. [Browser QA report](qa/2a-2b-browser-test.md)
+- Earlier browser QA findings on 12 December 2026 ([Browser QA report](qa/2a-2b-browser-test.md)) — page overflow, sidebar shrinking, clipped `Sign Out`, Chromium slug regex error, `/favicon.ico` 404, and alternate-port CSP — are resolved and verified in Chromium ([layout fix verification](qa/layout-fix/README.md)).
 - Local verification depends on the local `.env`, Redis test state, and PostgreSQL extensions, including pgvector. The combined SQLite and live 2B test run passed with a separate local Redis database after isolating the SQLite fixtures.
 - Deal-only custom roles need the corresponding account or contact read permission to use those optional directory lookups.
 
