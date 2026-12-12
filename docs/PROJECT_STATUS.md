@@ -82,6 +82,17 @@ R1 established the centralized design system (`tokens.css`, typography scale, na
 | `a7eb90d` | Restyle `AppShell` with navy/graphite sidebar, grouped sections, account menu dropdown, and `max-w-content` workspace container. | [48953203514](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48953203514) |
 | `d598c32` | Add R1 shared component Jest tests (57 total passing) and development-only component preview page. | [48953750730](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48953750730) |
 
+## Frontend restyle R2a (sidebar, header, light/dark/system theme, dark tokens)
+
+R2a implemented the `light` / `dark` / `system` theme system with pre-paint no-flash initialization, WCAG AA `.dark` contrast tokens, frosted glass strictly on shell chrome (`.chrome-header`, `.chrome-sidebar`) and overlays while keeping content tables/cards/forms opaque, `Theme` dropdown in `AppShell`, and `localStorage` sidebar collapse persistence (without adding placeholder global search or notifications or loosening CSP). Full 21-step Light QA across `1920`, `1440`, `1280`, and `390 px` plus Dark theme `1280`/`390 px` contrast and layout checks passed in Chromium ([R2a verification](qa/restyle-r2a/README.md)).
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `b7248df` | Calibrate WCAG AA `.dark` semantic/brand tokens and add chrome glass variables (`tokens.css`, `globals.css`, `crm-tokens.css`). | [48957163504](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48957163504) |
+| `319e500` | Add `lib/theme.ts`, synchronous `THEME_INIT_SCRIPT`, `ThemeProvider`, and `try/catch` sidebar persistence in `workspace-store.ts`. | [48957727839](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48957727839) |
+| `6f7ea20` | Add `Theme` selector (`Light`, `Dark`, `System`) and `.chrome-header`/`.chrome-sidebar` frosted surfaces to `AppShell`. | [48958277392](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48958277392) |
+| `4779e04` | Add R2a theme, no-flash init, and persistent sidebar Jest coverage (61 total passing). | [48958805966](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48958805966) |
+
 ## Open verification risks
 
 - Earlier browser QA findings on 12 December 2026 ([Browser QA report](qa/2a-2b-browser-test.md)) — page overflow, sidebar shrinking, clipped `Sign Out`, Chromium slug regex error, `/favicon.ico` 404, and alternate-port CSP — are resolved and verified in Chromium ([layout fix verification](qa/layout-fix/README.md) and [R1 verification](qa/restyle-r1/README.md)).

@@ -1,14 +1,14 @@
-# Business Suite Design System (R1 Foundation)
+# Business Suite Design System (R1 + R2a Foundation)
 
-Centralized design tokens, typography scale, application shell, and shared primitives for the Business Suite ERP + CRM frontend.
+Centralized design tokens, light/dark themes, typography scale, application shell, and shared primitives for the Business Suite ERP + CRM frontend.
 
 ## 1. Design Philosophy
 
 - **Modern Minimal Enterprise SaaS:** High information density with calm contrast, crisp 1 px hairline borders, and minimal elevation on flat surfaces.
-- **Role-Separated Chrome & Workspace:** Deep navy/graphite sidebar navigation (`--sidebar`) anchors context against a soft neutral workspace canvas (`--background`) and crisp white surfaces (`--card`).
-- **Controlled Elevation & Glass:** Cards and tables stay flat (`--shadow-card`). Subtle frosted glass (`overlay-glass` using `--glass-bg` and `--glass-blur`) is reserved strictly for floating overlays: modals, confirm dialogs, dropdown menus, and toasts.
+- **Role-Separated Chrome & Workspace:** Deep navy/graphite sidebar navigation (`--sidebar`) anchors context against a soft neutral workspace canvas (`--background`) and crisp opaque content surfaces (`--card`).
+- **Controlled Elevation & Glass:** Cards, tables, forms, and numeric displays sit on **opaque** surfaces (`--card`, `--surface-subtle`, `--shadow-card`). Subtle frosted glass (`--glass-blur: 12px`) is reserved strictly for shell chrome (`.chrome-header` using `--chrome-header-bg`, `.chrome-sidebar` using `--chrome-sidebar-bg`) and floating overlays (`.overlay-glass` using `--glass-bg`: modals, confirm dialogs, dropdown menus, and toasts).
 - **Token-Only Components:** Components reference CSS variables and Tailwind theme aliases exclusively; hard-coded hex values are forbidden inside component files.
-- **Dark Theme Ready:** `.dark` overrides are prepared in [tokens.css](../../frontend/styles/tokens.css), though dark mode UI toggling is intentionally deferred.
+- **Light / Dark / System Themes:** `.dark` overrides are defined in [tokens.css](../../frontend/styles/tokens.css) and toggled cleanly across `light`, `dark`, and `system` modes without first-paint flash or CSP loosening.
 
 ## 2. Design Tokens (`frontend/styles/tokens.css`)
 
@@ -33,6 +33,21 @@ Centralized design tokens, typography scale, application shell, and shared primi
 | Shadows | `--shadow-card`, `--shadow-raised` | `shadow-card`, `shadow-raised` | Subtle hairline card shadow; deeper overlay shadow |
 | Spacing & Motion | `--space-1` .. `--space-8`, `--transition-fast` | Tailwind spacing scale | `4 px` base grid, `150 ms` ease-out transitions |
 | Shell geometry | `--sidebar-width`, `--sidebar-width-collapsed`, `--header-height`, `--content-max-width` | `w-sidebar`, `w-sidebar-collapsed`, `max-w-content` | `256 px` / `64 px` sidebar, `56 px` header, `1344 px` max content |
+| Chrome glass | `--chrome-header-bg`, `--chrome-sidebar-bg`, `--glass-blur` | `.chrome-header`, `.chrome-sidebar` | Light: `rgb(255 255 255 / 0.86)` header, `rgb(20 27 45 / 0.94)` sidebar, `12 px` blur; Dark: `rgb(15 23 39 / 0.84)` header, `rgb(11 16 29 / 0.92)` sidebar |
+
+### Dark Theme Overrides (`.dark` in `frontend/styles/tokens.css`, R2a)
+
+- Workspace & opaque surfaces: `--background: 222 44% 7%`, `--card: 222 39% 10%`, `--surface-raised: 222 36% 12%`, `--surface-subtle: 222 32% 14%`, `--surface-hover: 222 30% 18%`.
+- Inks & muted copy: `--foreground: 210 40% 96%` (~17.5:1 on background, ~16.5:1 on cards), `--muted-foreground: 215 22% 72%` (>7.9:1 on table/card surfaces).
+- Brand & semantic accents calibrated for WCAG AA across **both** solid button labels (`--primary-foreground: 222 47% 11%`) and card text (`>= 5.2:1` contrast): `--primary: 239 84% 73%`, `--teal: 172 66% 45%`, `--success: 158 64% 52%`, `--warning: 43 96% 58%`, `--destructive: 0 84% 72%`.
+- Deep navy/graphite sidebar: `--sidebar: 224 45% 8%`, `--sidebar-surface: 224 38% 14%`, `--sidebar-hover: 224 40% 11%`, `--sidebar-border: 224 30% 18%`, `--sidebar-foreground: 210 40% 96%`, `--sidebar-muted: 218 22% 72%`.
+
+## 2A. Theme System & No-Flash Persistence (R2a)
+
+- `frontend/lib/theme.ts`: Stores the user preference (`"light" | "dark" | "system"`) in `localStorage` (`bs_theme`) and syncs the `bs_theme` cookie (`SameSite=Lax`, `Path=/`, max-age 1 year) inside `try/catch` guards. Exports synchronous `THEME_INIT_SCRIPT`.
+- `frontend/app/layout.tsx`: Renders `<html lang="en" suppressHydrationWarning>` with `<head><script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} /></head>` so `.dark` and `data-theme` apply synchronously before first paint. This fits the existing production CSP (`script-src 'self' 'unsafe-inline'`) with no policy loosening and avoids adding hashes to `script-src` (which would disable `'unsafe-inline'` for Next.js hydration scripts).
+- `frontend/components/theme-provider.tsx`: Exposes `useTheme()` (`preference`, `resolvedTheme`, `setPreference`), reacts live to `(prefers-color-scheme: dark)` media changes when set to `"system"`, and initializes safely after hydration without React hydration warnings.
+- `frontend/stores/workspace-store.ts`: Persists desktop sidebar collapse state (`bs_sidebar_collapsed`) in `localStorage` via `hydrateSidebar()` / `toggleSidebar()` wrapped in `try/catch`.
 
 Legacy CRM selectors (`.crm-surface`, `.crm-panel`, `.crm-status-badge`, `.crm-alert-*`, `.crm-select`) in [crm-tokens.css](../../frontend/styles/crm-tokens.css) map directly onto these tokens so CRM routes inherit the R1 palette automatically.
 
@@ -54,7 +69,7 @@ Uses the configured application font stack with numeric alignment where financia
 ## 4. Shared Component Inventory (`frontend/components/`)
 
 ### Layout
-- `AppShell` (`layout/app-shell.tsx`): Navy/graphite desktop sidebar (`w-sidebar` expanded / `w-sidebar-collapsed` collapsed), mobile `<dialog id="mobile-navigation">` drawer below `md`, constrained `Active Organization` switcher (`390 px` overflow-safe), `Account menu` dropdown, always-visible `Sign Out`, and `max-w-content` workspace container.
+- `AppShell` (`layout/app-shell.tsx`): `.chrome-sidebar` frosted navy/graphite desktop sidebar (`w-sidebar` expanded / `w-sidebar-collapsed` collapsed with persisted `localStorage` state) and mobile `<dialog id="mobile-navigation">` drawer below `md`; sticky `.chrome-header` with constrained `Active Organization` switcher (`390 px` overflow-safe), `Theme` dropdown menu (`Light`, `Dark`, `System` — compact icon-only touch target below `sm`), `Account menu` dropdown, and always-visible `Sign Out`; `max-w-content` opaque workspace container. No unbacked notification bell or global search bar is rendered.
 - `PageHeader` (`layout/page-header.tsx`): Optional `breadcrumbs`, `.type-page-title`, supporting description, and wrapping action slot.
 
 ### Controls & Inputs (`ui/`)
@@ -83,4 +98,4 @@ Uses the configured application font stack with numeric alignment where financia
 
 1. Never use raw hex colors inside components; add or reuse a semantic token in `styles/tokens.css`.
 2. Preserve existing `aria-label`, visible button labels (such as `Sign Out`), and `min-w-0` flex constraints so `390 px` mobile views never introduce document horizontal overflow.
-3. Keep `overlay-glass` restricted to `Modal`, `DropdownMenu`, and `Toaster`; keep data cards, tables, and form containers opaque for visual calm and readability.
+3. Keep frosted glass restricted strictly to `.chrome-header`, `.chrome-sidebar`, and `.overlay-glass` overlays (`Modal`, `DropdownMenu`, `Toaster`); keep data cards, tables, forms, and numeric KPIs opaque for visual calm and WCAG AA readability.
