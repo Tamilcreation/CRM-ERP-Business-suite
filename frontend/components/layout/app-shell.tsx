@@ -2,12 +2,16 @@
 
 import {
   Briefcase,
-  Handshake,
   Building2,
+  ChevronDown,
   Contact,
+  Handshake,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   ScrollText,
   ShieldCheck,
   SlidersHorizontal,
@@ -18,10 +22,18 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ChangeEvent, type ComponentType, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, type DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -35,12 +47,13 @@ interface NavItem {
 }
 
 interface NavSection {
-  title?: string;
+  title: string;
   items: NavItem[];
 }
 
 const NAVIGATION_SECTIONS: NavSection[] = [
   {
+    title: "Platform",
     items: [
       { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
       { label: "Organizations", href: "/settings/organizations", icon: Building2 },
@@ -108,6 +121,13 @@ const NAVIGATION_SECTIONS: NavSection[] = [
   },
 ];
 
+function getInitials(nameOrEmail: string): string {
+  const parts = nameOrEmail.trim().split(/[\s@._-]+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return (parts[0] ?? "U").slice(0, 2).toUpperCase();
+  return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -146,11 +166,29 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const organizations = context?.organizations ?? [];
   const activeOrgId = context?.active_organization?.id ?? "";
+  const userDisplay = context?.user
+    ? context.user.profile?.full_name ?? context.user.email
+    : "Workspace User";
+
+  const userMenuItems: DropdownMenuItem[] = [
+    {
+      id: "profile",
+      label: "Profile & Sessions",
+      href: "/settings/profile",
+      icon: <UserCircle2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />,
+    },
+    {
+      id: "organizations",
+      label: "Organizations",
+      href: "/settings/organizations",
+      icon: <Building2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />,
+    },
+  ];
 
   function navigation(collapsed: boolean, onNavigate?: () => void) {
     return (
-      <nav className="flex-1 space-y-4 overflow-y-auto p-2" aria-label="Workspace Navigation">
-        {NAVIGATION_SECTIONS.map((section, idx) => {
+      <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3" aria-label="Workspace Navigation">
+        {NAVIGATION_SECTIONS.map((section) => {
           const visibleItems = section.items.filter((item) => {
             if (item.requiredPermission && !hasPermission(item.requiredPermission)) {
               return false;
@@ -167,12 +205,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             return null;
           }
           return (
-            <div key={section.title ?? `section-${idx}`} className="space-y-1">
-              {section.title && !collapsed ? (
-                <p className="px-2.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <div key={section.title} className="space-y-1">
+              {!collapsed ? (
+                <p className="px-2.5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted">
                   {section.title}
                 </p>
-              ) : null}
+              ) : (
+                <div className="mx-2 my-1 border-t border-sidebar-border" aria-hidden="true" />
+              )}
               {visibleItems.map((item) => {
                 const Icon = item.icon;
                 const isActive =
@@ -183,16 +223,24 @@ export function AppShell({ children }: { children: ReactNode }) {
                     key={item.href}
                     href={item.href}
                     onClick={onNavigate}
+                    title={collapsed ? item.label : undefined}
+                    aria-label={collapsed ? item.label : undefined}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
+                      "relative flex min-h-[44px] items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-accent sm:min-h-0",
+                      collapsed ? "justify-center px-0" : undefined,
                       isActive
-                        ? "bg-accent font-medium text-accent-foreground"
-                        : "text-muted-foreground"
+                        ? "bg-sidebar-surface font-medium text-sidebar-foreground shadow-card before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-accent"
+                        : "text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground"
                     )}
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {!collapsed ? <span>{item.label}</span> : null}
+                    <Icon
+                      className={cn(
+                        "h-4 w-4 shrink-0",
+                        isActive ? "text-sidebar-accent" : "text-sidebar-muted"
+                      )}
+                    />
+                    {!collapsed ? <span className="truncate">{item.label}</span> : null}
                   </Link>
                 );
               })}
@@ -208,14 +256,25 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside
         aria-label="Primary Sidebar"
         className={cn(
-          "hidden shrink-0 flex-col border-r bg-card transition-[width] duration-200 md:flex",
-          sidebarCollapsed ? "w-16" : "w-64"
+          "hidden shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-150 md:flex",
+          sidebarCollapsed ? "w-sidebar-collapsed" : "w-sidebar"
         )}
       >
-        <div className="flex h-14 items-center justify-between border-b px-3">
+        <div
+          className={cn(
+            "flex h-14 shrink-0 items-center border-b border-sidebar-border px-3",
+            sidebarCollapsed ? "justify-center" : "justify-between"
+          )}
+        >
           {!sidebarCollapsed ? (
-            <Link href="/dashboard" className="font-semibold tracking-tight">
-              Business Suite
+            <Link
+              href="/dashboard"
+              className="flex items-center gap-2 rounded-sm font-semibold tracking-tight text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-accent"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+                <Layers className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span>Business Suite</span>
             </Link>
           ) : null}
           <Button
@@ -225,8 +284,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             onClick={toggleSidebar}
             aria-label="Toggle navigation sidebar"
             aria-expanded={!sidebarCollapsed}
+            className="text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground"
           >
-            <Menu className="h-4 w-4" />
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            )}
           </Button>
         </div>
 
@@ -238,16 +302,26 @@ export function AppShell({ children }: { children: ReactNode }) {
         id="mobile-navigation"
         aria-label="Navigation sidebar"
         onClose={() => setDrawerOpen(false)}
-        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-64 max-w-full flex-col border-r bg-card text-foreground backdrop:bg-black/40 open:flex"
+        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-sidebar max-w-full flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-raised backdrop:bg-foreground/40 open:flex"
       >
-        <div className="flex h-14 shrink-0 items-center justify-between border-b px-3">
-          <Link href="/dashboard" className="font-semibold tracking-tight" onClick={() => drawer.current?.close()}>
-            Business Suite
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-sidebar-border px-3">
+          <Link
+            href="/dashboard"
+            className="flex items-center gap-2 font-semibold tracking-tight text-sidebar-foreground"
+            onClick={() => drawer.current?.close()}
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <Layers className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span>Business Suite</span>
           </Link>
           <Button
-            type="button" variant="ghost" size="icon"
+            type="button"
+            variant="ghost"
+            size="icon"
             aria-label="Close navigation sidebar"
             onClick={() => drawer.current?.close()}
+            className="text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground"
           >
             <X className="h-4 w-4" />
           </Button>
@@ -256,10 +330,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       </dialog>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-14 items-center justify-between gap-2 border-b bg-card px-3 sm:px-6">
+        <header className="flex min-h-14 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <Button
-              type="button" variant="ghost" size="icon"
+              type="button"
+              variant="ghost"
+              size="icon"
               className="shrink-0 md:hidden"
               aria-label="Open navigation sidebar"
               aria-controls="mobile-navigation"
@@ -273,13 +349,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Button>
             {organizations.length > 0 ? (
               <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground sm:flex-initial">
-                <span className="hidden shrink-0 sm:inline">Organization:</span>
+                <span className="hidden shrink-0 font-medium text-muted-foreground sm:inline">
+                  Organization:
+                </span>
                 <select
                   aria-label="Active Organization"
                   value={activeOrgId}
                   onChange={handleOrganizationChange}
                   disabled={isSwitchingOrganization}
-                  className="h-8 w-full min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-sm text-foreground sm:w-auto"
+                  className="h-11 w-full min-w-0 max-w-full truncate rounded-md border border-border-strong bg-surface px-2.5 text-sm text-foreground shadow-card transition-[border-color,box-shadow] duration-150 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:w-auto sm:max-w-[16rem]"
                 >
                   {!activeOrgId ? (
                     <option value="">Select organization...</option>
@@ -292,15 +370,42 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </select>
               </label>
             ) : (
-              <Badge variant="outline" className="min-w-0"><span className="truncate">No Organization Selected</span></Badge>
+              <Badge variant="outline" className="min-w-0">
+                <span className="truncate">No Organization Selected</span>
+              </Badge>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             {context?.user ? (
-              <span className="hidden max-w-40 truncate text-xs text-muted-foreground lg:block">
-                {context.user.profile?.full_name ?? context.user.email}
-              </span>
+              <DropdownMenu
+                triggerLabel="Account menu"
+                className="hidden sm:inline-block"
+                triggerClassName="h-8 gap-2 border-border bg-surface-subtle px-2 hover:bg-surface-hover"
+                trigger={
+                  <>
+                    <span
+                      className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary"
+                      aria-hidden="true"
+                    >
+                      {getInitials(userDisplay)}
+                    </span>
+                    <span className="max-w-36 truncate text-xs font-medium text-foreground">
+                      {userDisplay}
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  </>
+                }
+                header={
+                  <div className="space-y-0.5">
+                    <p className="truncate text-xs font-medium text-foreground">{userDisplay}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {context.user.email}
+                    </p>
+                  </div>
+                }
+                items={userMenuItems}
+              />
             ) : null}
             <Button
               type="button"
@@ -310,14 +415,22 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={handleLogout}
               disabled={isLoggingOut}
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Sign Out</span>
             </Button>
           </div>
         </header>
 
         <main key={context?.active_organization?.id} className="w-full min-w-0 flex-1 p-3 sm:p-6">
-          {isSwitchingOrganization ? <p role="status">Switching organization...</p> : children}
+          <div className="mx-auto w-full max-w-content">
+            {isSwitchingOrganization ? (
+              <p role="status" className="type-body text-muted-foreground">
+                Switching organization...
+              </p>
+            ) : (
+              children
+            )}
+          </div>
         </main>
       </div>
     </div>
