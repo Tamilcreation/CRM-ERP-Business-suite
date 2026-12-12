@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 11 December 2026 at `02d3572` on `main`. [CI run 48836696038](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48836696038) passed for this commit.
+Baseline verified on 12 December 2026 at `e92a63a` on `main`. [CI run 48981365406](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48981365406) passed for this commit.
 
 ## Delivery status
 
@@ -12,9 +12,38 @@ Baseline verified on 11 December 2026 at `02d3572` on `main`. [CI run 4883669603
 | 2A frontend | DONE | Lead list, detail, new and edit routes under `/crm/leads`. Contacts use `/crm/contacts` and companies use `/crm/accounts`, each with list and detail pages. The `/crm/settings` page manages lead sources and tags. Frontend Jest tests cover these pages. Browser functional and responsive layout checks passed across 1920, 1440, 1280, and 390 px. |
 | 2B backend | DONE | Migration 0012, pipelines and stages, deals, Kanban, close and reopen, deal CSV export, lead conversion with a deal, account and contact guards, deal reassignment and the tenant backfill script. |
 | 2B frontend | DONE | Pipeline settings, deals list and Kanban, create and detail pages, lead conversion with deals, and tenant-scoped navigation and cache. Browser functional and responsive layout checks passed across 1920, 1440, 1280, and 390 px. |
-| 2C | NOT STARTED | Activities, tasks and notes. |
-| 2D | NOT STARTED | CRM dashboard and reports. |
-| 3 through 13 | NOT STARTED | Later roadmap phases. |
+| Frontend R1–R2d | DONE | Centralized design tokens (`tokens.css`), light/dark/system themes, `AppShell`, shared primitives, Deals, Leads/Contacts/Companies, Pipelines/Sources/Tags, `/dev/components` production `404`, and `v`-mode pattern fixes. |
+| Frontend R3 | NOT STARTED | Platform pages restyle (R3a: Login/Register, Dashboard, Organizations & Branches, Profile & Sessions; R3b: Users & Invites, Roles & RBAC, Audit Logs). |
+| 2C | NOT STARTED | CRM Activities, Tasks & Notes (see roadmap table below). |
+| 2D | NOT STARTED | CRM Dashboard & Reports (see roadmap table below). |
+| 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
+| 6 through 13 | NOT STARTED | Scope not yet defined in repository plans. |
+
+## Roadmap (Phases 2C–13)
+
+| Phase | Name | Scope (from `docs/`) | Dependencies | Status |
+| --- | --- | --- | --- | --- |
+| 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | NOT STARTED |
+| 2D | CRM Dashboard & Reports | Executive CRM KPIs grouped by currency (no FX conversion), pipeline funnel by stage, conversion rate, source attribution, CSV export ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B, Phase 2C | NOT STARTED |
+| 3 | Supply Chain & Core Financials | Inventory (product catalog, multi-warehouse stock ledger, stock transfers, low-stock alerts), Procurement (suppliers, requisitions, POs, GRN), Finance & Accounting (COA, double-entry GL, AR/AP, tax, reports), plus deal products/line items/price books ([Module roadmap](requirements/module-roadmap.md), [2B plan](crm/phase2b-plan.md)). | Phase 1, Phase 2 | NOT STARTED |
+| 4 | Operations, People & Delivery | HRMS (employees, departments, leave, attendance, payroll foundations), Projects (workspaces, tasks, timesheets, billable utilization), Manufacturing (multi-level BOMs, work orders, production scheduling, shop-floor consumption) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 3 | NOT STARTED |
+| 5 | Intelligence, Mobility & Industry Extensions | AI Assistant (document extraction, NL BI queries, agent workflows), Advanced Analytics (forecasting, cohort/margin analysis, custom reports), Flutter/Dart Mobile App, Industry Extension Packs ([Module roadmap](requirements/module-roadmap.md)). | Phase 2, Phase 3, Phase 4 | NOT STARTED |
+| 6 | Phase 6 | scope not yet defined | Prior phases | NOT STARTED |
+| 7 | Phase 7 | scope not yet defined | Prior phases | NOT STARTED |
+| 8 | Phase 8 | scope not yet defined | Prior phases | NOT STARTED |
+| 9 | Phase 9 | scope not yet defined | Prior phases | NOT STARTED |
+| 10 | Phase 10 | scope not yet defined | Prior phases | NOT STARTED |
+| 11 | Phase 11 | scope not yet defined | Prior phases | NOT STARTED |
+| 12 | Phase 12 | scope not yet defined | Prior phases | NOT STARTED |
+| 13 | Phase 13 | scope not yet defined | Prior phases | NOT STARTED |
+
+## Pending work
+
+- **Frontend restyle Phase 3 (R3):** R3a (Login/Register, Dashboard summary cards, Organizations & Branches, Profile & Sessions) followed by R3b (Users & Invites, Roles & RBAC, Audit Logs).
+- **CRM Sub-Phases 2C & 2D:** Activities/Tasks/Notes and CRM Dashboard & Reports.
+- **Deferred beyond Phase 2:** S3 file attachments & virus scanning, dynamic custom fields, external calendar OAuth sync, two-way email sync, and weighted revenue forecasting / period snapshots.
+- **Roadmap Phases 3–13:** Phase 3 (Inventory, Procurement, Finance & Accounting), Phase 4 (HRMS, Projects, Manufacturing), Phase 5 (AI Assistant, Advanced Analytics, Mobile App, Industry Extension Packs), and Phases 6–13 (`scope not yet defined`).
+- **Remaining platform hardening items noted during Phase 1:** `AUTH-04` registration enumeration/verification controls, `DB-02` atomic idempotency outside CRM conversion/deals, and `CSRF-02` HSTS in production TLS Nginx deployments.
 
 ## 2B backend history
 
@@ -32,19 +61,22 @@ Existing tenants have a backfill entry point at `backend/app/scripts/backfill_cr
 
 ## 2B frontend and follow-up commits
 
-CI covered the permission changes, frontend updates, and test fixture fix. [Backend permission CI](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48853024844) ? [Frontend and test fixture CI](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48932505303)
+CI covered the permission changes, frontend updates, and test fixture fix. [Backend permission CI](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48853024844) · [Frontend and test fixture CI](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48932505303)
 
-| Commit | Change |
-| --- | --- |
-| `31f1f8e` | Deal owner clearing, no-op PATCH behavior, and strict request validation. |
-| `2c46914` | Pipeline and stage settings. |
-| `9c688c6` | Deal list, Kanban, deal forms, and tenant cache isolation. |
-| `b0a54fb` | Lead conversion with an optional deal. |
-| `4aedab4` | Tag attachment follows per-record update permissions. |
-| `f4372fe` | Deal writers can read pipeline and stage definitions. |
-| `aa46f16` | Deal read-all roles can list active tenant owners. |
-| `23464ca` | CRM controls follow endpoint permissions, including create-only deal workflows. |
-| `2b6f84d` | SQLite CRM fixtures use in-process authentication fallbacks to avoid leaking Redis pools across event loops. |
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `31f1f8e` | Deal owner clearing, no-op PATCH behavior, and strict request validation. | Pre-merge 2B baseline |
+| `2c46914` | Pipeline and stage settings. | Pre-merge 2B baseline |
+| `9c688c6` | Deal list, Kanban, deal forms, and tenant cache isolation. | Pre-merge 2B baseline |
+| `b0a54fb` | Lead conversion with an optional deal. | Pre-merge 2B baseline |
+| `4aedab4` | Tag attachment follows per-record update permissions. | Pre-merge 2B baseline |
+| `f4372fe` | Deal writers can read pipeline and stage definitions. | [48849027070](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48849027070) |
+| `aa46f16` | Deal read-all roles can list active tenant owners. | [48853024844](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48853024844) |
+| `23464ca` | CRM controls follow endpoint permissions, including create-only deal workflows. | Recorded in 2B QA |
+| `2b6f84d` | SQLite CRM fixtures use in-process authentication fallbacks to avoid leaking Redis pools across event loops. | [48932505303](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48932505303) |
+| `da6d83d` | Record 2B frontend and permission verification in project status. | [48932753250](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48932753250) |
+| `a759c54` | Discover all organizations safely during 2B backfill (`backfill_crm_2b.py`) and test under live RLS. | [48938611457](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48938611457) |
+| `8edf600` | Record 2A and 2B Chromium browser verification and responsive layout findings. | [48943141262](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48943141262) |
 
 ## 2B decisions
 
@@ -67,6 +99,7 @@ Chromium browser QA at `1920`, `1440`, `1280`, and `390 px` verified zero page-l
 | `181d4f5` | Fix Chromium organization slug pattern regex (`[a-z0-9][a-z0-9\\-]*`) and explicit validation error alert. | [48948310800](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48948310800) |
 | `c23cd1b` | Add `frontend/app/favicon.ico`. | [48948585206](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48948585206) |
 | `14a1c15` | Build CSP `connect-src` from the configured `NEXT_PUBLIC_API_BASE_URL` origin without wildcards. | [48948842268](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48948842268) |
+| `b6aa4bd` | Record layout fix verification and update project status. | [48949177620](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48949177620) |
 
 ## Frontend restyle R1 (tokens, typography, shell, shared components)
 
@@ -81,6 +114,7 @@ R1 established the centralized design system (`tokens.css`, typography scale, na
 | `086d9a9` | Add `Modal`, `ConfirmDialog`, `DropdownMenu`, `Toast` store, and `<Toaster />` overlays with subtle glass surfaces. | [48952470001](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48952470001) |
 | `a7eb90d` | Restyle `AppShell` with navy/graphite sidebar, grouped sections, account menu dropdown, and `max-w-content` workspace container. | [48953203514](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48953203514) |
 | `d598c32` | Add R1 shared component Jest tests (57 total passing) and development-only component preview page. | [48953750730](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48953750730) |
+| `bc4fc30` | Add R1 design system specification and Chromium QA evidence. | [48955330668](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48955330668) |
 
 ## Frontend restyle R2a (sidebar, header, light/dark/system theme, dark tokens)
 
@@ -104,7 +138,7 @@ R2b migrated `DealClose` onto the shared frosted-glass `Modal` (eliminating the 
 | `5504870` | Add `DealAnalyticsStrip` (per-currency visible-to-you, Board-only) and restyle Deals Board & List pages. | [48963637829](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48963637829) |
 | `9f166d7` | Restyle `DealFields`, `NewDealPage`, and `DealPage` onto opaque Cards, Breadcrumbs, Inputs, and `ConfirmDialog`. | [48964157942](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48964157942) |
 | `6b7c36f` | Add Jest tests for multi-currency analytics strip, List view strip hiding, and deal deletion confirm modal (64 total passing). | [48964670615](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48964670615) |
-| `ba138e1` | Record R2b Deals restyle and Light/Dark Chromium QA documentation and screenshots. | Recorded baseline |
+| `ba138e1` | Record R2b Deals restyle and Light/Dark Chromium QA documentation and screenshots. | [48967624866](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48967624866) |
 
 ## Frontend restyle R2c
 
@@ -131,6 +165,8 @@ R2d completed the remaining CRM configuration surfaces (`crm/settings/pipelines`
 | `d0ae907` | Restyle CRM Sources & Tags (`/crm/settings`) with tag color swatches, `Active`/`Inactive` Badges, `ConfirmDialog`, `Toast`, and section states. | [48977801152](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48977801152) |
 | `4fe7952` | Replace stale Phase 1 description on `/dashboard` with neutral workspace overview wording. | [48978321385](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48978321385) |
 | `97a2eb1` | Add R2d Jest tests for Pipelines and Sources/Tags loading, empty, error `Retry`, `ConfirmDialog`, and Sales Rep access denial (17 suites / 75 tests passing). | [48978636241](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48978636241) |
+| `dddba8a` | Record R2d CRM settings, `/dev/components` `404`, and Chromium QA docs/screenshots. | [48979321173](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48979321173) |
+| `e92a63a` | Audit and escape hyphens in `#sourceCode` and `#roleSlug` Chromium `v`-mode validation patterns (17 suites / 77 tests passing). | [48981365406](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48981365406) |
 
 ## Open verification risks
 
