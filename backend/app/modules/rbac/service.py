@@ -22,6 +22,7 @@ from app.modules.rbac.catalog import (
     ORG_ADMIN_PERMISSION_CODES,
     ORG_MEMBER_PERMISSION_CODES,
     READ_ONLY_PERMISSION_CODES,
+    SALES_2E_PERMISSION_CODES,
     SALES_MANAGER_PERMISSION_CODES,
     SALES_REP_PERMISSION_CODES,
 )
@@ -42,6 +43,13 @@ async def report_permissions_present(session: AsyncSession) -> bool:
     return CRM_2D_PERMISSION_CODES.issubset(codes)
 
 
+async def sales_permissions_present(session: AsyncSession) -> bool:
+    codes = await session.scalars(
+        select(Permission.code).where(Permission.code.in_(SALES_2E_PERMISSION_CODES))
+    )
+    return SALES_2E_PERMISSION_CODES.issubset(codes)
+
+
 async def check_report_permission_catalog() -> tuple[bool, str]:
     try:
         async with get_session_factory()() as session:
@@ -50,6 +58,16 @@ async def check_report_permission_catalog() -> tuple[bool, str]:
     except SQLAlchemyError:
         return False, "Cannot read the CRM report permission catalog."
     return False, "Required CRM report permissions are missing."
+
+
+async def check_sales_permission_catalog() -> tuple[bool, str]:
+    try:
+        async with get_session_factory()() as session:
+            if await sales_permissions_present(session):
+                return True, "ok"
+    except SQLAlchemyError:
+        return False, "Cannot read the Sales 2E permission catalog."
+    return False, "Required Sales 2E permissions are missing."
 
 
 async def ensure_permissions_seeded(session: AsyncSession) -> dict[str, Permission]:
@@ -106,6 +124,8 @@ async def bootstrap_organization_roles(
     perm_map = await ensure_permissions_seeded(session)
     if not CRM_2D_PERMISSION_CODES.issubset(perm_map):
         raise ServiceUnavailableError("CRM report permission catalog is unavailable.")
+    if not SALES_2E_PERMISSION_CODES.issubset(perm_map):
+        raise ServiceUnavailableError("Sales 2E permission catalog is unavailable.")
 
     admin_role = Role(
         tenant_id=tenant_id,
@@ -185,12 +205,15 @@ async def _sync_default_crm_roles(
     tenant_id: UUID,
     actor_user_id: UUID | None = None,
     reports_only: bool = False,
+    sales_only: bool = False,
 ) -> dict[str, int]:
-    """Idempotently ensure default CRM roles exist and hold current catalog grants."""
+    """Idempotently ensure default CRM/Sales roles exist and hold current catalog grants."""
     await set_tenant_context(session, tenant_id)
     perm_map = await ensure_permissions_seeded(session)
     if reports_only and not CRM_2D_PERMISSION_CODES.issubset(perm_map):
         raise ServiceUnavailableError("CRM report permission catalog is unavailable.")
+    if sales_only and not SALES_2E_PERMISSION_CODES.issubset(perm_map):
+        raise ServiceUnavailableError("Sales 2E permission catalog is unavailable.")
 
     existing_roles = {
         r.slug: r
@@ -230,17 +253,28 @@ async def _sync_default_crm_roles(
 
     roles_created = 0
     grants_added = 0
+    scoped_filter: frozenset[str] | None = None
+    if reports_only:
+        scoped_filter = CRM_2D_PERMISSION_CODES
+    elif sales_only:
+        scoped_filter = SALES_2E_PERMISSION_CODES
+
     for slug, name, description, codes in default_role_specs:
         role = existing_roles.get(slug)
-        report_codes = tuple(code for code in codes if code in CRM_2D_PERMISSION_CODES)
-        if reports_only and not report_codes:
-            continue
-        if reports_only and role is not None and not role.is_system:
-            raise ConflictError(f"Organization {tenant_id} has a custom role with slug {slug}.")
-        if not reports_only:
-            codes = tuple(code for code in codes if code not in CRM_2D_PERMISSION_CODES)
-        elif role is not None:
-            codes = report_codes
+        if scoped_filter is not None:
+            scoped_codes = tuple(code for code in codes if code in scoped_filter)
+            if not scoped_codes:
+                continue
+            if role is not None and not role.is_system:
+                raise ConflictError(f"Organization {tenant_id} has a custom role with slug {slug}.")
+            if role is not None:
+                codes = scoped_codes
+        else:
+            codes = tuple(
+                code
+                for code in codes
+                if code not in CRM_2D_PERMISSION_CODES and code not in SALES_2E_PERMISSION_CODES
+            )
         if role is None:
             role = Role(
                 tenant_id=tenant_id,
@@ -331,6 +365,13 @@ async def backfill_organization_rbac_2d(
 ) -> dict[str, int]:
     """Grant 2D defaults on canonical system roles and provision missing roles."""
     return await _sync_default_crm_roles(session, tenant_id=tenant_id, reports_only=True)
+
+
+async def backfill_organization_rbac_2e(
+    session: AsyncSession, *, tenant_id: UUID
+) -> dict[str, int]:
+    """Grant 2E Sales defaults on canonical system roles and provision missing roles."""
+    return await _sync_default_crm_roles(session, tenant_id=tenant_id, sales_only=True)
 
 
 async def get_membership_effective_permissions(

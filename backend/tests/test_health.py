@@ -37,11 +37,15 @@ async def test_root_health_probe_returns_ok(async_client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("catalog_present", [True, False])
-async def test_readiness_probe_checks_report_permission_catalog(
+@pytest.mark.parametrize(
+    ("report_present", "sales_present"),
+    [(True, True), (False, True), (True, False)],
+)
+async def test_readiness_probe_checks_permission_catalogs(
     async_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
-    catalog_present: bool,
+    report_present: bool,
+    sales_present: bool,
 ) -> None:
     async def mock_db_ok() -> tuple[bool, str]:
         return True, "ok"
@@ -49,19 +53,27 @@ async def test_readiness_probe_checks_report_permission_catalog(
     async def mock_redis_ok() -> tuple[bool, str]:
         return True, "ok"
 
-    async def mock_catalog() -> tuple[bool, str]:
-        return catalog_present, "ok" if catalog_present else "Required permissions missing."
+    async def mock_report_catalog() -> tuple[bool, str]:
+        return report_present, "ok" if report_present else "Required report permissions missing."
+
+    async def mock_sales_catalog() -> tuple[bool, str]:
+        return sales_present, "ok" if sales_present else "Required sales permissions missing."
 
     monkeypatch.setattr(health_module, "check_database_connectivity", mock_db_ok)
     monkeypatch.setattr(health_module, "check_redis_connectivity", mock_redis_ok)
-    monkeypatch.setattr(health_module, "check_report_permission_catalog", mock_catalog)
+    monkeypatch.setattr(health_module, "check_report_permission_catalog", mock_report_catalog)
+    monkeypatch.setattr(health_module, "check_sales_permission_catalog", mock_sales_catalog)
 
     response = await async_client.get("/api/v1/health/ready")
-    assert response.status_code == (200 if catalog_present else 503)
+    all_ok = report_present and sales_present
+    assert response.status_code == (200 if all_ok else 503)
     payload = response.json()
-    assert payload["status"] == ("ok" if catalog_present else "degraded")
+    assert payload["status"] == ("ok" if all_ok else "degraded")
     assert payload["checks"]["crm_report_permissions"]["status"] == (
-        "ok" if catalog_present else "unavailable"
+        "ok" if report_present else "unavailable"
+    )
+    assert payload["checks"]["sales_permissions"]["status"] == (
+        "ok" if sales_present else "unavailable"
     )
     assert payload["checks"]["database"]["status"] == "ok"
     assert payload["checks"]["redis"]["status"] == "ok"

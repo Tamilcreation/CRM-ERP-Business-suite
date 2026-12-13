@@ -6,7 +6,7 @@ from app.common.schemas import HealthCheckComponent, HealthResponse
 from app.core.config import get_settings
 from app.core.database import check_database_connectivity
 from app.core.redis import check_redis_connectivity
-from app.modules.rbac.service import check_report_permission_catalog
+from app.modules.rbac.service import check_report_permission_catalog, check_sales_permission_catalog
 
 router = APIRouter(prefix="/health", tags=["Health"])
 
@@ -38,7 +38,10 @@ async def readiness_check(response: Response) -> HealthResponse:
     catalog_ok, catalog_detail = (
         await check_report_permission_catalog() if db_ok else (False, "Database unavailable.")
     )
-    all_ready = db_ok and redis_ok and catalog_ok
+    sales_catalog_ok, sales_catalog_detail = (
+        await check_sales_permission_catalog() if db_ok else (False, "Database unavailable.")
+    )
+    all_ready = db_ok and redis_ok and catalog_ok and sales_catalog_ok
     if not all_ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
@@ -59,6 +62,10 @@ async def readiness_check(response: Response) -> HealthResponse:
             "crm_report_permissions": HealthCheckComponent(
                 status="ok" if catalog_ok else "unavailable",
                 detail=catalog_detail,
+            ),
+            "sales_permissions": HealthCheckComponent(
+                status="ok" if sales_catalog_ok else "unavailable",
+                detail=sales_catalog_detail,
             ),
         },
     )

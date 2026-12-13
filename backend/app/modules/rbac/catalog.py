@@ -327,10 +327,175 @@ CRM_2D_PERMISSIONS: tuple[PermissionSpec, ...] = (
 )
 CRM_2D_PERMISSION_CODES = frozenset(spec.code for spec in CRM_2D_PERMISSIONS)
 
+SALES_2E_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "sales:products:read",
+        "sales",
+        "products",
+        "read",
+        "View product/service catalog items.",
+    ),
+    PermissionSpec(
+        "sales:products:manage",
+        "sales",
+        "products",
+        "manage",
+        "Create, update, deactivate, and soft-delete catalog products.",
+    ),
+    PermissionSpec(
+        "sales:price_books:read",
+        "sales",
+        "price_books",
+        "read",
+        "View default and accessible customer price books and entries.",
+    ),
+    PermissionSpec(
+        "sales:price_books:manage",
+        "sales",
+        "price_books",
+        "manage",
+        "Create, update, and soft-delete price books and pricing entries.",
+    ),
+    PermissionSpec(
+        "sales:quotations:read",
+        "sales",
+        "quotations",
+        "read",
+        "View own (and parent-visible) quotations and quote versions.",
+    ),
+    PermissionSpec(
+        "sales:quotations:read_all",
+        "sales",
+        "quotations",
+        "read_all",
+        "View all tenant quotations on visible CRM parent records.",
+    ),
+    PermissionSpec(
+        "sales:quotations:create",
+        "sales",
+        "quotations",
+        "create",
+        "Create draft quotations and new quote versions.",
+    ),
+    PermissionSpec(
+        "sales:quotations:update",
+        "sales",
+        "quotations",
+        "update",
+        "Edit draft quotations/lines and submit revisions.",
+    ),
+    PermissionSpec(
+        "sales:quotations:send",
+        "sales",
+        "quotations",
+        "send",
+        "Mark draft quotation/version as sent to customer.",
+    ),
+    PermissionSpec(
+        "sales:quotations:accept",
+        "sales",
+        "quotations",
+        "accept",
+        "Mark sent quotation as accepted (locks commercial snapshot).",
+    ),
+    PermissionSpec(
+        "sales:quotations:reject",
+        "sales",
+        "quotations",
+        "reject",
+        "Mark sent quotation as rejected with reason or cancel.",
+    ),
+    PermissionSpec(
+        "sales:quotations:assign",
+        "sales",
+        "quotations",
+        "assign",
+        "Reassign quotation ownership across active members.",
+    ),
+    PermissionSpec(
+        "sales:quotations:override_price",
+        "sales",
+        "quotations",
+        "override_price",
+        "Override resolved unit price or price-book max discount on deal, quote, and order lines.",
+    ),
+    PermissionSpec(
+        "sales:quotations:delete",
+        "sales",
+        "quotations",
+        "delete",
+        "Soft-delete draft or cancelled quotations.",
+    ),
+    PermissionSpec(
+        "sales:orders:read",
+        "sales",
+        "orders",
+        "read",
+        "View own (and parent-visible) sales orders.",
+    ),
+    PermissionSpec(
+        "sales:orders:read_all",
+        "sales",
+        "orders",
+        "read_all",
+        "View all tenant sales orders on visible CRM parent records.",
+    ),
+    PermissionSpec(
+        "sales:orders:create",
+        "sales",
+        "orders",
+        "create",
+        "Create draft sales orders or convert accepted quotations.",
+    ),
+    PermissionSpec(
+        "sales:orders:update",
+        "sales",
+        "orders",
+        "update",
+        "Edit draft order notes and lines prior to confirmation.",
+    ),
+    PermissionSpec(
+        "sales:orders:confirm",
+        "sales",
+        "orders",
+        "confirm",
+        "Confirm a draft sales order (locks order and readies Phase 3 handoffs).",
+    ),
+    PermissionSpec(
+        "sales:orders:cancel",
+        "sales",
+        "orders",
+        "cancel",
+        "Cancel a draft or un-handed-off sales order.",
+    ),
+    PermissionSpec(
+        "sales:orders:assign",
+        "sales",
+        "orders",
+        "assign",
+        "Reassign sales order ownership across active members.",
+    ),
+    PermissionSpec(
+        "sales:orders:handoff_invoice",
+        "sales",
+        "orders",
+        "handoff_invoice",
+        "Trigger invoicing handoff on a confirmed sales order.",
+    ),
+    PermissionSpec(
+        "sales:orders:delete",
+        "sales",
+        "orders",
+        "delete",
+        "Soft-delete unconfirmed draft or cancelled sales orders.",
+    ),
+)
+SALES_2E_PERMISSION_CODES = frozenset(spec.code for spec in SALES_2E_PERMISSIONS)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
-ALL_PERMISSIONS = PRE_REPORT_PERMISSIONS + CRM_2D_PERMISSIONS
+ALL_PERMISSIONS = PRE_REPORT_PERMISSIONS + CRM_2D_PERMISSIONS + SALES_2E_PERMISSIONS
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
 
@@ -392,6 +557,7 @@ SALES_MANAGER_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + 
     "crm:notes:create",
     "crm:notes:update",
     "crm:notes:delete",
+    *tuple(spec.code for spec in SALES_2E_PERMISSIONS),
 )
 
 SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -420,6 +586,15 @@ SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "crm:notes:read",
     "crm:notes:create",
     "crm:notes:update",
+    "sales:products:read",
+    "sales:price_books:read",
+    "sales:quotations:read",
+    "sales:quotations:create",
+    "sales:quotations:update",
+    "sales:quotations:send",
+    "sales:orders:read",
+    "sales:orders:create",
+    "sales:orders:update",
 )
 
 READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -436,4 +611,10 @@ READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "crm:tasks:read",
     "crm:tasks:read_all",
     "crm:notes:read",
+    "sales:products:read",
+    "sales:price_books:read",
+    "sales:quotations:read",
+    "sales:quotations:read_all",
+    "sales:orders:read",
+    "sales:orders:read_all",
 )
