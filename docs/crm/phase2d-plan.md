@@ -1,6 +1,6 @@
 # Phase 2 — Sub-Phase 2D Implementation Plan: CRM Dashboard & Reports
 
-> **Status:** Decisions approved. The current delivery covers the backend only. §8 records the frontend follow-up.
+> **Status:** Backend implemented. §8 records the frontend follow-up.
 >
 > **Baseline:** `f69ee83` on `main`, with [all three CI jobs green](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49088233871).
 >
@@ -41,7 +41,7 @@ Verify the deployed index definitions under PostgreSQL rather than relying on OR
 
 ## 3. Permissions, Role Mapping & Existing-Org Backfill
 
-Propose `CRM_2D_PERMISSIONS` containing `crm:reports:read` and `crm:reports:export`. The umbrella Phase 2 plan already names `crm:reports:read`. Neither code is currently in the RBAC catalog. Both report read and export require the same resource-level reads and row predicates. Export additionally requires `crm:reports:export`. The new permissions never imply a domain read, `read_all`, or raw-record export permission.
+`CRM_2D_PERMISSIONS` contains `crm:reports:read` and `crm:reports:export`. Both report read and export require the same resource-level reads and row predicates. Export additionally requires `crm:reports:export`. The report permissions leave the underlying domain reads, `read_all`, and raw-record export grants independent.
 
 | Built-in role | Report read | Aggregate CSV | Scope |
 | --- | --- | --- | --- |
@@ -51,7 +51,7 @@ Propose `CRM_2D_PERMISSIONS` containing `crm:reports:read` and `crm:reports:expo
 | Sales Rep | Opt-in through an explicit tenant role grant | No default grant | Existing self scope, including claimable leads where applicable |
 | Member | No default grant | No default grant | Existing permissions |
 
-Recommending an opt-in for Sales Reps follows the Phase 2 default role table while preserving the central visibility matrix for any Sales Rep granted report access. A custom role may combine report permissions with selected domain reads. It gets only the sections its effective permissions allow. The rollout command follows the existing `--all-orgs` and `--tenant-id` pattern in §10. [Phase 2 role mapping](phase2-plan.md#4-permissions--role-mapping) · [RBAC catalog](../../backend/app/modules/rbac/catalog.py)
+Sales Reps retain their existing record scope when granted report access. A custom role may combine report permissions with selected domain reads. It gets only the sections its effective permissions allow. The rollout command follows the existing `--all-orgs` and `--tenant-id` pattern in §10. [Phase 2 role mapping](phase2-plan.md#4-permissions--role-mapping) · [RBAC catalog](../../backend/app/modules/rbac/catalog.py)
 
 ## 4. Record-Level Visibility & Non-Disclosure
 
@@ -108,7 +108,7 @@ Use deterministic UTF-8 output and the shared `render_csv_rows` helper, includin
 
 An empty CSV carries its header. Omit denied sections entirely. For funnel stages with zero visible deals, include one configuration row with a zero count and blank currency and amount. Fetch at most cap + 1 visible, flattened aggregate rows for export, counting CSV data rows rather than underlying fact records. With the existing 5,000-row cap, reject row 5,001 with a generic `400` asking to narrow filters. Never return a partial CSV. Reuse the existing Redis limiter pattern with one bucket per tenant and user across report exports, 10 requests per five minutes, and `429` when exceeded.
 
-Use a report-export setting to require Redis in production and return a generic `503` when the shared limiter is unavailable. Development and CI fall back to a per-worker limiter.
+Production requires Redis and returns a generic `503` when the shared limiter is unavailable. Development and CI fall back to a per-worker limiter by default. Set `CRM_REPORT_EXPORT_REQUIRE_REDIS=true` to require Redis in other environments.
 
 After successful serialization, record `crm.report.exported` through `record_audit_event` in the active tenant transaction. Use `resource_type="crm_report"` and allowlist report kind, normalized date bounds, and exported row count in metadata. Use the existing actor and request fields. Do not include raw filters, labels, amounts, IDs of fact records, CSV contents, or personal data in metadata. Commit the audit before sending the attachment. A failed, unauthorized, capped, or timed-out request does not emit a successful export event. [Existing export implementation](../../backend/app/modules/crm/deals_service.py#L981) · [CSV helper](../../backend/app/modules/crm/common.py#L26) · [Audit writer](../../backend/app/modules/audit/service.py#L94)
 
@@ -188,7 +188,7 @@ Add a CRM Reports sidebar entry and page at `/crm`, as proposed by Phase 2. Requ
 
 1. Sales Reps opt in through an explicit tenant role grant for report read. Existing caller-scoped visibility applies.
 2. Use UTC dates, a 30-day client default including today, and a 366-day maximum. Track organization-timezone reporting as a follow-up covering daylight-saving and date-boundary rules.
-3. The conversion denominator is visible leads created in the window. Count their conversions before the effective end and return the numerator, denominator, and cutoff.
+3. The conversion denominator is visible leads created in the window. Count their conversions before the effective end. Return both counts and use the earlier of the exclusive end and `as_of` as the displayed cutoff.
 4. The funnel shows current stage distribution for deals created in the window, including readable archived pipelines.
 5. Source and outcome reporting use stored lead source and current close and completion facts only.
 6. Organization Admin and Sales Manager receive aggregate CSV export by default. Exports require the independent permission, the same scoped facts, a 5,000-row cap, and a success audit.

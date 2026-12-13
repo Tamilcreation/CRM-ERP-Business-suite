@@ -17,7 +17,8 @@ Baseline verified on 13 December 2026 at `b0d02ab` on `main`. All three jobs pas
 | Frontend R3b | DONE | Restyled Users & Invites, Roles & RBAC (module-grouped collapsible permissions), and Audit Logs (FilterToolbar, DataTable, Pagination, detail Modal) across 19 suites / 86 Jest tests and Light/Dark Chromium QA. |
 | 2C backend | DONE | Migration 0013, activities, notes, task lifecycle, timeline, RBAC, backfill, and live PostgreSQL acceptance tests. |
 | 2C frontend | DONE | Tasks workspace and timelines on lead, contact, company, and deal details. See [frontend verification](qa/2c-frontend-verification.md). |
-| 2D | NOT STARTED | CRM Dashboard & Reports (see roadmap table below). |
+| 2D backend | DONE | Scoped overview, pipeline funnel, lead-source and engagement reports, aggregate CSV, catalog readiness, and the tenant backfill. See [2D backend verification](#2d-backend-verification). |
+| 2D frontend | NOT STARTED | CRM dashboard and report panels. See the [2D frontend follow-up](crm/phase2d-plan.md#8-frontend-follow-up-r1-design-system--components). |
 | 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
 | 6 through 13 | NOT STARTED | Scope not yet defined in repository plans. |
 
@@ -26,7 +27,7 @@ Baseline verified on 13 December 2026 at `b0d02ab` on `main`. All three jobs pas
 | Phase | Name | Scope (from `docs/`) | Dependencies | Status |
 | --- | --- | --- | --- | --- |
 | 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | Backend and frontend DONE |
-| 2D | CRM Dashboard & Reports | Executive CRM KPIs grouped by currency (no FX conversion), pipeline funnel by stage, conversion rate, source attribution, CSV export ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B, Phase 2C | NOT STARTED |
+| 2D | CRM Dashboard & Reports | Overview by currency, pipeline stage distribution, lead acquisition and conversion, task and activity metrics, and aggregate CSV ([2D plan](crm/phase2d-plan.md)). | Phase 2A, Phase 2B, Phase 2C | Backend DONE, frontend pending |
 | 3 | Supply Chain & Core Financials | Inventory (product catalog, multi-warehouse stock ledger, stock transfers, low-stock alerts), Procurement (suppliers, requisitions, POs, GRN), Finance & Accounting (COA, double-entry GL, AR/AP, tax, reports), plus deal products/line items/price books ([Module roadmap](requirements/module-roadmap.md), [2B plan](crm/phase2b-plan.md)). | Phase 1, Phase 2 | NOT STARTED |
 | 4 | Operations, People & Delivery | HRMS (employees, departments, leave, attendance, payroll foundations), Projects (workspaces, tasks, timesheets, billable utilization), Manufacturing (multi-level BOMs, work orders, production scheduling, shop-floor consumption) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 3 | NOT STARTED |
 | 5 | Intelligence, Mobility & Industry Extensions | AI Assistant (document extraction, NL BI queries, agent workflows), Advanced Analytics (forecasting, cohort/margin analysis, custom reports), Flutter/Dart Mobile App, Industry Extension Packs ([Module roadmap](requirements/module-roadmap.md)). | Phase 2, Phase 3, Phase 4 | NOT STARTED |
@@ -42,7 +43,7 @@ Baseline verified on 13 December 2026 at `b0d02ab` on `main`. All three jobs pas
 ## Pending work
 
 - **Frontend restyle (R1–R3b):** Complete across shared tokens/chrome, all CRM screens, and all platform screens.
-- **CRM Sub-Phase 2D:** CRM Dashboard & Reports.
+- **CRM Sub-Phase 2D frontend:** CRM Dashboard & Reports. Organization-timezone reporting is a follow-up to the UTC backend contract.
 - **Deferred beyond Phase 2:** S3 file attachments & virus scanning, dynamic custom fields, external calendar OAuth sync, two-way email sync, and weighted revenue forecasting / period snapshots.
 - **Roadmap Phases 3–13:** Phase 3 (Inventory, Procurement, Finance & Accounting), Phase 4 (HRMS, Projects, Manufacturing), Phase 5 (AI Assistant, Advanced Analytics, Mobile App, Industry Extension Packs), and Phases 6–13 (`scope not yet defined`).
 - **Remaining platform hardening items noted during Phase 1:** `AUTH-04` registration enumeration/verification controls, `DB-02` atomic idempotency outside CRM conversion/deals, and `CSRF-02` HSTS in production TLS Nginx deployments.
@@ -228,6 +229,30 @@ Local Ruff and strict mypy passed. Local pytest reported 81 passed and 45 skippe
 | `b0d02ab` | Embedded permission-aware timelines on all four CRM detail pages. | [49007224353](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49007224353) |
 
 Local Jest reported 101 passing tests, including the original 86. The production preview route returned HTTP 404. Chromium results, responsive measurements, and dark-theme screenshots are recorded in the [frontend verification report](qa/2c-frontend-verification.md).
+
+## 2D backend verification
+
+The report API reuses the existing CRM row scopes. Live PostgreSQL acceptance with `app_runtime` covered two populated tenants, opted-in Sales Reps, hidden-fact invariance, null sections, generic filter errors, the 5,000-row CSV cap, shared Redis limiting, sanitized audit events, backfill idempotency, and query timeout rollback. All eight GET request schemas were checked against the plan, including which routes support pagination.
+
+The local database reported Alembic head `20261211_0013`. Catalog seeding added two permissions. The first active-organization backfill processed 179 organizations and added 895 grants. The second processed 179 and added zero permissions, roles, or grants. Deployment runs the catalog-only step before application startup and applies the grant backfill to active tenants.
+
+Local Ruff, strict mypy, and all six targeted live 2D tests passed. The latest full local pytest run reported 87 passed, 52 skipped, and four Phase 1 failures. The invitation rate-limit and SMTP configuration failures reproduced with the existing Redis state and `DEBUG=true`. The organization-isolation and RBAC/invitation tests passed on a targeted rerun. The regular CI backend and live infrastructure jobs passed.
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `5509edd` | Finalized the backend plan decisions. | [49089114758](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49089114758) |
+| `0128be0` | Added role grants, catalog readiness, deployment seeding, and backfill. | [49089557031](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49089557031) |
+| `e4472e5` | Added shared query validation, UTC windows, and visible fact projections. | [49089920510](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49089920510) |
+| `f1d7e6d` | Added overview and paginated lead-source reporting. | [49090256417](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49090256417) |
+| `eadf353` | Added the pipeline funnel and engagement reports. | [49090601705](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49090601705) |
+| `e79abf3` | Added CSV exports, Redis outage handling, and export audits. | [49090994597](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49090994597) |
+| `e8ead78` | Verified report contracts under PostgreSQL RLS. | [49091315262](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49091315262) |
+| `f88d30b` | Added the separate non-blocking report performance workflow. | [49091635994](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49091635994) |
+| `5a1fbbf` | Disabled PostgreSQL JIT within engagement transactions after measuring compilation overhead. | [49092084813](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49092084813) |
+
+The performance workflow seeds 100,000 leads, deals, tasks, and activities each. It measures both JSON and CSV with broad and narrow grants over 30- and 366-day windows. The first run measured engagement JSON p95 between 569.9 and 626.9 ms against the 500 ms budget. The plans attributed about 500 ms per engagement query to JIT compilation. [Initial execution plans](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49091635439/artifacts/16666792384)
+
+After the engagement change, all 32 scenarios met their budgets. The highest JSON p95 was 257.3 ms and the highest CSV p95 was 427.9 ms, both for broad 366-day engagement. The artifact contains all latency measurements, deployed indexes, and 32 `EXPLAIN (ANALYZE, BUFFERS)` plans collected under `app_runtime`. [Passing benchmark](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49092084782) · [Execution-plan artifact](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49092084782/artifacts/16667116929)
 
 ## Open verification risks
 
