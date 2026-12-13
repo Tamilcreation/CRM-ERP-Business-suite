@@ -1,5 +1,6 @@
 """Live PostgreSQL 16 verification for `tenant_discovery` RLS isolation and Celery fan-out."""
 
+import asyncio
 import logging
 import os
 from datetime import UTC, datetime, timedelta
@@ -274,11 +275,13 @@ async def test_celery_fanout_discovers_two_tenants_processes_isolates_and_fails_
     celery_app.conf.task_eager_propagates = True
     try:
         # 3. Run dispatchers -> expire & clean both tenants as app_runtime
-        q_dispatch_1 = worker_tasks.dispatch_expire_overdue_quotations()
+        q_dispatch_1 = await asyncio.to_thread(worker_tasks.dispatch_expire_overdue_quotations)
         assert q_dispatch_1["organizations_discovered"] >= 2
         assert q_dispatch_1["tasks_enqueued"] == q_dispatch_1["organizations_discovered"]
 
-        idem_dispatch_1 = worker_tasks.dispatch_cleanup_expired_idempotency_keys()
+        idem_dispatch_1 = await asyncio.to_thread(
+            worker_tasks.dispatch_cleanup_expired_idempotency_keys
+        )
         assert idem_dispatch_1["organizations_discovered"] >= 2
         assert idem_dispatch_1["tasks_enqueued"] == idem_dispatch_1["organizations_discovered"]
 
@@ -467,9 +470,9 @@ async def test_celery_fanout_discovers_two_tenants_processes_isolates_and_fails_
         monkeypatch.setenv("TENANT_DISCOVERY_DB_PASSWORD", "")
         get_settings.cache_clear()
         with pytest.raises(TenantDiscoveryError):
-            worker_tasks.dispatch_expire_overdue_quotations()
+            await asyncio.to_thread(worker_tasks.dispatch_expire_overdue_quotations)
         with pytest.raises(TenantDiscoveryError):
-            worker_tasks.dispatch_cleanup_expired_idempotency_keys()
+            await asyncio.to_thread(worker_tasks.dispatch_cleanup_expired_idempotency_keys)
         assert any(rec.levelno >= logging.ERROR for rec in caplog.records)
     finally:
         celery_app.conf.task_always_eager = prev_eager
