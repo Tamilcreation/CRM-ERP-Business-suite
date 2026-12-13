@@ -143,6 +143,9 @@ function QuotationDetailContent() {
 
   function reload() {
     setActionError(null);
+    setEditValidUntil(null);
+    setEditNotes(null);
+    setEditTerms(null);
     void quotationQuery.refetch();
   }
 
@@ -163,6 +166,9 @@ function QuotationDetailContent() {
         notes: nextNotes.trim() === "" ? null : nextNotes.trim(),
         terms_text: nextTerms.trim() === "" ? null : nextTerms.trim(),
       });
+      setEditValidUntil(null);
+      setEditNotes(null);
+      setEditTerms(null);
       toast({ title: "Updated draft quotation.", variant: "success" });
     } catch (err) {
       setActionError(err);
@@ -223,6 +229,9 @@ function QuotationDetailContent() {
         terms_text: reviseTerms.trim() || null,
       });
       setReviseOpen(false);
+      setEditValidUntil(null);
+      setEditNotes(null);
+      setEditTerms(null);
       toast({ title: "Created new editable draft revision.", variant: "success" });
     } catch (err) {
       setActionError(err);

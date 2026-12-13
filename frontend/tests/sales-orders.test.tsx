@@ -294,4 +294,45 @@ describe("Sales Orders pages (list, create, detail, confirm, invoicing handoff)"
     expect(await screen.findByRole("alert")).toHaveTextContent("Order version conflict.");
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
+
+  it("clears unsaved stale draft order notes when Reload is clicked after a 409 conflict", async () => {
+    let getCalls = 0;
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
+      async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.endsWith("/sales/orders/ord-1") && method === "GET") {
+          getCalls += 1;
+          return json({
+            ...draftOrder,
+            version: getCalls === 1 ? 1 : 2,
+            notes: getCalls === 1 ? "Initial order" : "Server updated order v2",
+          });
+        }
+        if (url.endsWith("/sales/orders/ord-1") && method === "PATCH") {
+          return json(
+            { error: { code: "conflict", message: "Order version conflict." } },
+            409
+          );
+        }
+        throw new Error(`Unexpected request ${method} ${url}`);
+      }
+    );
+    globalThis.fetch = fetchMock;
+
+    setup(<SalesOrderDetailPage />, [
+      SALES_PERMS.ORDERS_READ_ALL,
+      SALES_PERMS.ORDERS_UPDATE,
+    ]);
+
+    const notesInput = (await screen.findByLabelText("Notes")) as HTMLTextAreaElement;
+    expect(notesInput.value).toBe("Initial order");
+
+    fireEvent.change(notesInput, { target: { value: "Stale order tab edit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+    const reloadBtn = await screen.findByRole("button", { name: "Reload" });
+    fireEvent.click(reloadBtn);
+
+    await waitFor(() => expect(notesInput.value).toBe("Server updated order v2"));
+  });
 });

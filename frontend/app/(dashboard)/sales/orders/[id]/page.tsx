@@ -107,6 +107,7 @@ function SalesOrderDetailContent() {
 
   function reload() {
     setActionError(null);
+    setEditNotes(null);
     void orderQuery.refetch();
   }
 
@@ -121,6 +122,7 @@ function SalesOrderDetailContent() {
         expected_version: order.version,
         notes: nextNotes.trim() === "" ? null : nextNotes.trim(),
       });
+      setEditNotes(null);
       toast({ title: "Updated draft sales order.", variant: "success" });
     } catch (err) {
       setActionError(err);

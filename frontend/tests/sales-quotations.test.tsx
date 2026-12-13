@@ -296,4 +296,47 @@ describe("Quotations pages (list, create, detail, lifecycle, convert)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Stale quotation version.");
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
+
+  it("clears unsaved stale draft edits when Reload is clicked after a 409 conflict", async () => {
+    let getCalls = 0;
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
+      async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.endsWith("/sales/quotations/q1") && method === "GET") {
+          getCalls += 1;
+          return json({
+            ...draftQuotation,
+            version: getCalls === 1 ? 2 : 3,
+            notes: getCalls === 1 ? "Initial draft" : "Tab 1 updated v2",
+          });
+        }
+        if (url.endsWith("/sales/quotations/q1") && method === "PATCH") {
+          return json(
+            { error: { code: "conflict", message: "Stale quotation version." } },
+            409
+          );
+        }
+        throw new Error(`Unexpected request ${method} ${url}`);
+      }
+    );
+    globalThis.fetch = fetchMock;
+
+    setup(<QuotationDetailPage />, [
+      SALES_PERMS.QUOTATIONS_READ_ALL,
+      SALES_PERMS.QUOTATIONS_UPDATE,
+    ]);
+
+    const notesInput = (await screen.findByLabelText("Internal notes")) as HTMLTextAreaElement;
+    expect(notesInput.value).toBe("Initial draft");
+
+    fireEvent.change(notesInput, { target: { value: "Stale tab edit" } });
+    expect(notesInput.value).toBe("Stale tab edit");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+    const reloadBtn = await screen.findByRole("button", { name: "Reload" });
+    fireEvent.click(reloadBtn);
+
+    await waitFor(() => expect(notesInput.value).toBe("Tab 1 updated v2"));
+  });
 });
