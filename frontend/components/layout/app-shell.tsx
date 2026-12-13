@@ -2,6 +2,7 @@
 
 import {
   Briefcase,
+  ChartColumn,
   Building2,
   ChevronDown,
   Contact,
@@ -40,6 +41,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, type DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/use-auth";
+import { REPORT_DOMAIN_READS, REPORT_READ } from "@/lib/crm-reports";
 import type { ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -50,6 +52,7 @@ interface NavItem {
   icon: ComponentType<{ className?: string }>;
   requiredPermission?: string;
   requiredAnyPermissions?: readonly string[];
+  exact?: boolean;
 }
 
 interface NavSection {
@@ -87,6 +90,14 @@ const NAVIGATION_SECTIONS: NavSection[] = [
   {
     title: "CRM",
     items: [
+      {
+        label: "Reports",
+        href: "/crm",
+        icon: ChartColumn,
+        requiredPermission: REPORT_READ,
+        requiredAnyPermissions: REPORT_DOMAIN_READS,
+        exact: true,
+      },
       {
         label: "Leads",
         href: "/crm/leads",
@@ -261,7 +272,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 const Icon = item.icon;
                 const isActive =
                   pathname === item.href ||
-                  (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
+                  (!item.exact && item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
                 return (
                   <Link
                     key={item.href}

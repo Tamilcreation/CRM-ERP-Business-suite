@@ -11,6 +11,7 @@ import type { ReportFilters, ReportKind } from "@/types/crm-reports";
 
 export interface ReportScope {
   organizationId: string;
+  membershipId: string;
   sessionId: string;
 }
 
@@ -24,7 +25,9 @@ const options = {
 } as const;
 
 function reportRoot(scope: ReportScope) {
-  return [...crmQueryKeys.tenantRoot(scope.organizationId), "reports", scope.sessionId] as const;
+  return [
+    ...crmQueryKeys.tenantRoot(scope.organizationId), "reports", scope.membershipId, scope.sessionId,
+  ] as const;
 }
 
 export function useReportOrganizationSwitch() {
