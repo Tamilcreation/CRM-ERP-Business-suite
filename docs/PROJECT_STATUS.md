@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 13 December 2026 at `081257d` on `main`. All three jobs passed in [CI run 49097129689](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49097129689).
+Baseline verified on 13 December 2026 at `10efc48` on `main`. All three jobs passed in [CI run 49098060262](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49098060262).
 
 ## Delivery status
 
@@ -19,16 +19,18 @@ Baseline verified on 13 December 2026 at `081257d` on `main`. All three jobs pas
 | 2C frontend | DONE | Tasks workspace and timelines on lead, contact, company, and deal details. See [frontend verification](qa/2c-frontend-verification.md). |
 | 2D backend | DONE | Scoped overview, pipeline funnel, lead-source and engagement reports, aggregate CSV, catalog readiness, and the tenant backfill. See [2D backend verification](#2d-backend-verification). |
 | 2D frontend | DONE | Permission-gated Reports at `/crm`, UTC date filters, tenant-scoped overview, funnel, lead-source and engagement panels, and aggregate CSV controls. See [2D frontend verification](qa/2d-frontend-verification.md). |
+| 2E (Sales) | NOT STARTED | Products, price books and customer pricing, deal line items, versioned quotations, sales orders, and Phase 3 invoicing handoff. See [Phase 2E plan](sales/phase2e-plan.md). |
 | 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
 | 6 through 13 | NOT STARTED | Scope not yet defined in repository plans. |
 
-## Roadmap (Phases 2C–13)
+## Roadmap (Phases 2–13)
 
 | Phase | Name | Scope (from `docs/`) | Dependencies | Status |
 | --- | --- | --- | --- | --- |
 | 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | Backend and frontend DONE |
 | 2D | CRM Dashboard & Reports | Overview by currency, pipeline stage distribution, lead acquisition and conversion, task and activity metrics, and aggregate CSV ([2D plan](crm/phase2d-plan.md)). | Phase 2A, Phase 2B, Phase 2C | Backend and frontend DONE |
-| 3 | Supply Chain & Core Financials | Inventory (product catalog, multi-warehouse stock ledger, stock transfers, low-stock alerts), Procurement (suppliers, requisitions, POs, GRN), Finance & Accounting (COA, double-entry GL, AR/AP, tax, reports), plus deal products/line items/price books ([Module roadmap](requirements/module-roadmap.md), [2B plan](crm/phase2b-plan.md)). | Phase 1, Phase 2 | NOT STARTED |
+| 2E | Sales (Catalog, Pricing, Quotes & Orders) | Product catalog, price books and customer pricing, deal line items, versioned quotations, sequential sales orders, and Phase 3 inventory/invoicing handoffs ([Phase 2E plan](sales/phase2e-plan.md), [Module roadmap](requirements/module-roadmap.md)). | Phase 2A, Phase 2B | Planning reference ready (`NOT STARTED`) |
+| 3 | Supply Chain & Core Financials | Inventory (stock ledger, warehouses, stock transfers, reservations, low-stock alerts), Procurement (suppliers, requisitions, POs, GRN), Finance & Accounting (COA, double-entry GL, AR/AP, tax, invoicing, reports) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 2 | NOT STARTED |
 | 4 | Operations, People & Delivery | HRMS (employees, departments, leave, attendance, payroll foundations), Projects (workspaces, tasks, timesheets, billable utilization), Manufacturing (multi-level BOMs, work orders, production scheduling, shop-floor consumption) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 3 | NOT STARTED |
 | 5 | Intelligence, Mobility & Industry Extensions | AI Assistant (document extraction, NL BI queries, agent workflows), Advanced Analytics (forecasting, cohort/margin analysis, custom reports), Flutter/Dart Mobile App, Industry Extension Packs ([Module roadmap](requirements/module-roadmap.md)). | Phase 2, Phase 3, Phase 4 | NOT STARTED |
 | 6 | Phase 6 | scope not yet defined | Prior phases | NOT STARTED |
@@ -43,6 +45,7 @@ Baseline verified on 13 December 2026 at `081257d` on `main`. All three jobs pas
 ## Pending work
 
 - **Frontend restyle (R1–R3b):** Complete across shared tokens/chrome, all CRM screens, and all platform screens.
+- **Sales Sub-Phase 2E:** Products, price books and customer pricing, deal line items, versioned quotations, sales orders, and invoicing handoff ([Phase 2E plan](sales/phase2e-plan.md)).
 - **CRM reporting follow-up:** Organization-timezone reporting beyond the UTC contract, and an optional UI currency filter selector on the Pipeline funnel panel (the backend accepts `currency` filtering while the panel currently renders all currencies separately).
 - **Deferred beyond Phase 2:** S3 file attachments & virus scanning, dynamic custom fields, external calendar OAuth sync, two-way email sync, and weighted revenue forecasting / period snapshots.
 - **Roadmap Phases 3–13:** Phase 3 (Inventory, Procurement, Finance & Accounting), Phase 4 (HRMS, Projects, Manufacturing), Phase 5 (AI Assistant, Advanced Analytics, Mobile App, Industry Extension Packs), and Phases 6–13 (`scope not yet defined`).
@@ -169,7 +172,6 @@ R2d completed the remaining CRM configuration surfaces (`crm/settings/pipelines`
 | `4fe7952` | Replace stale Phase 1 description on `/dashboard` with neutral workspace overview wording. | [48978321385](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48978321385) |
 | `97a2eb1` | Add R2d Jest tests for Pipelines and Sources/Tags loading, empty, error `Retry`, `ConfirmDialog`, and Sales Rep access denial (17 suites / 75 tests passing). | [48978636241](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48978636241) |
 | `dddba8a` | Record R2d CRM settings, `/dev/components` `404`, and Chromium QA docs/screenshots. | [48979321173](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48979321173) |
-| `e92a63a` | Audit and escape hyphens in `#sourceCode` and `#roleSlug` Chromium `v`-mode validation patterns (17 suites / 77 tests passing). | [48981365406](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48981365406) |
 
 ## Frontend restyle R3a (Pattern audit, Login/Register, Dashboard, Organizations & Branches, Profile & Sessions)
 
@@ -177,6 +179,7 @@ R3a completed the `docs/PROJECT_STATUS.md` refresh and restyled the authenticati
 
 | Commit | Change | CI run |
 | --- | --- | --- |
+| `e92a63a` | Audit and escape hyphens in `#sourceCode` and `#roleSlug` Chromium `v`-mode validation patterns (17 suites / 77 tests passing). | [48981365406](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48981365406) |
 | `e15508a` | Update `PROJECT_STATUS.md` baseline, missing commits, Phases 2C–13 roadmap table, and pending work. | [48981704701](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48981704701) |
 | `651e626` | Restyle Login and Register pages with grouped fields, inline validation hints, and `ErrorState` banner. | [48982040838](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48982040838) |
 | `2ce5ca6` | Restyle `/dashboard` into four real-data summary cards with `Skeleton` and `ErrorState` `Retry`. | [48982347362](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/48982347362) |
