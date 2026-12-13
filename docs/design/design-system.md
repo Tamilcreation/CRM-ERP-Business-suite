@@ -97,6 +97,13 @@ Uses the configured application font stack with numeric alignment where financia
 ### Development-Only Preview
 - `DevComponentPreviewPage` (`app/(dashboard)/dev/components/page.dev.tsx`): Excluded from navigation and excluded from production builds via `pageExtensions` in `frontend/next.config.ts` (`process.env.NODE_ENV === "development"` resolves `.dev.tsx`; production `next build` / `next start` serves HTTP `404`).
 
+### CRM tasks and record timelines (2C)
+
+- The Tasks workspace uses `PageHeader`, `FilterToolbar`, `DataTable`, and `Pagination`. At mobile widths, each task row groups its badges, due date, assignee, parent link, and actions in the primary cell. Controls and parent links use 44 px touch targets. The table retains its accessible scroll region.
+- Record timelines use opaque `Card` surfaces, a wrapping `SegmentedControl`, semantic `Badge` labels, and kind icons. Cards show the author, formatted and relative time, and permission-gated actions. Long record titles and note text wrap within the card.
+- Create and edit use a single responsive `Modal` for each intent. Tall forms scroll inside the dialog. Deletion uses `ConfirmDialog`, success uses `Toast`, and a version conflict shows exact API text with a Reload action.
+- The Tasks workspace and record timelines use the existing light and dark tokens. Chromium screenshots and measured contrast are in [2C frontend verification](../qa/2c-frontend-verification.md).
+
 ## 5. Usage Rules
 
 1. Never use raw hex colors inside components; add or reuse a semantic token in `styles/tokens.css`.

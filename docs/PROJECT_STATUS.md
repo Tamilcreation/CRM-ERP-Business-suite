@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 12 December 2026 at `e9f975e` on `main`. All three jobs passed in [CI run 49003682560](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49003682560).
+Baseline verified on 13 December 2026 at `b0d02ab` on `main`. All three jobs passed in [CI run 49007224353](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49007224353).
 
 ## Delivery status
 
@@ -16,7 +16,7 @@ Baseline verified on 12 December 2026 at `e9f975e` on `main`. All three jobs pas
 | Frontend R3a | DONE | Pattern audit (`#sourceCode`, `#roleSlug`) and restyled Login/Register, Dashboard, Organizations & Branches, and Profile & Sessions across 18 suites / 81 Jest tests and Light/Dark Chromium QA. |
 | Frontend R3b | DONE | Restyled Users & Invites, Roles & RBAC (module-grouped collapsible permissions), and Audit Logs (FilterToolbar, DataTable, Pagination, detail Modal) across 19 suites / 86 Jest tests and Light/Dark Chromium QA. |
 | 2C backend | DONE | Migration 0013, activities, notes, task lifecycle, timeline, RBAC, backfill, and live PostgreSQL acceptance tests. |
-| 2C frontend | NOT STARTED | Task workspace and record timeline screens. |
+| 2C frontend | DONE | Tasks workspace and timelines on lead, contact, company, and deal details. See [frontend verification](qa/2c-frontend-verification.md). |
 | 2D | NOT STARTED | CRM Dashboard & Reports (see roadmap table below). |
 | 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
 | 6 through 13 | NOT STARTED | Scope not yet defined in repository plans. |
@@ -25,7 +25,7 @@ Baseline verified on 12 December 2026 at `e9f975e` on `main`. All three jobs pas
 
 | Phase | Name | Scope (from `docs/`) | Dependencies | Status |
 | --- | --- | --- | --- | --- |
-| 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | Backend DONE, frontend NOT STARTED |
+| 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | Backend and frontend DONE |
 | 2D | CRM Dashboard & Reports | Executive CRM KPIs grouped by currency (no FX conversion), pipeline funnel by stage, conversion rate, source attribution, CSV export ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B, Phase 2C | NOT STARTED |
 | 3 | Supply Chain & Core Financials | Inventory (product catalog, multi-warehouse stock ledger, stock transfers, low-stock alerts), Procurement (suppliers, requisitions, POs, GRN), Finance & Accounting (COA, double-entry GL, AR/AP, tax, reports), plus deal products/line items/price books ([Module roadmap](requirements/module-roadmap.md), [2B plan](crm/phase2b-plan.md)). | Phase 1, Phase 2 | NOT STARTED |
 | 4 | Operations, People & Delivery | HRMS (employees, departments, leave, attendance, payroll foundations), Projects (workspaces, tasks, timesheets, billable utilization), Manufacturing (multi-level BOMs, work orders, production scheduling, shop-floor consumption) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 3 | NOT STARTED |
@@ -42,7 +42,6 @@ Baseline verified on 12 December 2026 at `e9f975e` on `main`. All three jobs pas
 ## Pending work
 
 - **Frontend restyle (R1–R3b):** Complete across shared tokens/chrome, all CRM screens, and all platform screens.
-- **CRM Sub-Phase 2C frontend:** Task workspace and parent-record timelines.
 - **CRM Sub-Phase 2D:** CRM Dashboard & Reports.
 - **Deferred beyond Phase 2:** S3 file attachments & virus scanning, dynamic custom fields, external calendar OAuth sync, two-way email sync, and weighted revenue forecasting / period snapshots.
 - **Roadmap Phases 3–13:** Phase 3 (Inventory, Procurement, Finance & Accounting), Phase 4 (HRMS, Projects, Manufacturing), Phase 5 (AI Assistant, Advanced Analytics, Mobile App, Industry Extension Packs), and Phases 6–13 (`scope not yet defined`).
@@ -219,6 +218,16 @@ Local Ruff and strict mypy passed. Local pytest reported 81 passed and 45 skippe
 | `9521dd5` | Documented version preconditions, bulk visibility, and replay. | [49002951167](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49002951167) |
 | `643612c` | Added live acceptance tests and the 0013 to 0012 to 0013 migration cycle. | [49003312655](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49003312655) |
 | `e9f975e` | Preserved correct replays for task keys stored before the fingerprint change. | [49003682560](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49003682560) |
+
+## 2C frontend verification
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `13f59e7` | Added tenant-scoped activity, note, task, and timeline clients, mutation contracts, and organization-switch cache tests. | [49006102147](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49006102147) |
+| `0448521` | Added the Tasks workspace, permission-gated navigation, filters, lifecycle actions, and shared editors. | [49006919770](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49006919770) |
+| `b0d02ab` | Embedded permission-aware timelines on all four CRM detail pages. | [49007224353](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49007224353) |
+
+Local Jest reported 101 passing tests, including the original 86. The production preview route returned HTTP 404. Chromium results, responsive measurements, and dark-theme screenshots are recorded in the [frontend verification report](qa/2c-frontend-verification.md).
 
 ## Open verification risks
 
