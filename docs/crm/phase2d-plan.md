@@ -1,8 +1,8 @@
 # Phase 2 — Sub-Phase 2D Implementation Plan: CRM Dashboard & Reports
 
-> **Status:** Proposed for review. Open decisions in §11 require resolution before implementation.
+> **Status:** Decisions approved. The current delivery covers the backend only. §8 records the frontend follow-up.
 >
-> **Baseline:** `6bf0daa` on `main`, with [all three CI jobs green](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49087308535).
+> **Baseline:** `f69ee83` on `main`, with [all three CI jobs green](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49088233871).
 >
 > **Dependencies:** [Phase 2 plan](phase2-plan.md), [2B deal and pipeline plan](phase2b-plan.md), [2C activity and task plan](phase2c-plan.md), and [project status](../PROJECT_STATUS.md).
 
@@ -66,9 +66,9 @@ Every report query runs as `app_runtime` with the authenticated active organizat
 
 Reuse `apply_crm_visibility_filter`, `task_visible_expr`, and `child_parent_visible_expr`. Current ownership and parent visibility govern historical date windows. Reports do not recover earlier visibility by date. A hidden parent suppresses its task or activity even when the caller originally created the child. Use same-tenant IDs throughout joins.
 
-- A denied domain appears as a null section in composite reports, or produces `403` on a dedicated endpoint. An authorized section with no matching facts returns zero counts or an empty collection. If every domain in a composite report is denied, return `403`.
+- A denied domain appears as a null section in composite reports, or produces `403` on a dedicated endpoint. Clients must never display a null section as zero. An authorized section with no matching facts returns zero counts or an empty collection. If every domain in a composite report is denied, return `403`.
 - Add, remove, or change hidden facts and the visible output must stay identical apart from request metadata and clock fields. This includes rate denominators, currencies, stage amounts, source rows and group counts, empty states, CSV and cap errors. A visible lead's conversion can count without revealing any linked deal or other converted record.
-- Pipeline and stage labels may come from already readable pipeline definitions. Zero-filled configured stages reveal no hidden fact counts or currency buckets. A readable pipeline with only hidden matching deals is indistinguishable from an empty one. Source report rows are derived from visible leads only. Sources with no visible facts do not appear in that report.
+- Report readers with `crm:deals:read` or `crm:deals:read_all` can read the pipeline and stage definitions needed by the funnel without a separate pipeline permission. Zero-filled configured stages reveal no hidden fact counts or currency buckets. A readable pipeline with only hidden matching deals is indistinguishable from an empty one. Source report rows are derived from visible leads only. Sources with no visible facts do not appear in that report.
 - A well-formed filter ID for a missing, deleted, inaccessible, or foreign-tenant definition gets one generic `404` for that filter type. Valid readable definitions with zero visible facts return `200`. No query or error includes tenant-wide comparators, hidden labels, raw IDs, or totals as a fallback.
 
 [Current visibility helpers](../../backend/app/modules/crm/visibility.py) · [Definition endpoint permissions](../../backend/app/modules/crm/router.py)
@@ -108,6 +108,8 @@ Use deterministic UTF-8 output and the shared `render_csv_rows` helper, includin
 
 An empty CSV carries its header. Omit denied sections entirely. For funnel stages with zero visible deals, include one configuration row with a zero count and blank currency and amount. Fetch at most cap + 1 visible, flattened aggregate rows for export, counting CSV data rows rather than underlying fact records. With the existing 5,000-row cap, reject row 5,001 with a generic `400` asking to narrow filters. Never return a partial CSV. Reuse the existing Redis limiter pattern with one bucket per tenant and user across report exports, 10 requests per five minutes, and `429` when exceeded.
 
+Use a report-export setting to require Redis in production and return a generic `503` when the shared limiter is unavailable. Development and CI fall back to a per-worker limiter.
+
 After successful serialization, record `crm.report.exported` through `record_audit_event` in the active tenant transaction. Use `resource_type="crm_report"` and allowlist report kind, normalized date bounds, and exported row count in metadata. Use the existing actor and request fields. Do not include raw filters, labels, amounts, IDs of fact records, CSV contents, or personal data in metadata. Commit the audit before sending the attachment. A failed, unauthorized, capped, or timed-out request does not emit a successful export event. [Existing export implementation](../../backend/app/modules/crm/deals_service.py#L981) · [CSV helper](../../backend/app/modules/crm/common.py#L26) · [Audit writer](../../backend/app/modules/audit/service.py#L94)
 
 ## 6. Aggregate SQL & Metric Definitions
@@ -140,10 +142,11 @@ Let `S` be the inclusive UTC start and `E` the exclusive UTC end. Capture query-
 
 - Bound input and output with the 366-day range, one funnel pipeline, source pagination at up to 100 groups, and the 5,000-row CSV cap and throttle in §5. Existing stage creation limits normal funnel size. Legacy larger stage sets remain ordered and visible. Show explicit errors when an execution budget is exceeded rather than estimating counts from a sample.
 - Proposed launch targets on representative PostgreSQL fixtures are p95 under 500 ms for each JSON report and under three seconds for a successful CSV, measured from request receipt to response. Seed at least 100,000 leads, 100,000 deals, 100,000 tasks, and 100,000 activities in a large test tenant, with both broad and narrow grants and data across multiple currencies and date windows. Collect `EXPLAIN (ANALYZE, BUFFERS)` under `app_runtime` for the default and maximum windows. Targets are acceptance criteria to measure, not current performance claims.
+- Run the large fixtures in a separate, non-blocking CI performance job and upload the PostgreSQL execution plans as an artifact.
 - Use transaction-local query deadlines as a backstop, proposed two seconds for report SQL and five seconds for CSV SQL. Timeout rolls back and returns a generic retryable `503` with neither partial data nor a success audit. Check execution plans before proposing any schema or cache change.
 - Launch with no shared aggregate cache, cacheable HTTP responses, or precomputed rollups. Use `Cache-Control: private, no-store` and tenant-keyed React Query state scoped to the active authenticated membership and normalized report filters. Prefer stale time zero with short inactive retention, and allow manual Refresh. Reuse existing auth/cache removal when switching organizations or logging out. Prevent a request or response from a previous tenant from displaying after a switch. No background polling or persistent client cache is required.
 
-## 8. Frontend Plan (R1 Design System & Components)
+## 8. Frontend Follow-Up (R1 Design System & Components)
 
 Add a CRM Reports sidebar entry and page at `/crm`, as proposed by Phase 2. Require report read plus at least one supported domain to show navigation. Guard direct navigation and render only the authorized panels. Gate Export CSV separately on report export and the current panel inputs. Use the existing permitted pipeline and lead-source definition lookups for filters and skip irrelevant lookups. Use tenant-aware keys for report data and definition options. Keep Platform Overview and existing CRM feature routes separate.
 
@@ -168,10 +171,11 @@ Add a CRM Reports sidebar entry and page at `/crm`, as proposed by Phase 2. Requ
 3. Run `python -m app.scripts.backfill_crm_2d --all-orgs` or `--tenant-id <UUID>`. Follow 2B/2C active-org discovery with a read-only privileged discovery connection that fails loudly if FORCE RLS prevents enumeration. Use the migration connection with transaction-local tenant context for grant writes, lock and revalidate each active organization, and preserve custom roles and memberships. Scope grant synchronization to the proposed 2D codes on canonical system roles. Restore a genuinely missing default role through the existing default-role provisioning rules. Abort that tenant's transaction if a custom role occupies a required system slug, and report the tenant for operator review.
 4. Count actual inserts. Print `organizations_processed`, `permissions_added`, `roles_created`, and `grants_added` separately, all non-negative. A second run over the same active tenants must process the organizations and report zero new inserts. An empty `--all-orgs` scan remains an explicit error. Handle suspended tenants by backfilling after reactivation and before enabling their report access.
 5. Apply catalog setup in CI before tests that bootstrap new organizations. Verify both fresh and existing-org grants before exposing the page. Roll back application exposure first if needed. Retain additive catalog rows and grants unless a separate rollback decision explicitly requires their removal.
+6. The readiness probe checks the global `permissions` table using the runtime connection and returns `503` if either `crm:reports:read` or `crm:reports:export` is missing.
 
 [2C backfill CLI](../../backend/app/scripts/backfill_crm_2c.py) · [Active-organization discovery](../../backend/app/scripts/backfill_crm_2b.py#L49) · [Runtime catalog and role bootstrap](../../backend/app/modules/rbac/service.py#L33)
 
-## 11. Risks & OPEN DECISIONS
+## 11. Risks & Final Decisions
 
 ### 11.1 Risks
 
@@ -180,15 +184,13 @@ Add a CRM Reports sidebar entry and page at `/crm`, as proposed by Phase 2. Requ
 - **Query cost.** Tenant workload and inherited visibility selectivity can differ substantially. Verify query plans and high-cardinality cases with runtime tenant context. Avoid widening grants or bypassing RLS to improve speed.
 - **Permission deployment order.** An application process can otherwise bootstrap a tenant before the global permission rows exist. Gate rollout on catalog verification and test the registration/backfill handoff.
 
-### 11.2 Decisions for review
+### 11.2 Final decisions
 
-| Open decision | Recommended answer |
-| --- | --- |
-| Should Sales Reps receive reports automatically? | Keep the Phase 2 default. Grant report read explicitly to selected tenant roles, retaining caller-scoped facts. |
-| Which timezone and date window should the first release use? | Use UTC dates, a 30-day default including today, and a 366-day maximum. Keep organization-timezone reporting separate until daylight-saving and boundary rules are specified. |
-| What is the default conversion denominator and cutoff? | Use visible leads created in the window and count conversions only before its effective end. Show numerator, denominator, and cutoff so partial cohorts are clear. |
-| Should the funnel show historical transitions or current stage occupancy? | Use current stage occupancy for deals created in the window, including readable archived pipelines. Label it as stage distribution. Defer transition and snapshot reporting. |
-| Which source and outcome measures should be exposed? | Use stored lead source and current close/completion facts only. Omit campaign ROI, deal revenue attribution, event history, and forecasts. |
-| What may CSV contain, and which roles can download it? | Export the same visible aggregates with separate report export permission. Default to Admin and Manager, with the 5,000-row cap and audit trail. |
-| How should report export limiting behave if Redis is unavailable? | Reuse the current local fallback initially, documenting that it is per worker. If deployments require a hard distributed cap, fail closed with a generic `503` when the shared limiter is unavailable. |
-| Should reporting launch with indexes, caching, or a migration? | Start with current indexes, direct bounded SQL, no shared cache, and catalog seeding through the deployment command. Consider a separately reviewed index migration only if runtime measurements fail the stated budget. |
+1. Sales Reps opt in through an explicit tenant role grant for report read. Existing caller-scoped visibility applies.
+2. Use UTC dates, a 30-day client default including today, and a 366-day maximum. Track organization-timezone reporting as a follow-up covering daylight-saving and date-boundary rules.
+3. The conversion denominator is visible leads created in the window. Count their conversions before the effective end and return the numerator, denominator, and cutoff.
+4. The funnel shows current stage distribution for deals created in the window, including readable archived pipelines.
+5. Source and outcome reporting use stored lead source and current close and completion facts only.
+6. Organization Admin and Sales Manager receive aggregate CSV export by default. Exports require the independent permission, the same scoped facts, a 5,000-row cap, and a success audit.
+7. The report-export limiter falls back per worker in development and CI. Production requires Redis through a setting and returns a generic `503` on limiter unavailability.
+8. Launch with the existing indexes, direct bounded SQL, and catalog seeding through the deployment command. New indexes, shared caching, and schema migrations are deferred.
