@@ -1,11 +1,14 @@
 "use client";
 
 import {
+  BookOpen,
   Briefcase,
   ChartColumn,
   Building2,
   ChevronDown,
+  ClipboardCheck,
   Contact,
+  FileText,
   Handshake,
   Layers,
   LayoutDashboard,
@@ -14,6 +17,7 @@ import {
   Menu,
   Monitor,
   Moon,
+  Package,
   PanelLeftClose,
   PanelLeftOpen,
   ScrollText,
@@ -139,6 +143,35 @@ const NAVIGATION_SECTIONS: NavSection[] = [
         href: "/crm/settings",
         icon: SlidersHorizontal,
         requiredAnyPermissions: ["crm:lead_sources:manage", "crm:tags:manage"],
+      },
+    ],
+  },
+  {
+    title: "Sales",
+    items: [
+      {
+        label: "Products",
+        href: "/sales/products",
+        icon: Package,
+        requiredPermission: "sales:products:read",
+      },
+      {
+        label: "Price Books",
+        href: "/sales/price-books",
+        icon: BookOpen,
+        requiredPermission: "sales:price_books:read",
+      },
+      {
+        label: "Quotations",
+        href: "/sales/quotations",
+        icon: FileText,
+        requiredAnyPermissions: ["sales:quotations:read", "sales:quotations:read_all"],
+      },
+      {
+        label: "Sales Orders",
+        href: "/sales/orders",
+        icon: ClipboardCheck,
+        requiredAnyPermissions: ["sales:orders:read", "sales:orders:read_all"],
       },
     ],
   },
