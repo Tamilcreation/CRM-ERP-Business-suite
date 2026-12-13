@@ -274,3 +274,66 @@ async def test_backfill_cli_validates_mutually_exclusive_modes() -> None:
         await run_backfill()
     with pytest.raises(BackfillError):
         await run_backfill(catalog_only=True, all_orgs=True)
+
+
+def test_every_sales_route_required_permission_exists_in_catalog() -> None:
+    """Assert every Sales 2E route and service permission requirement exists in ALL_PERMISSIONS."""
+    import inspect
+    import re
+    from pathlib import Path
+
+    from app.modules.crm.router import router as crm_router
+    from app.modules.rbac.catalog import ALL_PERMISSIONS
+    from app.modules.sales.router import router as sales_router
+    from fastapi.routing import APIRoute
+
+    catalog_codes = {spec.code for spec in ALL_PERMISSIONS}
+
+    def _extract_dep_permissions(dep: object) -> set[str]:
+        found: set[str] = set()
+        call = getattr(dep, "call", None)
+        if call is not None:
+            cv = inspect.getclosurevars(call)
+            for vals in (cv.nonlocals, cv.globals):
+                for key, val in vals.items():
+                    if key == "permission_code" and isinstance(val, str):
+                        found.add(val)
+                    elif key == "permission_codes" and isinstance(
+                        val, (tuple, list, set, frozenset)
+                    ):
+                        found.update(str(item) for item in val)
+            src = inspect.getsource(call)
+            found.update(re.findall(r'"((?:sales|crm):[a-z_]+:[a-z_]+)"', src))
+        for sub in getattr(dep, "dependencies", []):
+            found.update(_extract_dep_permissions(sub))
+        return found
+
+    sales_routes = [
+        *[r for r in sales_router.routes if isinstance(r, APIRoute)],
+        *[
+            r
+            for r in crm_router.routes
+            if isinstance(r, APIRoute) and "/deals/{deal_id}/lines" in r.path
+        ],
+    ]
+    assert len(sales_routes) == 44
+
+    for route in sales_routes:
+        perms: set[str] = set()
+        for dep in route.dependant.dependencies:
+            perms.update(_extract_dep_permissions(dep))
+        if route.path == "/sales/ownership/reassign":
+            # Permission checked dynamically inside ownership_service by entity_type
+            assert perms == set()
+        else:
+            assert perms, f"Route {route.methods} {route.path} missing permission check"
+            assert perms.issubset(catalog_codes), (
+                f"Route {route.path} references unknown permissions: {perms - catalog_codes}"
+            )
+
+    # Also verify every permission string literal anywhere in app/modules/sales/*.py is in catalog
+    sales_dir = Path(__file__).resolve().parents[1] / "app" / "modules" / "sales"
+    for py_file in sales_dir.glob("*.py"):
+        text_src = py_file.read_text(encoding="utf-8")
+        for code in re.findall(r'"((?:sales|crm):[a-z_]+:[a-z_]+)"', text_src):
+            assert code in catalog_codes, f"{py_file.name} references unknown permission {code}"

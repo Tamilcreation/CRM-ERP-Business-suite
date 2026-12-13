@@ -147,7 +147,10 @@ erDiagram
 
 ## 3. Permissions, Role Mappings & Backfill
 
-### 3.1 `SALES_2E_PERMISSIONS` (`<module>:<resource>:<action>`)
+### 3.1 `SALES_2E_PERMISSIONS` (`<module>:<resource>:<action>`, 23 Permissions Total)
+
+Canonical catalog in [rbac/catalog.py#L330-L493](../../backend/app/modules/rbac/catalog.py#L330-L493):
+*(Note: catalog management uses `sales:products:manage` and `sales:price_books:manage` rather than split `:create/:update/:delete` codes, and quotation cancellation uses `sales:quotations:reject` rather than a separate `:cancel` code.)*
 
 | Permission Code | Purpose |
 | :--- | :--- |
@@ -185,7 +188,7 @@ erDiagram
 | **Read-Only** | `sales:products:read`, `sales:price_books:read`, `sales:quotations:read`, `sales:quotations:read_all`, `sales:orders:read`, `sales:orders:read_all` |
 | **Member** | None |
 
-**Verified Read-Only CRM Role Check ([rbac/catalog.py#L425-L439](../../backend/app/modules/rbac/catalog.py#L425-L439)):**
+**Verified Read-Only CRM Role Check ([rbac/catalog.py#L600-L620](../../backend/app/modules/rbac/catalog.py#L600-L620)):**
 - `READ_ONLY_PERMISSION_CODES` **already grants** `crm:accounts:read`, `crm:accounts:read_all`, `crm:contacts:read`, `crm:contacts:read_all`, `crm:deals:read`, and `crm:deals:read_all`. Therefore, default Read-Only users can view all tenant products, global and customer price books, deal line items, quotations, and sales orders without leaking hidden records.
 - For **custom** roles holding `sales:quotations:read` or `sales:orders:read` **without** `crm:accounts:read_all` or `crm:deals:read_all`, the CRM parent visibility gate (§4) strictly hides quotes/orders linked to inaccessible accounts or deals.
 
@@ -274,44 +277,54 @@ Inspection of the current CRM codebase established the following actual lock ord
 
 All request models enforce `ConfigDict(extra="forbid")`, strip optional text, apply `_reject_explicit_null` on non-nullable PATCH fields, clear explicit JSON `null` fields via `model_fields_set`, paginate via `PaginatedResponse[T]` (`limit: Query(default=50, ge=1, le=100)`, `offset: Query(default=0, ge=0, le=2**63 - 1)`), and cap `q` at `max_length=200` with `escape_like_pattern`.
 
-| Method & Endpoint | Exact Required Permission(s) | Key Behavior & Preconditions |
-| :--- | :--- | :--- |
-| `GET /sales/products` | `sales:products:read` | Paginated search/filter (`is_active`, `product_type`, `currency`, `q`) |
-| `POST /sales/products` | `sales:products:manage` | Optional `Idempotency-Key`; unique active lower SKU -> `409` |
-| `GET /sales/products/{id}` | `sales:products:read` | Single catalog item (`404` if missing/deleted) |
-| `PATCH /sales/products/{id}` | `sales:products:manage` | Edit metadata/default price (`409` duplicate SKU) |
-| `DELETE /sales/products/{id}` | `sales:products:manage` | Soft-delete (`409` if active deal lines/price entries/draft quotes/draft orders link it) |
-| `GET /sales/price-books` | `sales:price_books:read` | Customer books filtered via visible `CrmAccount`; globals always shown |
-| `POST /sales/price-books` | `sales:price_books:manage` | Optional `Idempotency-Key`; validates visible `account_id` if set (`404`); default book rejects validity dates (`422`) |
-| `GET /sales/price-books/{id}` | `sales:price_books:read` | Returns book + active entries (`404` if linked account hidden) |
-| `PATCH /sales/price-books/{id}` | `sales:price_books:manage` | Requires `expected_version` (`409` on mismatch) |
-| `DELETE /sales/price-books/{id}` | `sales:price_books:manage` | Soft-delete (`404` if hidden; blocks `is_default=true` or active draft quote refs `409`) |
-| `POST/PATCH/DELETE /sales/price-books/{id}/entries` | `sales:price_books:manage` | Manage `(product_id, min_quantity)` tiers; entry currency inherits the price book's currency |
-| `GET /sales/pricing/resolve` | `sales:products:read` + `sales:price_books:read` | Deterministic resolved `unit_price`, `price_book_entry_id`, `max_discount_pct` |
-| `GET /crm/deals/{deal_id}/lines` | `crm:deals:read` \| `crm:deals:read_all` | Deal-visibility gated (`404` if deal hidden) |
-| `POST/PATCH/DELETE /crm/deals/{deal_id}/lines` | `crm:deals:update` + `sales:products:read` (+ `sales:quotations:override_price` if overriding) | Requires open deal & `deal_expected_version`; syncs `crm_deals.amount` & bumps `deal.version` |
-| `GET /sales/quotations` | `sales:quotations:read` \| `sales:quotations:read_all` | Paginated; scoped by parent CRM visibility + owner vs `read_all` |
-| `POST /sales/quotations` | `sales:quotations:create` (+ `sales:quotations:override_price` if overriding) | **Requires `Idempotency-Key`** (`400`); optional `deal_id` + `copy_deal_lines=true`; allocates `QT-YYYY-NNNNNN` |
-| `GET /sales/quotations/{id}` | `sales:quotations:read` \| `sales:quotations:read_all` | Returns header, versions, lines (`404` if hidden) |
-| `PATCH /sales/quotations/{id}` | `sales:quotations:update` | Requires `expected_version`; draft only (`409` once accepted) |
-| `POST/PATCH/DELETE /sales/quotations/{id}/lines` | `sales:quotations:update` (+ `sales:quotations:override_price` if overriding) | Mutates current `draft` version only (`409` otherwise); max 200 lines (`422`) |
-| `POST /sales/quotations/{id}/send` | `sales:quotations:send` | Requires `expected_version`; freezes version -> `'issued'` |
-| `POST /sales/quotations/{id}/accept` | `sales:quotations:accept` | **Requires `Idempotency-Key`** + `expected_version`; locks commercial snapshot (`409` if expired) |
-| `POST /sales/quotations/{id}/reject` | `sales:quotations:reject` | Requires `expected_version` + `rejection_reason` |
-| `POST /sales/quotations/{id}/revise` | `sales:quotations:update` | Requires `expected_version`; creates `version_number + 1` in `draft` |
-| `POST /sales/quotations/{id}/cancel` | `sales:quotations:reject` | Requires `expected_version`; `draft` \| `sent` \| `rejected` only |
-| `DELETE /sales/quotations/{id}` | `sales:quotations:delete` | Draft/cancelled only (`409` if `sent`/`accepted`) |
-| `POST /sales/quotations/{id}/convert-to-order` | **`sales:quotations:read` \| `sales:quotations:read_all` AND `sales:orders:create`** | **Requires `Idempotency-Key`** + `expected_version`; `status == 'accepted'` (`409` if active order exists); creates `SO-YYYY-NNNNNN` |
-| `GET /sales/orders` | `sales:orders:read` \| `sales:orders:read_all` | Paginated; scoped by parent CRM visibility + owner vs `read_all` |
-| `POST /sales/orders` | `sales:orders:create` (+ `sales:quotations:override_price` if overriding) | **Requires `Idempotency-Key`** (`400`); allocates `SO-YYYY-NNNNNN` |
-| `GET /sales/orders/{id}` | `sales:orders:read` \| `sales:orders:read_all` | Returns order + lines (`404` if hidden) |
-| `PATCH /sales/orders/{id}` | `sales:orders:update` | Requires `expected_version`; `draft` only (`409` once confirmed) |
-| `POST/PATCH/DELETE /sales/orders/{id}/lines` | `sales:orders:update` (+ `sales:quotations:override_price` if overriding) | `draft` only; max 200 lines (`422`) |
-| `POST /sales/orders/{id}/confirm` | `sales:orders:confirm` | **Requires `Idempotency-Key`** + `expected_version`; locks order & readies Phase 3 |
-| `POST /sales/orders/{id}/cancel` | `sales:orders:cancel` | Requires `expected_version`; blocked `409` if `handed_off`/`invoiced` |
-| `POST /sales/orders/{id}/handoff-invoice` | `sales:orders:handoff_invoice` | **Requires `Idempotency-Key`** + `expected_version`; transitions `ready_for_invoicing` -> `handed_off` |
-| `DELETE /sales/orders/{id}` | `sales:orders:delete` | Unconfirmed draft/cancelled only (`409` if confirmed) |
-| `POST /sales/ownership/reassign` | `sales:quotations:assign` (for quotations) / `sales:orders:assign` (for orders) | Bulk reassigns mutable records after validating target assignee parent visibility |
+Route-to-permission table generated directly from [sales/router.py](../../backend/app/modules/sales/router.py), [crm/router.py](../../backend/app/modules/crm/router.py), and service-layer permission gates (all 44 Sub-Phase 2E routes):
+
+| Method | Path (under `/api/v1`) | Router Permission Dependency | Service-Layer Permission Gate(s) & Key Preconditions |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/sales/products` | `sales:products:read` | Paginated search/filter (`is_active`, `product_type`, `currency`, `q`) |
+| `POST` | `/sales/products` | `sales:products:manage` | Optional `Idempotency-Key`; unique active lower SKU -> `409` |
+| `GET` | `/sales/products/{product_id}` | `sales:products:read` | Single catalog item (`404` if missing/deleted) |
+| `PATCH` | `/sales/products/{product_id}` | `sales:products:manage` | Edit metadata/default price (`409` duplicate SKU) |
+| `DELETE` | `/sales/products/{product_id}` | `sales:products:manage` | Soft-delete (`409` if active deal lines/price entries/draft quotes/draft orders link it) |
+| `GET` | `/sales/price-books` | `sales:price_books:read` | Customer books filtered via visible `CrmAccount`; globals always shown |
+| `POST` | `/sales/price-books` | `sales:price_books:manage` | Optional `Idempotency-Key`; validates visible `account_id` if set (`404`); default book rejects validity dates (`422`) |
+| `GET` | `/sales/price-books/{price_book_id}` | `sales:price_books:read` | Returns book + active entries (`404` if linked account hidden) |
+| `PATCH` | `/sales/price-books/{price_book_id}` | `sales:price_books:manage` | Requires `expected_version` (`409` on mismatch) |
+| `DELETE` | `/sales/price-books/{price_book_id}` | `sales:price_books:manage` | Soft-delete (`404` if hidden; blocks `is_default=true` or active draft quote refs `409`) |
+| `POST` | `/sales/price-books/{price_book_id}/entries` | `sales:price_books:manage` | Create `(product_id, min_quantity)` tier; entry inherits book currency |
+| `PATCH` | `/sales/price-books/{price_book_id}/entries/{entry_id}` | `sales:price_books:manage` | Update price/tier/discount cap/active flag on entry |
+| `DELETE` | `/sales/price-books/{price_book_id}/entries/{entry_id}` | `sales:price_books:manage` | Soft-delete entry |
+| `GET` | `/sales/pricing/resolve` | `sales:products:read` **AND** `sales:price_books:read` | Deterministic resolved `unit_price`, `price_book_entry_id`, `max_discount_pct` |
+| `GET` | `/crm/deals/{deal_id}/lines` | `crm:deals:read` \| `crm:deals:read_all` | Deal-visibility gated (`404` if deal hidden) |
+| `POST` | `/crm/deals/{deal_id}/lines` | `crm:deals:update` **AND** `sales:products:read` | `sales:quotations:override_price` if overriding; open deal + `deal_expected_version` |
+| `PATCH` | `/crm/deals/{deal_id}/lines/{line_id}` | `crm:deals:update` **AND** `sales:products:read` | `sales:quotations:override_price` if price/discount changed; syncs `crm_deals.amount` |
+| `DELETE` | `/crm/deals/{deal_id}/lines/{line_id}` | `crm:deals:update` **AND** `sales:products:read` | Requires `deal_expected_version`; returns `200 OK` (`DealLinesCollectionRead`) |
+| `GET` | `/sales/quotations` | `sales:quotations:read` \| `sales:quotations:read_all` | Paginated; scoped by parent CRM visibility + owner vs `read_all` |
+| `POST` | `/sales/quotations` | `sales:quotations:create` | `sales:quotations:override_price` if overriding lines; `sales:quotations:assign` if assigning another owner; **requires `Idempotency-Key`** (`400`) |
+| `GET` | `/sales/quotations/{quotation_id}` | `sales:quotations:read` \| `sales:quotations:read_all` | Returns header, versions, lines (`404` if hidden) |
+| `PATCH` | `/sales/quotations/{quotation_id}` | `sales:quotations:update` | Requires `expected_version`; draft only (`409` once accepted) |
+| `POST` | `/sales/quotations/{quotation_id}/lines` | `sales:quotations:update` | `sales:quotations:override_price` if overriding; draft version only; max 200 lines (`422`) |
+| `PATCH` | `/sales/quotations/{quotation_id}/lines/{line_id}` | `sales:quotations:update` | `sales:quotations:override_price` if changing price/discount; draft version only |
+| `DELETE` | `/sales/quotations/{quotation_id}/lines/{line_id}` | `sales:quotations:update` | Requires `expected_version`; draft version only |
+| `POST` | `/sales/quotations/{quotation_id}/send` | `sales:quotations:send` | Requires `expected_version`; freezes version -> `'issued'` |
+| `POST` | `/sales/quotations/{quotation_id}/accept` | `sales:quotations:accept` | **Requires `Idempotency-Key`** + `expected_version`; locks commercial snapshot (`409` if expired) |
+| `POST` | `/sales/quotations/{quotation_id}/reject` | `sales:quotations:reject` | Requires `expected_version` + `rejection_reason` |
+| `POST` | `/sales/quotations/{quotation_id}/revise` | `sales:quotations:update` | Requires `expected_version`; creates `version_number + 1` in `draft` without re-pricing |
+| `POST` | `/sales/quotations/{quotation_id}/cancel` | `sales:quotations:reject` | Requires `expected_version`; `draft` \| `sent` \| `rejected` only |
+| `DELETE` | `/sales/quotations/{quotation_id}` | `sales:quotations:delete` | Draft/cancelled only (`409` if `sent`/`accepted`) |
+| `POST` | `/sales/quotations/{quotation_id}/convert-to-order` | (`sales:quotations:read` \| `sales:quotations:read_all`) **AND** `sales:orders:create` | `sales:orders:assign` if assigning another owner; **requires `Idempotency-Key`** + `expected_version`; creates `SO-YYYY-NNNNNN` |
+| `GET` | `/sales/orders` | `sales:orders:read` \| `sales:orders:read_all` | Paginated; scoped by parent CRM visibility + owner vs `read_all` |
+| `POST` | `/sales/orders` | `sales:orders:create` | `sales:quotations:override_price` if overriding lines; `sales:orders:assign` if assigning another owner; **requires `Idempotency-Key`** (`400`) |
+| `GET` | `/sales/orders/{order_id}` | `sales:orders:read` \| `sales:orders:read_all` | Returns order + lines (`404` if hidden) |
+| `PATCH` | `/sales/orders/{order_id}` | `sales:orders:update` | Requires `expected_version`; `draft` only (`409` once confirmed) |
+| `POST` | `/sales/orders/{order_id}/lines` | `sales:orders:update` | `sales:quotations:override_price` if overriding; `draft` only; max 200 lines (`422`) |
+| `PATCH` | `/sales/orders/{order_id}/lines/{line_id}` | `sales:orders:update` | `sales:quotations:override_price` if changing price/discount; `draft` only |
+| `DELETE` | `/sales/orders/{order_id}/lines/{line_id}` | `sales:orders:update` | Requires `expected_version`; `draft` only |
+| `POST` | `/sales/orders/{order_id}/confirm` | `sales:orders:confirm` | **Requires `Idempotency-Key`** + `expected_version`; locks order & readies Phase 3 |
+| `POST` | `/sales/orders/{order_id}/cancel` | `sales:orders:cancel` | Requires `expected_version`; blocked `409` if `handed_off`/`invoiced` |
+| `POST` | `/sales/orders/{order_id}/handoff-invoice` | `sales:orders:handoff_invoice` | **Requires `Idempotency-Key`** + `expected_version`; transitions `ready_for_invoicing` -> `handed_off` |
+| `DELETE` | `/sales/orders/{order_id}` | `sales:orders:delete` | Unconfirmed draft/cancelled only (`409` if confirmed) |
+| `POST` | `/sales/ownership/reassign` | `require_active_organization` | Service enforces `sales:quotations:assign` (`entity_type="quotation"`) or `sales:orders:assign` (`entity_type="order"`); validates target parent visibility |
 
 ### Sanitized `AUDIT-01` Events
 All writes log allowlisted metadata (`id`, `quote_number`/`order_number`, `currency`, totals, `status`, `changed_fields` — never raw notes, rejection reasons, or terms text):
@@ -326,29 +339,32 @@ All writes log allowlisted metadata (`id`, `quote_number`/`order_number`, `curre
 
 ### 7.1 Exact Screen & Action -> API -> Permission Matrix
 
-| Screen / Control | API Endpoint | Exact Permission Gate |
+| Screen / Control | API Endpoint(s) | Exact Permission Gate |
 | :--- | :--- | :--- |
-| Sidebar `"Products"` & `/sales/products` | `GET /sales/products` | `sales:products:read` |
-| New / Edit / Delete Product buttons | `POST/PATCH/DELETE /sales/products` | `sales:products:manage` |
-| Sidebar `"Price Books"` & `/sales/price-books` | `GET /sales/price-books` | `sales:price_books:read` |
-| New / Edit / Delete Price Book & Entry buttons | `POST/PATCH/DELETE /sales/price-books*` | `sales:price_books:manage` |
-| Deal Detail `"Line items"` section (`/crm/deals/[id]`) | `GET /crm/deals/{id}/lines` | `crm:deals:read` \| `crm:deals:read_all` |
-| Deal Detail Add / Edit / Remove Line (+ custom price/discount inputs) | `POST/PATCH/DELETE /crm/deals/{id}/lines` | `crm:deals:update` + `sales:products:read` (price/discount fields unlocked only with `sales:quotations:override_price`; disabled on closed deals) |
+| Sidebar `"Products"` & `/sales/products` | `GET /sales/products`, `GET /sales/products/{product_id}` | `sales:products:read` |
+| New / Edit / Delete Product buttons | `POST /sales/products`, `PATCH /sales/products/{product_id}`, `DELETE /sales/products/{product_id}` | `sales:products:manage` |
+| Sidebar `"Price Books"` & `/sales/price-books` | `GET /sales/price-books`, `GET /sales/price-books/{price_book_id}` | `sales:price_books:read` |
+| New / Edit / Delete Price Book & Entry buttons | `POST/PATCH/DELETE /sales/price-books*`, `POST/PATCH/DELETE /sales/price-books/{price_book_id}/entries*` | `sales:price_books:manage` |
+| Live price resolution preview | `GET /sales/pricing/resolve` | `sales:products:read` **AND** `sales:price_books:read` |
+| Deal Detail `"Line items"` section (`/crm/deals/[id]`) | `GET /crm/deals/{deal_id}/lines` | `crm:deals:read` \| `crm:deals:read_all` |
+| Deal Detail Add / Edit / Remove Line (+ override fields) | `POST /crm/deals/{deal_id}/lines`, `PATCH/DELETE /crm/deals/{deal_id}/lines/{line_id}` | `crm:deals:update` **AND** `sales:products:read` (price/discount override fields unlocked only with `sales:quotations:override_price`; disabled on closed deals) |
 | Deal Detail `"Create Quotation"` button | `POST /sales/quotations` (`copy_deal_lines=true`) | `sales:quotations:create` |
-| Sidebar `"Quotations"` & `/sales/quotations`, `/sales/quotations/[id]` | `GET /sales/quotations*` | `sales:quotations:read` \| `sales:quotations:read_all` |
-| `"New Quotation"` button & form | `POST /sales/quotations` (+ `GET /sales/pricing/resolve`) | `sales:quotations:create` (+ `sales:quotations:override_price` for custom price/discount) |
-| Edit Draft / Lines / `"New Revision"` buttons | `PATCH /sales/quotations/{id}`, `/lines`, `/revise` | `sales:quotations:update` (+ `sales:quotations:override_price` for custom price/discount) |
-| `"Send Quotation"` button | `POST /sales/quotations/{id}/send` | `sales:quotations:send` |
-| `"Accept Quotation"` button | `POST /sales/quotations/{id}/accept` (`Idempotency-Key`) | `sales:quotations:accept` |
-| `"Reject Quotation"` / `"Cancel Quotation"` buttons | `POST /sales/quotations/{id}/reject`, `/cancel` | `sales:quotations:reject` |
-| `"Delete Quotation"` button | `DELETE /sales/quotations/{id}` | `sales:quotations:delete` |
-| `"Convert to Order"` button (on accepted quote) | `POST /sales/quotations/{id}/convert-to-order` (`Idempotency-Key`) | `sales:quotations:read` \| `read_all` **AND** `sales:orders:create` |
-| Sidebar `"Orders"` & `/sales/orders`, `/sales/orders/[id]` | `GET /sales/orders*` | `sales:orders:read` \| `sales:orders:read_all` |
-| `"New Order"` button & Edit Draft / Lines controls | `POST/PATCH /sales/orders`, `/lines` | `sales:orders:create` / `sales:orders:update` (+ `sales:quotations:override_price` for overrides) |
-| `"Confirm Order"` button | `POST /sales/orders/{id}/confirm` (`Idempotency-Key`) | `sales:orders:confirm` |
-| `"Cancel Order"` button | `POST /sales/orders/{id}/cancel` | `sales:orders:cancel` |
-| `"Hand Off for Invoicing"` button | `POST /sales/orders/{id}/handoff-invoice` (`Idempotency-Key`) | `sales:orders:handoff_invoice` |
-| `"Delete Order"` button | `DELETE /sales/orders/{id}` | `sales:orders:delete` |
+| Sidebar `"Quotations"` & `/sales/quotations`, `/sales/quotations/[id]` | `GET /sales/quotations`, `GET /sales/quotations/{quotation_id}` | `sales:quotations:read` \| `sales:quotations:read_all` |
+| `"New Quotation"` button & form | `POST /sales/quotations` (`Idempotency-Key`; + `GET /sales/pricing/resolve` if `price_books:read`) | `sales:quotations:create` (+ `sales:quotations:override_price` for custom price/discount, + `sales:quotations:assign` to pick non-self owner) |
+| Edit Draft / Lines / `"New Revision"` buttons | `PATCH /sales/quotations/{quotation_id}`, `POST/PATCH/DELETE .../lines*`, `POST .../revise` | `sales:quotations:update` (+ `sales:quotations:override_price` for custom price/discount) |
+| `"Send Quotation"` button | `POST /sales/quotations/{quotation_id}/send` | `sales:quotations:send` |
+| `"Accept Quotation"` button | `POST /sales/quotations/{quotation_id}/accept` (`Idempotency-Key`) | `sales:quotations:accept` |
+| `"Reject Quotation"` & `"Cancel Quotation"` buttons | `POST /sales/quotations/{quotation_id}/reject`, `POST /sales/quotations/{quotation_id}/cancel` | `sales:quotations:reject` |
+| `"Delete Quotation"` button | `DELETE /sales/quotations/{quotation_id}` | `sales:quotations:delete` |
+| `"Convert to Order"` button (on accepted quote) | `POST /sales/quotations/{quotation_id}/convert-to-order` (`Idempotency-Key`) | (`sales:quotations:read` \| `sales:quotations:read_all`) **AND** `sales:orders:create` (+ `sales:orders:assign` to pick non-self owner) |
+| Sidebar `"Orders"` & `/sales/orders`, `/sales/orders/[id]` | `GET /sales/orders`, `GET /sales/orders/{order_id}` | `sales:orders:read` \| `sales:orders:read_all` |
+| `"New Order"` button & form | `POST /sales/orders` (`Idempotency-Key`) | `sales:orders:create` (+ `sales:quotations:override_price` for overrides, + `sales:orders:assign` to pick non-self owner) |
+| Edit Draft / Order Lines controls | `PATCH /sales/orders/{order_id}`, `POST/PATCH/DELETE /sales/orders/{order_id}/lines*` | `sales:orders:update` (+ `sales:quotations:override_price` for overrides) |
+| `"Confirm Order"` button | `POST /sales/orders/{order_id}/confirm` (`Idempotency-Key`) | `sales:orders:confirm` |
+| `"Cancel Order"` button | `POST /sales/orders/{order_id}/cancel` | `sales:orders:cancel` |
+| `"Hand Off for Invoicing"` button | `POST /sales/orders/{order_id}/handoff-invoice` (`Idempotency-Key`) | `sales:orders:handoff_invoice` |
+| `"Delete Order"` button | `DELETE /sales/orders/{order_id}` | `sales:orders:delete` |
+| Bulk Reassign Ownership control | `POST /sales/ownership/reassign` | `sales:quotations:assign` (quotations) / `sales:orders:assign` (orders) |
 
 ---
 
