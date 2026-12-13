@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 13 December 2026 at `6708ca4` on `main`. All three jobs passed in [CI run 49109594534](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49109594534).
+Baseline verified on 13 December 2026 at `5dc73d4` on `main`. All three jobs passed in [CI run 49138245419](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49138245419).
 
 ## Delivery status
 
@@ -19,7 +19,7 @@ Baseline verified on 13 December 2026 at `6708ca4` on `main`. All three jobs pas
 | 2C frontend | DONE | Tasks workspace and timelines on lead, contact, company, and deal details. See [frontend verification](qa/2c-frontend-verification.md). |
 | 2D backend | DONE | Scoped overview, pipeline funnel, lead-source and engagement reports, aggregate CSV, catalog readiness, and the tenant backfill. See [2D backend verification](#2d-backend-verification). |
 | 2D frontend | DONE | Permission-gated Reports at `/crm`, UTC date filters, tenant-scoped overview, funnel, lead-source and engagement panels, and aggregate CSV controls. See [2D frontend verification](qa/2d-frontend-verification.md). |
-| 2E backend | DONE | Migration `20261213_0014_sales_core`, catalog products, price books & customer pricing (`override_price` rules), deal line items (`crm_deals.amount` sync & 2B lock), versioned quotations (`QT-YYYY-NNNNNN` + daily UTC expiry task), sequential sales orders (`SO-YYYY-NNNNNN`), Phase 3 inventory/invoicing handoffs, ownership deactivation/reassignment, and `backfill_sales_2e.py`. See [Phase 2E plan](sales/phase2e-plan.md). |
+| 2E backend | DONE | Migration `20261213_0014_sales_core`, catalog products, price books & customer pricing (`override_price` rules), deal line items (`crm_deals.amount` sync & 2B lock), versioned quotations (`QT-YYYY-NNNNNN` + `tenant_discovery` Celery UTC expiry), sequential sales orders (`SO-YYYY-NNNNNN`), Phase 3 inventory/invoicing handoffs, ownership deactivation/reassignment, idempotency cleanup fan-out, and `backfill_sales_2e.py`. See [Phase 2E plan](sales/phase2e-plan.md) and [2E backend verification](#2e-backend-verification). |
 | 2E frontend | NOT STARTED | Frontend UI screens under `/sales/*` and deal line editor remain pending. |
 | 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
 | 6 through 13 | NOT STARTED | Scope not yet defined in repository plans. |
@@ -274,4 +274,40 @@ Reports reuse the established tenant query prefix and organization-switch cancel
 - Local verification depends on the local `.env`, Redis test state, and PostgreSQL extensions, including pgvector. The combined SQLite and live 2B test run passed with a separate local Redis database after isolating the SQLite fixtures.
 - Deal-only custom roles need the corresponding account or contact read permission to use those optional directory lookups.
 
-The CRM roadmap and 2B frontend contract are in [the Phase 2 plan](crm/phase2-plan.md) and [section 8 of the 2B plan](crm/phase2b-plan.md#8-api-design-audit-events-frontend-testing--migration-plan).
+- The CRM roadmap and 2B frontend contract are in [the Phase 2 plan](crm/phase2-plan.md) and [section 8 of the 2B plan](crm/phase2b-plan.md#8-api-design-audit-events-frontend-testing--migration-plan).
+
+## 2E backend verification
+
+### Deployment Order
+
+1. **Provision `tenant_discovery` role (bootstrap admin):** Fresh databases run `database/schemas/001_init_roles.sh`; existing databases run `scripts/provision-tenant-discovery.ps1` / `scripts/provision-tenant-discovery.sql` once using bootstrap admin credentials.
+2. **Migrate (`db_migrator`):** Run `alembic upgrade head` (applies `20261213_0014_sales_core`). On brand-new databases where `public.organizations` did not exist during step 1, re-run `scripts/provision-tenant-discovery.sql` after migrating so `SELECT (id, status, deleted_at) ON public.organizations` is granted cleanly.
+3. **Seed permission catalog:** Run `python -m app.scripts.backfill_sales_2e --catalog-only`.
+4. **Deploy:** Start FastAPI (`app_runtime`) and Celery Beat/workers.
+5. **Backfill active tenants:** Run `python -m app.scripts.backfill_sales_2e --all-orgs`.
+
+### Schema & Behavioral Implementation Notes
+
+- **Renamed sequence table:** Implemented as `sales_number_sequences` in migration `20261213_0014_sales_core` (replacing the earlier `sales_document_sequences` draft name) with per-tenant UTC calendar-year numbering (`QT-YYYY-NNNNNN`, `SO-YYYY-NNNNNN`).
+- **Deal-line `DELETE` response (`200 OK`):** `DELETE /api/v1/crm/deals/{deal_id}/lines/{line_id}` requires query parameter `deal_expected_version` and returns `200 OK` (`DealLinesCollectionRead`) rather than `204 No Content`, so callers immediately receive updated `deal_version`, `deal_amount`, and compacted line numbers.
+- **Celery fan-out & idempotency cleanup fix:** Replaced zero-tenant sweeps with `tenant_discovery` read-only organization discovery (`crm.dispatch_cleanup_expired_idempotency_keys`, `sales.dispatch_expire_overdue_quotations`) enqueueing isolated per-tenant `app_runtime` tasks (`crm.cleanup_expired_idempotency_keys_for_tenant`, `sales.expire_overdue_quotations_for_tenant`). Both fail loudly without secrets when credentials/connectivity are absent, isolate failures per tenant, and record system-actor (`actor_user_id=None`) audit logs (`system.idempotency_keys.cleaned_up`, `sales.quotation.expired`).
+- **Validation error serialization:** Fixed `app/core/exceptions.py` (`_sanitize_validation_errors`) so `Decimal` bounds in Pydantic validation errors return HTTP `422` cleanly instead of `500`.
+
+### 2E Backend & Hardening Commits
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `cd01bde` | Finalized 2E amendments A–I in `phase2e-plan.md`. | [49110658303](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49110658303) |
+| `e2308ed` | Added 23 `SALES_2E_PERMISSIONS`, readiness check, and `backfill_sales_2e.py`. | [49111405931](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49111405931) |
+| `4aa9ea1` / `0fc1a00` | Added migration `20261213_0014_sales_core`, SQLAlchemy models, perf CI seed, and live schema/RLS tests. | [49112643305](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49112643305) |
+| `b43c412` | Added `ROUND_HALF_UP` money math, price resolution fall-through, and UTC numbering. | Pre-release piece |
+| `b812206` | Added Products, Price Books, Entries, and `/pricing/resolve` endpoints. | Pre-release piece |
+| `637e800` | Added CRM deal line items and active-line `amount`/`currency` lock. | Pre-release piece |
+| `90af7d0` | Added versioned quotations, `copy_deal_lines`, and daily UTC expiry logic. | Pre-release piece |
+| `2d5d993` | Added Sales Orders, quote conversion, AR invoicing handoff, and Phase 3 hooks. | Pre-release piece |
+| `241505b` | Added member deactivation unassignment and `/sales/ownership/reassign`. | Pre-release piece |
+| `ba964ef` / `5ba4548` | Added live PostgreSQL concurrency & non-disclosure matrix tests and handoff scope fix. | [49117468080](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49117468080) |
+| `8b4d21f` / `8f492eb` | Provisioned `tenant_discovery` role, per-tenant Celery fan-out, `/health/ready` check, and live multi-tenant tests. | [49136525218](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49136525218) |
+| `4e7a65c` | Synced `phase2e-plan.md` §§3, 6, 7.1 route-permission tables and added catalog coverage test. | [49137154194](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49137154194) |
+| `35a249f` | Added live PostgreSQL test for price book quantity tiers and book currency inheritance. | [49137522293](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49137522293) |
+| `5dc73d4` | Added 2E coverage-matrix gap tests and JSON-safe `Decimal` `422` error serialization. | [49138245419](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49138245419) |
