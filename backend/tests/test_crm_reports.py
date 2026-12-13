@@ -1,9 +1,14 @@
 """Report endpoint contract checks through the normal authentication flow."""
 
+import csv
 from datetime import UTC, datetime, timedelta
+from io import StringIO
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from app.modules.authentication import rate_limit
+from app.modules.crm.reports import exports
 
 from test_crm_2a import _csrf, _register_and_login
 from test_crm_2a import crm_client as crm_client
@@ -139,3 +144,56 @@ async def test_funnel_and_engagement(crm_client, report_dates) -> None:
     }
     assert result.json()["activities"]["activity_count"] == 1
     assert result.json()["activities"]["by_type"][0] == {"activity_type": "call", "count": 1}
+
+
+@pytest.mark.asyncio
+async def test_csv_routes_and_redis_outage(crm_client, report_dates, monkeypatch) -> None:
+    client, _ = crm_client
+    await _register_and_login(client, email="export@example.com", full_name="Export Admin")
+    headers = _csrf(client)
+    org = await client.post(
+        "/api/v1/organizations", json={"name": "Export", "slug": "export"}, headers=headers
+    )
+    assert org.status_code == 201, org.text
+    pipeline = (await client.get("/api/v1/crm/pipelines")).json()[0]
+
+    def redis_unavailable():
+        raise RuntimeError("Simulated outage")
+
+    monkeypatch.setattr(rate_limit, "get_redis_client", redis_unavailable)
+    for report_kind in ("overview", "lead-sources", "pipeline-funnel", "engagement"):
+        params = report_dates.copy()
+        if report_kind == "pipeline-funnel":
+            params["pipeline_id"] = pipeline["id"]
+        url = f"{REPORTS}/{report_kind}/export"
+        response = await client.get(url, params=params)
+        assert response.status_code == 200, response.text
+        assert response.headers["Content-Type"] == "text/csv; charset=utf-8"
+        assert response.headers["Cache-Control"] == "private, no-store"
+        reader = csv.DictReader(StringIO(response.text))
+        data = list(reader)
+        assert reader.fieldnames == [
+            "start_date",
+            "end_date_exclusive",
+            "as_of",
+            *exports.EXPORT_COLUMNS[report_kind],
+        ]
+        if report_kind == "lead-sources":
+            assert data == []
+        if report_kind == "pipeline-funnel":
+            assert all(row["deal_count"] == "0" and row["currency"] == "" for row in data)
+        invalid = await client.get(url, params={**params, "limit": 1})
+        assert invalid.status_code == 422, invalid.text
+        invalid = await client.get(
+            url, params=[*params.items(), ("start_date", params["start_date"])]
+        )
+        assert invalid.status_code == 422, invalid.text
+
+    monkeypatch.setattr(
+        exports,
+        "get_settings",
+        lambda: SimpleNamespace(APP_ENV="production", CRM_REPORT_EXPORT_REQUIRE_REDIS=False),
+    )
+    result = await client.get(f"{REPORTS}/overview/export", params=report_dates)
+    assert result.status_code == 503
+    assert result.json()["error"]["details"] is None

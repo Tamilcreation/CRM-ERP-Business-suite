@@ -17,6 +17,7 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
 from app.core.redis import close_redis_client
 from app.core.windows_loop import configure_windows_event_loop
+from app.modules.crm.reports.core import REPORT_PREFIX
 
 configure_windows_event_loop()
 
@@ -87,6 +88,8 @@ def create_app() -> FastAPI:
             request_id_ctx.reset(req_token)
 
         response.headers["X-Request-ID"] = request_id
+        if request.url.path.startswith(f"{settings.API_V1_PREFIX}{REPORT_PREFIX}/"):
+            response.headers["Cache-Control"] = "private, no-store"
         logger.info(
             "HTTP request processed",
             extra={

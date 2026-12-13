@@ -24,7 +24,7 @@ from app.modules.crm.visibility import (
     task_visible_expr,
 )
 
-NO_STORE = {"Cache-Control": "private, no-store"}
+REPORT_PREFIX = "/crm/reports"
 
 
 async def reject_repeated_filters(request: Request) -> None:

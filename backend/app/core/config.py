@@ -78,6 +78,7 @@ class Settings(BaseSettings):
 
     # Redis & Celery
     REDIS_URL: str = "redis://localhost:6379/0"
+    CRM_REPORT_EXPORT_REQUIRE_REDIS: bool = False
     CELERY_BROKER_URL: str = "redis://localhost:6379/1"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
 

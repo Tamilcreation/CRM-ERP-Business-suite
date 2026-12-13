@@ -6,7 +6,7 @@ from collections import defaultdict
 from uuid import UUID
 
 from app.core.config import get_settings
-from app.core.exceptions import AppError
+from app.core.exceptions import AppError, ServiceUnavailableError
 from app.core.redis import get_redis_client
 
 _LOCAL_WINDOWS: dict[str, list[float]] = defaultdict(list)
@@ -40,6 +40,7 @@ async def _enforce_redis_window_limit(
     max_attempts: int,
     window_sec: int,
     message: str,
+    require_redis: bool = False,
 ) -> None:
     try:
         client = get_redis_client()
@@ -54,6 +55,8 @@ async def _enforce_redis_window_limit(
     except RateLimitExceededError:
         raise
     except Exception:
+        if require_redis:
+            raise ServiceUnavailableError("The report export is temporarily unavailable.") from None
         # Fallback when Redis is offline (e.g., isolated unit tests)
         now = time.monotonic()
         cutoff = now - window_sec
