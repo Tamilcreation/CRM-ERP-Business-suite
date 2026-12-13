@@ -133,11 +133,13 @@ function SalesOrderDetailContent() {
     if (!order) return;
     setActionError(null);
     try {
-      await confirmMutation.mutateAsync({
-        payload: { expected_version: order.version },
-        idempotencyKey: confirmKey.getKey(),
-      });
-      confirmKey.resetKey();
+      const confirmed = await confirmKey.runOnce((key) =>
+        confirmMutation.mutateAsync({
+          payload: { expected_version: order.version },
+          idempotencyKey: key,
+        })
+      );
+      if (!confirmed) return;
       setConfirmOpen(false);
       toast({ title: `Confirmed ${order.order_number}.`, variant: "success" });
     } catch (err) {
@@ -163,11 +165,13 @@ function SalesOrderDetailContent() {
     if (!order) return;
     setActionError(null);
     try {
-      const result = await handoffMutation.mutateAsync({
-        payload: { expected_version: order.version },
-        idempotencyKey: handoffKey.getKey(),
-      });
-      handoffKey.resetKey();
+      const result = await handoffKey.runOnce((key) =>
+        handoffMutation.mutateAsync({
+          payload: { expected_version: order.version },
+          idempotencyKey: key,
+        })
+      );
+      if (!result) return;
       setHandoffSnapshot(result);
       toast({
         title: `Marked ${result.order_number} as handed off for invoicing.`,

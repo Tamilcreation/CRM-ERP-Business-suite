@@ -90,30 +90,32 @@ function NewSalesOrderContent() {
     setSubmitError(null);
 
     try {
-      const created = await createOrder.mutateAsync({
-        payload: {
-          account_id: accountId.trim(),
-          deal_id: dealId.trim() || null,
-          contact_id: contactId.trim() || null,
-          owner_membership_id:
-            canAssign && ownerMembershipId.trim()
-              ? ownerMembershipId.trim()
-              : null,
-          price_book_id: priceBookId.trim() || null,
-          currency: currency.trim() ? currency.trim().toUpperCase() : null,
-          notes: notes.trim() || null,
-          lines: stagedLines.map((line) => ({
-            product_id: line.product_id,
-            description: line.description,
-            quantity: line.quantity,
-            unit_price: line.unit_price,
-            discount_pct: line.discount_pct,
-            price_book_id: line.price_book_id,
-          })),
-        },
-        idempotencyKey: idempotency.getKey(),
-      });
-      idempotency.resetKey();
+      const created = await idempotency.runOnce((key) =>
+        createOrder.mutateAsync({
+          payload: {
+            account_id: accountId.trim(),
+            deal_id: dealId.trim() || null,
+            contact_id: contactId.trim() || null,
+            owner_membership_id:
+              canAssign && ownerMembershipId.trim()
+                ? ownerMembershipId.trim()
+                : null,
+            price_book_id: priceBookId.trim() || null,
+            currency: currency.trim() ? currency.trim().toUpperCase() : null,
+            notes: notes.trim() || null,
+            lines: stagedLines.map((line) => ({
+              product_id: line.product_id,
+              description: line.description,
+              quantity: line.quantity,
+              unit_price: line.unit_price,
+              discount_pct: line.discount_pct,
+              price_book_id: line.price_book_id,
+            })),
+          },
+          idempotencyKey: key,
+        })
+      );
+      if (!created) return;
       toast({
         title: `Created sales order ${created.order_number}.`,
         variant: "success",

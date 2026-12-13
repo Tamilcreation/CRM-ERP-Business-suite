@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 
 import SalesOrderDetailPage from "@/app/(dashboard)/sales/orders/[id]/page";
@@ -334,5 +334,94 @@ describe("Sales Orders pages (list, create, detail, confirm, invoicing handoff)"
     fireEvent.click(reloadBtn);
 
     await waitFor(() => expect(notesInput.value).toBe("Server updated order v2"));
+  });
+
+  it("suppresses synchronous rapid double-clicks on Confirm order and Handoff for invoicing", async () => {
+    let confirmCalls = 0;
+    let resolveConfirm!: (res: Response) => void;
+    let handoffCalls = 0;
+    let resolveHandoff!: (res: Response) => void;
+
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
+      async (input) => {
+        const url = String(input);
+        if (url.endsWith("/sales/orders/ord-1")) {
+          return json({
+            ...draftOrder,
+            status: confirmCalls > 0 ? "confirmed" : "draft",
+            invoicing_status: handoffCalls > 0 ? "handed_off" : "not_ready",
+          });
+        }
+        if (url.endsWith("/sales/orders/ord-1/confirm")) {
+          confirmCalls += 1;
+          return new Promise<Response>((resolve) => {
+            resolveConfirm = resolve;
+          });
+        }
+        if (url.endsWith("/sales/orders/ord-1/handoff-invoice")) {
+          handoffCalls += 1;
+          return new Promise<Response>((resolve) => {
+            resolveHandoff = resolve;
+          });
+        }
+        throw new Error(`Unexpected request ${url}`);
+      }
+    );
+    globalThis.fetch = fetchMock;
+
+    setup(<SalesOrderDetailPage />, [
+      SALES_PERMS.ORDERS_READ_ALL,
+      SALES_PERMS.ORDERS_CONFIRM,
+      SALES_PERMS.ORDERS_HANDOFF_INVOICE,
+    ]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm order" }));
+    const confirmDialog = screen.getByRole("dialog", { name: "Confirm sales order" });
+    const confirmBtn = within(confirmDialog).getByRole("button", { name: "Confirm order" });
+    act(() => {
+      confirmBtn.click();
+      confirmBtn.click();
+    });
+    await waitFor(() => expect(confirmCalls).toBe(1));
+
+    await act(async () => {
+      resolveConfirm(
+        json({
+          ...draftOrder,
+          status: "confirmed",
+          invoicing_status: "ready_for_invoicing",
+          fulfillment_status: "ready_for_reservation",
+          version: 2,
+        })
+      );
+    });
+
+    const handoffBtn = await screen.findByRole("button", { name: "Handoff for invoicing" });
+    act(() => {
+      handoffBtn.click();
+      handoffBtn.click();
+    });
+    await waitFor(() => expect(handoffCalls).toBe(1));
+
+    await act(async () => {
+      resolveHandoff(
+        json({
+          id: "ord-1",
+          order_number: "ORD-2026-0001",
+          account_id: "acc-1",
+          deal_id: "d1",
+          quotation_id: "q1",
+          status: "confirmed",
+          invoicing_status: "handed_off",
+          invoicing_handoff_at: "2026-12-13T12:00:00Z",
+          currency: "USD",
+          subtotal_amount: "1200.00",
+          discount_total: "0.00",
+          grand_total: "1200.00",
+          lines: [sampleLine],
+        })
+      );
+    });
+    expect(await screen.findByText("Finance invoicing handoff snapshot")).toBeInTheDocument();
   });
 });

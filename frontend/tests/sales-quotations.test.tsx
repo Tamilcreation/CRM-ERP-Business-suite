@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 
 import QuotationDetailPage from "@/app/(dashboard)/sales/quotations/[id]/page";
@@ -338,5 +338,78 @@ describe("Quotations pages (list, create, detail, lifecycle, convert)", () => {
     fireEvent.click(reloadBtn);
 
     await waitFor(() => expect(notesInput.value).toBe("Tab 1 updated v2"));
+  });
+
+  it("suppresses synchronous rapid double-clicks on Accept and Convert while keeping Idempotency-Key across failure retries", async () => {
+    let acceptCalls = 0;
+    let resolveAccept!: (res: Response) => void;
+    let convertCalls = 0;
+    let failFirstConvert = true;
+    const convertKeys: string[] = [];
+
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
+      async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/sales/quotations/q1") && (!init?.method || init.method === "GET")) {
+          return json({
+            ...draftQuotation,
+            status: acceptCalls > 0 ? "accepted" : "sent",
+          });
+        }
+        if (url.endsWith("/sales/quotations/q1/accept")) {
+          acceptCalls += 1;
+          return new Promise<Response>((resolve) => {
+            resolveAccept = resolve;
+          });
+        }
+        if (url.endsWith("/sales/quotations/q1/convert-to-order")) {
+          convertCalls += 1;
+          const headers = new Headers(init?.headers);
+          convertKeys.push(headers.get("Idempotency-Key") ?? "");
+          if (failFirstConvert) {
+            failFirstConvert = false;
+            return json({ error: { code: "conflict", message: "Retry transient conflict." } }, 409);
+          }
+          return json({ id: "ord-1", order_number: "ORD-2026-0001" }, 201);
+        }
+        throw new Error(`Unexpected request ${url}`);
+      }
+    );
+    globalThis.fetch = fetchMock;
+
+    setup(<QuotationDetailPage />, [
+      SALES_PERMS.QUOTATIONS_READ_ALL,
+      SALES_PERMS.QUOTATIONS_ACCEPT,
+      SALES_PERMS.ORDERS_CREATE,
+    ]);
+
+    const acceptBtn = await screen.findByRole("button", { name: "Accept" });
+    act(() => {
+      acceptBtn.click();
+      acceptBtn.click();
+    });
+
+    await waitFor(() => expect(acceptCalls).toBe(1));
+    await act(async () => {
+      resolveAccept(json({ ...draftQuotation, status: "accepted", version: 3 }));
+    });
+
+    const openConvertBtn = await screen.findByRole("button", { name: "Convert to Sales Order" });
+    fireEvent.click(openConvertBtn);
+    const convertDialog = screen.getByRole("dialog", { name: "Convert quotation to Sales Order" });
+    const submitConvert = within(convertDialog).getByRole("button", { name: "Convert to Sales Order" });
+
+    act(() => {
+      submitConvert.click();
+      submitConvert.click();
+    });
+    await waitFor(() => expect(convertCalls).toBe(1));
+    await screen.findAllByRole("alert");
+
+    // Explicit retry after error must reuse the exact same Idempotency-Key
+    fireEvent.click(submitConvert);
+    await waitFor(() => expect(convertCalls).toBe(2));
+    expect(convertKeys[0]).not.toBe("");
+    expect(convertKeys[1]).toBe(convertKeys[0]);
   });
 });

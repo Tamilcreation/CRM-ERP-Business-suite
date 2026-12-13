@@ -38,11 +38,12 @@ export const SALES_PERMS = {
 export const ALL_SALES_PERMISSION_CODES = Object.values(SALES_PERMS);
 
 /**
- * Keeps a stable Idempotency-Key across conflict retries for one explicit submit intent.
- * Calling `resetKey()` clears it so the next submit starts a fresh intent.
+ * Keeps a stable Idempotency-Key across conflict retries for one explicit submit intent,
+ * and exposes `runOnce` to drop duplicate synchronous clicks before React re-renders.
  */
 export function useIdempotencyIntent() {
   const ref = useRef<string | null>(null);
+  const inFlightRef = useRef(false);
 
   const getKey = useCallback((): string => {
     if (!ref.current) {
@@ -55,7 +56,24 @@ export function useIdempotencyIntent() {
     ref.current = null;
   }, []);
 
-  return { getKey, resetKey };
+  const runOnce = useCallback(
+    async <T,>(fn: (key: string) => Promise<T>): Promise<T | undefined> => {
+      if (inFlightRef.current) {
+        return undefined;
+      }
+      inFlightRef.current = true;
+      try {
+        const result = await fn(getKey());
+        resetKey();
+        return result;
+      } finally {
+        inFlightRef.current = false;
+      }
+    },
+    [getKey, resetKey]
+  );
+
+  return { getKey, resetKey, runOnce };
 }
 
 /**

@@ -190,12 +190,15 @@ function QuotationDetailContent() {
     if (!quotation) return;
     setActionError(null);
     try {
-      await acceptMutation.mutateAsync({
-        payload: { expected_version: quotation.version },
-        idempotencyKey: acceptKey.getKey(),
-      });
-      acceptKey.resetKey();
-      toast({ title: `Accepted ${quotation.quote_number}.`, variant: "success" });
+      const accepted = await acceptKey.runOnce((key) =>
+        acceptMutation.mutateAsync({
+          payload: { expected_version: quotation.version },
+          idempotencyKey: key,
+        })
+      );
+      if (accepted) {
+        toast({ title: `Accepted ${quotation.quote_number}.`, variant: "success" });
+      }
     } catch (err) {
       setActionError(err);
     }
@@ -268,18 +271,20 @@ function QuotationDetailContent() {
     if (!quotation) return;
     setActionError(null);
     try {
-      const order = await convertMutation.mutateAsync({
-        payload: {
-          expected_version: quotation.version,
-          owner_membership_id:
-            canAssignOrderOwner && convertOwnerId.trim()
-              ? convertOwnerId.trim()
-              : null,
-          notes: convertNotes.trim() || null,
-        },
-        idempotencyKey: convertKey.getKey(),
-      });
-      convertKey.resetKey();
+      const order = await convertKey.runOnce((key) =>
+        convertMutation.mutateAsync({
+          payload: {
+            expected_version: quotation.version,
+            owner_membership_id:
+              canAssignOrderOwner && convertOwnerId.trim()
+                ? convertOwnerId.trim()
+                : null,
+            notes: convertNotes.trim() || null,
+          },
+          idempotencyKey: key,
+        })
+      );
+      if (!order) return;
       setConvertOpen(false);
       toast({
         title: `Converted to Sales Order ${order.order_number}.`,
