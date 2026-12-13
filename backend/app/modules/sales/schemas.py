@@ -1,13 +1,15 @@
 """Pydantic v2 shared types and schemas for Sub-Phase 2E Sales."""
 
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from app.common.schemas import BaseSchema
-from app.modules.crm.schemas import validate_iso_currency
+from app.modules.crm.schemas import _reject_explicit_null, validate_iso_currency
+from app.modules.sales.models import ProductType
 
 MAX_LINES_PER_DOCUMENT_SCHEMA = 200
 
@@ -62,3 +64,211 @@ class PriceResolveRead(BaseSchema):
     currency: str
     unit_price: UnitPriceDecimal
     max_discount_pct: DiscountPctDecimal | None
+
+
+# --- Products ---
+
+
+class ProductCreate(BaseSchema):
+    """Create a tenant catalog product or service SKU."""
+
+    sku: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=10000)
+    product_type: ProductType = ProductType.GOOD
+    unit_of_measure: str = Field(default="unit", min_length=1, max_length=24)
+    default_unit_price: UnitPriceDecimal = Decimal("0.0000")
+    currency: str
+    is_active: bool = True
+
+    @field_validator("sku", "name", "unit_of_measure")
+    @classmethod
+    def check_non_empty_text(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Field cannot be blank.")
+        return stripped
+
+    @field_validator("currency")
+    @classmethod
+    def check_currency(cls, value: str) -> str:
+        normalized = validate_iso_currency(value)
+        if normalized is None:
+            raise ValueError("Currency is required.")
+        return normalized
+
+
+class ProductUpdate(BaseSchema):
+    """Update a tenant catalog product (`model_fields_set` semantics)."""
+
+    sku: Annotated[str | None, AfterValidator(_reject_explicit_null)] = Field(
+        default=None, min_length=1, max_length=64
+    )
+    name: Annotated[str | None, AfterValidator(_reject_explicit_null)] = Field(
+        default=None, min_length=1, max_length=160
+    )
+    description: str | None = Field(default=None, max_length=10000)
+    product_type: Annotated[ProductType | None, AfterValidator(_reject_explicit_null)] = None
+    unit_of_measure: Annotated[str | None, AfterValidator(_reject_explicit_null)] = Field(
+        default=None, min_length=1, max_length=24
+    )
+    default_unit_price: Annotated[
+        UnitPriceDecimal | None, AfterValidator(_reject_explicit_null)
+    ] = None
+    currency: Annotated[str | None, AfterValidator(_reject_explicit_null)] = None
+    is_active: Annotated[bool | None, AfterValidator(_reject_explicit_null)] = None
+
+    @field_validator("sku", "name", "unit_of_measure")
+    @classmethod
+    def check_non_empty_optional(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Field cannot be blank.")
+        return value.strip() if value is not None else None
+
+    @field_validator("currency")
+    @classmethod
+    def check_optional_currency(cls, value: str | None) -> str | None:
+        return validate_iso_currency(value)
+
+
+class ProductRead(BaseSchema):
+    """Catalog product representation."""
+
+    id: UUID
+    sku: str
+    name: str
+    description: str | None
+    product_type: str
+    unit_of_measure: str
+    default_unit_price: UnitPriceDecimal
+    currency: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+# --- Price Books & Entries ---
+
+
+class PriceBookCreate(BaseSchema):
+    """Create a default or customer-specific price book."""
+
+    name: str = Field(min_length=1, max_length=120)
+    code: str = Field(min_length=1, max_length=48, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+    account_id: UUID | None = None
+    currency: str
+    is_default: bool = False
+    is_active: bool = True
+    valid_from: date | None = None
+    valid_to: date | None = None
+
+    @field_validator("name", "code")
+    @classmethod
+    def check_non_empty_book_text(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Field cannot be blank.")
+        return stripped
+
+    @field_validator("currency")
+    @classmethod
+    def check_currency(cls, value: str) -> str:
+        normalized = validate_iso_currency(value)
+        if normalized is None:
+            raise ValueError("Currency is required.")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_book_invariants(self) -> "PriceBookCreate":
+        if self.is_default and self.account_id is not None:
+            raise ValueError("Customer price books cannot be marked as tenant defaults.")
+        if self.is_default and (self.valid_from is not None or self.valid_to is not None):
+            raise ValueError("Default price books cannot specify valid_from or valid_to dates.")
+        if (
+            self.valid_from is not None
+            and self.valid_to is not None
+            and self.valid_to < self.valid_from
+        ):
+            raise ValueError("valid_to cannot precede valid_from.")
+        return self
+
+
+class PriceBookUpdate(BaseSchema):
+    """Update a price book header with optimistic concurrency control."""
+
+    expected_version: int = Field(ge=1)
+    name: Annotated[str | None, AfterValidator(_reject_explicit_null)] = Field(
+        default=None, min_length=1, max_length=120
+    )
+    code: Annotated[str | None, AfterValidator(_reject_explicit_null)] = Field(
+        default=None, min_length=1, max_length=48, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    )
+    is_default: Annotated[bool | None, AfterValidator(_reject_explicit_null)] = None
+    is_active: Annotated[bool | None, AfterValidator(_reject_explicit_null)] = None
+    valid_from: date | None = None
+    valid_to: date | None = None
+
+    @field_validator("name", "code")
+    @classmethod
+    def check_non_empty_book_text(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Field cannot be blank.")
+        return value.strip() if value is not None else None
+
+
+class PriceBookEntryCreate(BaseSchema):
+    """Create a product pricing tier inside a price book."""
+
+    product_id: UUID
+    min_quantity: QuantityDecimal = Decimal("1.0000")
+    unit_price: UnitPriceDecimal
+    max_discount_pct: DiscountPctDecimal | None = None
+    is_active: bool = True
+
+
+class PriceBookEntryUpdate(BaseSchema):
+    """Update an existing price book tier."""
+
+    min_quantity: Annotated[QuantityDecimal | None, AfterValidator(_reject_explicit_null)] = None
+    unit_price: Annotated[UnitPriceDecimal | None, AfterValidator(_reject_explicit_null)] = None
+    max_discount_pct: DiscountPctDecimal | None = None
+    is_active: Annotated[bool | None, AfterValidator(_reject_explicit_null)] = None
+
+
+class PriceBookEntryRead(BaseSchema):
+    """Price book tier line item."""
+
+    id: UUID
+    price_book_id: UUID
+    product_id: UUID
+    product_sku: str | None = None
+    product_name: str | None = None
+    min_quantity: QuantityDecimal
+    unit_price: UnitPriceDecimal
+    max_discount_pct: DiscountPctDecimal | None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class PriceBookRead(BaseSchema):
+    """Price book summary header."""
+
+    id: UUID
+    name: str
+    code: str
+    account_id: UUID | None
+    currency: str
+    is_default: bool
+    is_active: bool
+    valid_from: date | None
+    valid_to: date | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class PriceBookDetailRead(PriceBookRead):
+    """Price book detail including active entries."""
+
+    entries: list[PriceBookEntryRead] = Field(default_factory=list)

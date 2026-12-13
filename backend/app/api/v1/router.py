@@ -13,6 +13,7 @@ from app.modules.rbac.router import (
     role_assignments_router,
     roles_router,
 )
+from app.modules.sales.router import router as sales_router
 from app.modules.users.router import (
     invitations_router,
     memberships_router,
@@ -32,3 +33,4 @@ api_v1_router.include_router(role_assignments_router)
 api_v1_router.include_router(audit_router)
 api_v1_router.include_router(crm_router)
 api_v1_router.include_router(crm_reports_router)
+api_v1_router.include_router(sales_router)
