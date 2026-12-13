@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 13 December 2026 at `5dc73d4` on `main`. All three jobs passed in [CI run 49138245419](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49138245419).
+Baseline verified on 13 December 2026 at `4c5d704` on `main`. All three jobs passed in [CI run 49149592780](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49149592780).
 
 ## Delivery status
 
@@ -20,7 +20,7 @@ Baseline verified on 13 December 2026 at `5dc73d4` on `main`. All three jobs pas
 | 2D backend | DONE | Scoped overview, pipeline funnel, lead-source and engagement reports, aggregate CSV, catalog readiness, and the tenant backfill. See [2D backend verification](#2d-backend-verification). |
 | 2D frontend | DONE | Permission-gated Reports at `/crm`, UTC date filters, tenant-scoped overview, funnel, lead-source and engagement panels, and aggregate CSV controls. See [2D frontend verification](qa/2d-frontend-verification.md). |
 | 2E backend | DONE | Migration `20261213_0014_sales_core`, catalog products, price books & customer pricing (`override_price` rules), deal line items (`crm_deals.amount` sync & 2B lock), versioned quotations (`QT-YYYY-NNNNNN` + `tenant_discovery` Celery UTC expiry), sequential sales orders (`SO-YYYY-NNNNNN`), Phase 3 inventory/invoicing handoffs, ownership deactivation/reassignment, idempotency cleanup fan-out, and `backfill_sales_2e.py`. See [Phase 2E plan](sales/phase2e-plan.md) and [2E backend verification](#2e-backend-verification). |
-| 2E frontend | NOT STARTED | Frontend UI screens under `/sales/*` and deal line editor remain pending. |
+| 2E frontend | DONE | Tenant-scoped `/sales/*` UI (Products, Price Books & quantity tiers, Quotations with revisions & convert-to-order, Sales Orders with confirm & AR invoicing handoff, bulk reassign) and `DealLinesPanel` inside `/crm/deals/[id]` with live pricing preview & deal amount lock. Verified across `eslint`, `next build`, `tsc --noEmit`, `29` Jest suites / `137` tests, `/dev/components` production `404`, and CI ([2E frontend verification](#2e-frontend-verification)); live Chromium QA remains pending (`DevToolsActivePort` not active). |
 | 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
 | 6 through 13 | NOT STARTED | Scope not yet defined in repository plans. |
 
@@ -30,7 +30,7 @@ Baseline verified on 13 December 2026 at `5dc73d4` on `main`. All three jobs pas
 | --- | --- | --- | --- | --- |
 | 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | Backend and frontend DONE |
 | 2D | CRM Dashboard & Reports | Overview by currency, pipeline stage distribution, lead acquisition and conversion, task and activity metrics, and aggregate CSV ([2D plan](crm/phase2d-plan.md)). | Phase 2A, Phase 2B, Phase 2C | Backend and frontend DONE |
-| 2E | Sales (Catalog, Pricing, Quotes & Orders) | Product catalog, price books and customer pricing (`override_price` rules), deal line items (`crm_deals.amount` sync), versioned quotations (`QT-YYYY-NNNNNN`, Celery UTC expiry), sequential sales orders (`SO-YYYY-NNNNNN`), and Phase 3 inventory/invoicing handoffs ([Phase 2E plan](sales/phase2e-plan.md), [Module roadmap](requirements/module-roadmap.md)). | Phase 2A, Phase 2B | Backend DONE; Frontend NOT STARTED |
+| 2E | Sales (Catalog, Pricing, Quotes & Orders) | Product catalog, price books and customer pricing (`override_price` rules), deal line items (`crm_deals.amount` sync), versioned quotations (`QT-YYYY-NNNNNN`, Celery UTC expiry), sequential sales orders (`SO-YYYY-NNNNNN`), and Phase 3 inventory/invoicing handoffs ([Phase 2E plan](sales/phase2e-plan.md), [Module roadmap](requirements/module-roadmap.md)). | Phase 2A, Phase 2B | Backend and frontend DONE (live Chromium QA pending) |
 | 3 | Supply Chain & Core Financials | Inventory (stock ledger, warehouses, stock transfers, reservations, low-stock alerts), Procurement (suppliers, requisitions, POs, GRN), Finance & Accounting (COA, double-entry GL, AR/AP, tax, invoicing, reports) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 2 | NOT STARTED |
 | 4 | Operations, People & Delivery | HRMS (employees, departments, leave, attendance, payroll foundations), Projects (workspaces, tasks, timesheets, billable utilization), Manufacturing (multi-level BOMs, work orders, production scheduling, shop-floor consumption) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 3 | NOT STARTED |
 | 5 | Intelligence, Mobility & Industry Extensions | AI Assistant (document extraction, NL BI queries, agent workflows), Advanced Analytics (forecasting, cohort/margin analysis, custom reports), Flutter/Dart Mobile App, Industry Extension Packs ([Module roadmap](requirements/module-roadmap.md)). | Phase 2, Phase 3, Phase 4 | NOT STARTED |
@@ -46,7 +46,7 @@ Baseline verified on 13 December 2026 at `5dc73d4` on `main`. All three jobs pas
 ## Pending work
 
 - **Frontend restyle (R1–R3b):** Complete across shared tokens/chrome, all CRM screens, and all platform screens.
-- **Sales Sub-Phase 2E Frontend:** Catalog (`/sales/products`, `/sales/price-books`), Deal line items UI, Quotations, and Sales Orders UI screens ([Phase 2E plan](sales/phase2e-plan.md) §7). Backend is complete.
+- **Sub-Phase 2E Frontend live Chromium QA:** Complete end-to-end 21-step CRM regression plus 2E Sales walkthrough and Light/Dark `1280`/`390 px` contrast screenshots once Chrome remote debugging (`chrome://inspect/#remote-debugging`) and local Postgres 2E permissions backfill/`tenant_discovery` provisioning are active.
 - **CRM reporting follow-up:** Organization-timezone reporting beyond the UTC contract, and an optional UI currency filter selector on the Pipeline funnel panel (the backend accepts `currency` filtering while the panel currently renders all currencies separately).
 - **Deferred beyond Phase 2:** S3 file attachments & virus scanning, dynamic custom fields, external calendar OAuth sync, two-way email sync, and weighted revenue forecasting / period snapshots.
 - **Roadmap Phases 3–13:** Phase 3 (Inventory, Procurement, Finance & Accounting), Phase 4 (HRMS, Projects, Manufacturing), Phase 5 (AI Assistant, Advanced Analytics, Mobile App, Industry Extension Packs), and Phases 6–13 (`scope not yet defined`).
@@ -311,3 +311,18 @@ Reports reuse the established tenant query prefix and organization-switch cancel
 | `4e7a65c` | Synced `phase2e-plan.md` §§3, 6, 7.1 route-permission tables and added catalog coverage test. | [49137154194](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49137154194) |
 | `35a249f` | Added live PostgreSQL test for price book quantity tiers and book currency inheritance. | [49137522293](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49137522293) |
 | `5dc73d4` | Added 2E coverage-matrix gap tests and JSON-safe `Decimal` `422` error serialization. | [49138245419](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49138245419) |
+
+## 2E frontend verification
+
+Sales 2E frontend reuses R1/R2 shared tokens, components, `Idempotency-Key` intent handling, `expected_version` `409` reload recovery, strict permission/route gating across all 23 Sales permissions, and non-summing per-currency money formatting.
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `d55d664` | Added Sales 2E TypeScript DTOs, typed API service client (all 44 endpoints), tenant-scoped React Query hooks, and org-switch/Idempotency-Key unit tests. | [49144653080](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49144653080) |
+| `fdbd205` | Added permission-gated Sales sidebar navigation, `SalesRouteGuard`, decimal money formatters, status badges, and Jest navigation tests. | [49145765813](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49145765813) |
+| `7177b71` | Added Products, Price Books, and Price Book Detail (quantity tiers) pages plus catalog tests. | [49146852745](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49146852745) |
+| `424e12e` | Added `DealLinesPanel` inside `/crm/deals/[id]` with resolved pricing, `override_price` gating, active-line `Amount`/`Currency` lock, and tests. | [49147622866](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49147622866) |
+| `da37346` | Added shared line/reassign modals and Quotations list, new, detail, revision history, accept/reject/cancel, and convert-to-order pages plus tests. | [49148717781](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49148717781) |
+| `4c5d704` | Added Sales Orders list, new, detail (confirm, cancel, AR invoicing handoff snapshot), immutable lock state, and tests. | [49149592780](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49149592780) |
+
+Local Jest reports `29` suites / `137` passing tests (`114` prior + `23` new Sales 2E tests across `sales-services.test.tsx`, `sales-navigation.test.tsx`, `sales-catalog.test.tsx`, `sales-deal-lines.test.tsx`, `sales-quotations.test.tsx`, and `sales-orders.test.tsx`). Direct HTTP probe against production `next start` confirmed `/dev/components` returns HTTP `404` while `/sales/products` returns HTTP `200`. Live Chromium QA was blocked by inactive Chrome remote debugging (`DevToolsActivePort` absent).

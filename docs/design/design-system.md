@@ -69,7 +69,7 @@ Uses the configured application font stack with numeric alignment where financia
 ## 4. Shared Component Inventory (`frontend/components/`)
 
 ### Layout
-- `AppShell` (`layout/app-shell.tsx`): `.chrome-sidebar` frosted navy/graphite desktop sidebar (`w-sidebar` expanded / `w-sidebar-collapsed` collapsed with persisted `localStorage` state) and mobile `<dialog id="mobile-navigation">` drawer below `md`; sticky `.chrome-header` with constrained `Active Organization` switcher (`390 px` overflow-safe), `Theme` dropdown menu (`Light`, `Dark`, `System` — compact icon-only touch target below `sm`), `Account menu` dropdown, and always-visible `Sign Out`; `max-w-content` opaque workspace container. No unbacked notification bell or global search bar is rendered.
+- `AppShell` (`layout/app-shell.tsx`): `.chrome-sidebar` frosted navy/graphite desktop sidebar (`w-sidebar` expanded / `w-sidebar-collapsed` collapsed with persisted `localStorage` state) and mobile `<dialog id="mobile-navigation">` drawer below `md`; includes permission-gated `Workspace`, `CRM`, `Sales` (`Products`, `Price Books`, `Quotations`, `Sales Orders`), and `Administration` navigation groups; sticky `.chrome-header` with constrained `Active Organization` switcher (`390 px` overflow-safe), `Theme` dropdown menu (`Light`, `Dark`, `System` — compact icon-only touch target below `sm`), `Account menu` dropdown, and always-visible `Sign Out`; `max-w-content` opaque workspace container. No unbacked notification bell or global search bar is rendered.
 - `PageHeader` (`layout/page-header.tsx`): Optional `breadcrumbs`, `.type-page-title`, supporting description, and wrapping action slot.
 
 ### Controls & Inputs (`ui/`)
@@ -110,6 +110,12 @@ Uses the configured application font stack with numeric alignment where financia
 - Reports use opaque `Card` surfaces and tabular KPI values. Each panel has its own skeleton, empty state, and exact API error text with Retry. A denied section is omitted. An authorized empty section retains its own empty state.
 - Funnel and source charts use CSS count bars inside semantic `DataTable` rows with the count in text. Keyboard users can focus and scroll the table region. Amounts stay in separate currency rows or list items, and source pagination uses the shared `Pagination` controls.
 - The report page uses existing light and dark tokens, with 44 px report controls on mobile. Browser measurements and screenshots are in [2D frontend verification](../qa/2d-frontend-verification.md).
+
+### Sales Workflows (2E)
+
+- Catalog, Pricing, Quotations, and Orders (`/sales/products`, `/sales/price-books`, `/sales/price-books/[id]`, `/sales/quotations/**`, `/sales/orders/**`) and `DealLinesPanel` (`components/sales/deal-lines-panel.tsx`) reuse `PageHeader`, `Breadcrumbs`, `FilterToolbar`, `DataTable`, `Pagination`, `Card`, `Badge`, `Modal`, `ConfirmDialog`, `Skeleton`, `EmptyState`, and `ErrorState` with zero new CSS tokens or npm dependencies.
+- Shared Sales helpers (`components/sales/sales-helpers.tsx`, `sales-route-guard.tsx`, `document-line-modal.tsx`, `bulk-reassign-modal.tsx`): exact decimal string formatting (`formatMoney`) and integer-scaled `BigInt` line previews (`computeDecimalLineTotal`), strict per-currency summary grouping (`groupTotalsByCurrency`, never summing across currencies), R1 semantic status `Badge` mappings (`SalesStatusBadge`), exact API error rendering with `409` `Reload` (`SalesFeedback`), and `sales:quotations:override_price` gating on manual unit price overrides.
+- Accepted quotations, confirmed sales orders, and manual `Amount`/`Currency` inputs on deals with active lines lock clearly in the UI.
 
 ## 5. Usage Rules
 
