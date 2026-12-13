@@ -23,6 +23,7 @@ from app.modules.sales.models import (
     SalesQuotationVersion,
 )
 from app.scripts.backfill_sales_2e import run_backfill
+from httpx import AsyncClient
 from psycopg.errors import (
     CheckViolation,
     ForeignKeyViolation,
@@ -32,6 +33,7 @@ from psycopg.errors import (
 from sqlalchemy import delete, func, insert, select, table, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
+from integration.test_crm_2c_live_rls import crm_2c_live_admin as crm_2c_live_admin
 from integration.test_crm_2c_live_rls import crm_2c_live_client as crm_2c_live_client
 from integration.test_crm_2c_live_rls import csrf
 
@@ -408,3 +410,137 @@ async def test_sales_2e_backfill_catalog_and_all_orgs_idempotency(crm_2c_live_cl
             "sales:orders:read",
             "sales:orders:read_all",
         }
+
+
+async def test_sales_2e_price_book_quantity_tiers_and_book_currency_inheritance(
+    crm_2c_live_admin: tuple[AsyncClient, UUID],
+) -> None:
+    """Confirm live PG indexes allow quantity tiers and entry currency inherits book currency."""
+    client, _ = crm_2c_live_admin
+    factory = get_session_factory()
+    async with factory() as db:
+        idx_names = {
+            row[0]
+            for row in (
+                await db.execute(
+                    text(
+                        "SELECT indexname FROM pg_indexes "
+                        "WHERE schemaname = 'public' AND tablename = 'sales_price_book_entries'"
+                    )
+                )
+            ).all()
+        }
+        assert {
+            "pk_sales_price_book_entries",
+            "uq_sales_price_book_entries_tenant_id_id",
+            "uq_sales_price_book_entries_unique_tier",
+            "ix_sales_price_book_entries_lookup",
+            "ix_sales_price_book_entries_tenant_id",
+        }.issubset(idx_names)
+
+        entry_cols = {
+            row[0]
+            for row in (
+                await db.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = 'public' AND table_name = 'sales_price_book_entries'"
+                    )
+                )
+            ).all()
+        }
+        assert "currency" not in entry_cols
+
+    # Create a USD catalog product and an EUR price book
+    prod = await client.post(
+        "/api/v1/sales/products",
+        json={
+            "sku": f"TIER-{uuid4().hex[:6]}",
+            "name": "Tiered License",
+            "currency": "USD",
+            "default_unit_price": "120.0000",
+        },
+        headers=csrf(client),
+    )
+    assert prod.status_code == 201, prod.text
+    prod_id = prod.json()["id"]
+
+    eur_book = await client.post(
+        "/api/v1/sales/price-books",
+        json={
+            "name": "Euro Standard Tiers",
+            "code": f"eur_tier_{uuid4().hex[:6]}",
+            "currency": "EUR",
+            "is_default": True,
+        },
+        headers=csrf(client),
+    )
+    assert eur_book.status_code == 201, eur_book.text
+    eur_book_id = eur_book.json()["id"]
+
+    # Same product + same book + different min_quantity tiers succeed; entry carries book EUR
+    tier1 = await client.post(
+        f"/api/v1/sales/price-books/{eur_book_id}/entries",
+        json={
+            "product_id": prod_id,
+            "min_quantity": "1.0000",
+            "unit_price": "100.0000",
+            "max_discount_pct": "5.00",
+        },
+        headers=csrf(client),
+    )
+    assert tier1.status_code == 201, tier1.text
+
+    tier2 = await client.post(
+        f"/api/v1/sales/price-books/{eur_book_id}/entries",
+        json={
+            "product_id": prod_id,
+            "min_quantity": "10.0000",
+            "unit_price": "80.0000",
+            "max_discount_pct": "15.00",
+        },
+        headers=csrf(client),
+    )
+    assert tier2.status_code == 201, tier2.text
+
+    # Same min_quantity in same book -> 409 conflict
+    dup_tier = await client.post(
+        f"/api/v1/sales/price-books/{eur_book_id}/entries",
+        json={
+            "product_id": prod_id,
+            "min_quantity": "10.0000",
+            "unit_price": "75.0000",
+        },
+        headers=csrf(client),
+    )
+    assert dup_tier.status_code == 409
+
+    # Resolve qty 5 -> tier1 in EUR; qty 10 -> tier2 in EUR; wrong book currency -> 422
+    res_5 = await client.get(
+        "/api/v1/sales/pricing/resolve",
+        params={"product_id": prod_id, "currency": "EUR", "quantity": "5"},
+    )
+    assert res_5.status_code == 200
+    assert res_5.json()["currency"] == "EUR"
+    assert res_5.json()["unit_price"] == "100.0000"
+    assert res_5.json()["price_book_entry_id"] == tier1.json()["id"]
+
+    res_10 = await client.get(
+        "/api/v1/sales/pricing/resolve",
+        params={"product_id": prod_id, "currency": "EUR", "quantity": "10"},
+    )
+    assert res_10.status_code == 200
+    assert res_10.json()["currency"] == "EUR"
+    assert res_10.json()["unit_price"] == "80.0000"
+    assert res_10.json()["price_book_entry_id"] == tier2.json()["id"]
+
+    wrong_ccy = await client.get(
+        "/api/v1/sales/pricing/resolve",
+        params={
+            "product_id": prod_id,
+            "currency": "GBP",
+            "quantity": "10",
+            "price_book_id": eur_book_id,
+        },
+    )
+    assert wrong_ccy.status_code == 422
