@@ -12,6 +12,7 @@ import {
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export const AUTH_QUERY_KEY = ["auth", "me"] as const;
+export const SWITCH_ORGANIZATION_KEY = ["auth", "switch-organization"] as const;
 
 export function useAuth() {
   const queryClient = useQueryClient();
@@ -33,6 +34,7 @@ export function useAuth() {
   }, [authQuery.data, authQuery.isError, setActiveTenant]);
 
   const switchOrgMutation = useMutation({
+    mutationKey: SWITCH_ORGANIZATION_KEY,
     mutationFn: (orgId: string) => switchActiveOrganization(orgId),
     onMutate: () => queryClient.cancelQueries({
       predicate: (query) => query.queryKey[0] !== "auth",

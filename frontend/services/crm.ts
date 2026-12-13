@@ -92,9 +92,9 @@ export function parseCrmApiError(error: unknown, fallback = "Request failed."): 
 
 // --- Lead Sources ---
 
-export function listLeadSources(includeInactive = false): Promise<LeadSource[]> {
+export function listLeadSources(includeInactive = false, signal?: AbortSignal): Promise<LeadSource[]> {
   const qs = buildQueryString({ include_inactive: includeInactive });
-  return apiRequest<LeadSource[]>(`/crm/lead-sources${qs}`);
+  return apiRequest<LeadSource[]>(`/crm/lead-sources${qs}`, signal ? { signal } : undefined);
 }
 
 export function createLeadSource(payload: LeadSourceCreatePayload): Promise<LeadSource> {
