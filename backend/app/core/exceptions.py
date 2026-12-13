@@ -125,7 +125,11 @@ def _sanitize_validation_errors(errors: Any) -> list[dict[str, Any]]:
                     continue
                 if k == "ctx" and isinstance(v, dict):
                     cleaned[k] = {
-                        ck: str(cv) if isinstance(cv, Exception) else cv
+                        ck: (
+                            cv
+                            if isinstance(cv, (str, int, float, bool, type(None)))
+                            else str(cv)
+                        )
                         for ck, cv in v.items()
                     }
                 else:
