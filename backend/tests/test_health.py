@@ -37,9 +37,11 @@ async def test_root_health_probe_returns_ok(async_client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_readiness_probe_ok_when_dependencies_healthy(
+@pytest.mark.parametrize("catalog_present", [True, False])
+async def test_readiness_probe_checks_report_permission_catalog(
     async_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
+    catalog_present: bool,
 ) -> None:
     async def mock_db_ok() -> tuple[bool, str]:
         return True, "ok"
@@ -47,13 +49,20 @@ async def test_readiness_probe_ok_when_dependencies_healthy(
     async def mock_redis_ok() -> tuple[bool, str]:
         return True, "ok"
 
+    async def mock_catalog() -> tuple[bool, str]:
+        return catalog_present, "ok" if catalog_present else "Required permissions missing."
+
     monkeypatch.setattr(health_module, "check_database_connectivity", mock_db_ok)
     monkeypatch.setattr(health_module, "check_redis_connectivity", mock_redis_ok)
+    monkeypatch.setattr(health_module, "check_report_permission_catalog", mock_catalog)
 
     response = await async_client.get("/api/v1/health/ready")
-    assert response.status_code == 200
+    assert response.status_code == (200 if catalog_present else 503)
     payload = response.json()
-    assert payload["status"] == "ok"
+    assert payload["status"] == ("ok" if catalog_present else "degraded")
+    assert payload["checks"]["crm_report_permissions"]["status"] == (
+        "ok" if catalog_present else "unavailable"
+    )
     assert payload["checks"]["database"]["status"] == "ok"
     assert payload["checks"]["redis"]["status"] == "ok"
 

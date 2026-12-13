@@ -126,6 +126,7 @@ jobs:
           alembic upgrade 20261211_0013
           alembic downgrade 20261210_0009
           alembic upgrade head
+          python -m app.scripts.backfill_crm_2d --catalog-only
 
       - name: Start Celery worker
         working-directory: backend

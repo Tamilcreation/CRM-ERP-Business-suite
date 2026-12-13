@@ -319,9 +319,18 @@ CRM_2C_PERMISSIONS: tuple[PermissionSpec, ...] = (
     ),
 )
 
-ALL_PERMISSIONS: tuple[PermissionSpec, ...] = (
+CRM_REPORT_READ = "crm:reports:read"
+CRM_REPORT_EXPORT = "crm:reports:export"
+CRM_2D_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(CRM_REPORT_READ, "crm", "reports", "read", "View scoped CRM reports."),
+    PermissionSpec(CRM_REPORT_EXPORT, "crm", "reports", "export", "Export scoped CRM reports."),
+)
+CRM_2D_PERMISSION_CODES = frozenset(spec.code for spec in CRM_2D_PERMISSIONS)
+
+PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
+ALL_PERMISSIONS = PRE_REPORT_PERMISSIONS + CRM_2D_PERMISSIONS
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
 
@@ -334,6 +343,8 @@ ORG_MEMBER_PERMISSION_CODES: tuple[str, ...] = (
 )
 
 SALES_MANAGER_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
+    CRM_REPORT_READ,
+    CRM_REPORT_EXPORT,
     "crm:leads:read",
     "crm:leads:read_all",
     "crm:leads:create",
@@ -412,6 +423,7 @@ SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
 )
 
 READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
+    CRM_REPORT_READ,
     "crm:leads:read",
     "crm:leads:read_all",
     "crm:accounts:read",

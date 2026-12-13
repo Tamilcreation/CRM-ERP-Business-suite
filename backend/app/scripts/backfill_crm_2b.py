@@ -29,7 +29,7 @@ from app.core.database import set_tenant_context
 from app.core.windows_loop import configure_windows_event_loop
 from app.modules.crm.deals_service import seed_default_pipeline
 from app.modules.organizations.models import Organization, OrganizationStatus
-from app.modules.rbac.catalog import ALL_PERMISSIONS
+from app.modules.rbac.catalog import PRE_REPORT_PERMISSIONS, PermissionSpec
 from app.modules.rbac.models import Permission
 from app.modules.rbac.service import backfill_organization_rbac_2b
 
@@ -86,6 +86,12 @@ async def discover_active_organizations(migration_url: str) -> list[UUID]:
 
 
 async def seed_global_permission_catalog_2b(session: AsyncSession) -> int:
+    return await seed_global_permissions(session, PRE_REPORT_PERMISSIONS)
+
+
+async def seed_global_permissions(
+    session: AsyncSession, specs: tuple[PermissionSpec, ...]
+) -> int:
     """Insert missing permissions and count the rows PostgreSQL actually inserted."""
     stmt = (
         pg_insert(Permission)
@@ -99,7 +105,7 @@ async def seed_global_permission_catalog_2b(session: AsyncSession) -> int:
                     "action": spec.action,
                     "description": spec.description,
                 }
-                for spec in ALL_PERMISSIONS
+                for spec in specs
             ]
         )
         .on_conflict_do_nothing(index_elements=["code"])

@@ -6,6 +6,7 @@ from app.common.schemas import HealthCheckComponent, HealthResponse
 from app.core.config import get_settings
 from app.core.database import check_database_connectivity
 from app.core.redis import check_redis_connectivity
+from app.modules.rbac.service import check_report_permission_catalog
 
 router = APIRouter(prefix="/health", tags=["Health"])
 
@@ -29,12 +30,15 @@ async def liveness_check() -> HealthResponse:
     responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": HealthResponse}},
 )
 async def readiness_check(response: Response) -> HealthResponse:
-    """Verify PostgreSQL and Redis connectivity before accepting traffic."""
+    """Verify connectivity and the report permission catalog before accepting traffic."""
     settings = get_settings()
     db_ok, db_detail = await check_database_connectivity()
     redis_ok, redis_detail = await check_redis_connectivity()
 
-    all_ready = db_ok and redis_ok
+    catalog_ok, catalog_detail = (
+        await check_report_permission_catalog() if db_ok else (False, "Database unavailable.")
+    )
+    all_ready = db_ok and redis_ok and catalog_ok
     if not all_ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
@@ -51,6 +55,10 @@ async def readiness_check(response: Response) -> HealthResponse:
             "redis": HealthCheckComponent(
                 status="ok" if redis_ok else "unavailable",
                 detail=redis_detail,
+            ),
+            "crm_report_permissions": HealthCheckComponent(
+                status="ok" if catalog_ok else "unavailable",
+                detail=catalog_detail,
             ),
         },
     )

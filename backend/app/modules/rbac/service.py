@@ -4,13 +4,21 @@ import uuid
 from uuid import UUID
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import set_tenant_context
-from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.core.database import get_session_factory, set_tenant_context
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 from app.modules.organizations.models import Organization
 from app.modules.rbac.catalog import (
     ALL_PERMISSIONS,
+    CRM_2D_PERMISSION_CODES,
     ORG_ADMIN_PERMISSION_CODES,
     ORG_MEMBER_PERMISSION_CODES,
     READ_ONLY_PERMISSION_CODES,
@@ -25,6 +33,23 @@ from app.modules.rbac.models import (
 )
 from app.modules.rbac.schemas import RoleCreate, RoleRead, RoleUpdate
 from app.modules.users.models import MembershipStatus, OrganizationMembership
+
+
+async def report_permissions_present(session: AsyncSession) -> bool:
+    codes = await session.scalars(
+        select(Permission.code).where(Permission.code.in_(CRM_2D_PERMISSION_CODES))
+    )
+    return CRM_2D_PERMISSION_CODES.issubset(codes)
+
+
+async def check_report_permission_catalog() -> tuple[bool, str]:
+    try:
+        async with get_session_factory()() as session:
+            if await report_permissions_present(session):
+                return True, "ok"
+    except SQLAlchemyError:
+        return False, "Cannot read the CRM report permission catalog."
+    return False, "Required CRM report permissions are missing."
 
 
 async def ensure_permissions_seeded(session: AsyncSession) -> dict[str, Permission]:
@@ -79,6 +104,8 @@ async def bootstrap_organization_roles(
 ) -> tuple[Role, Role]:
     """Create initial tenant-scoped Organization Admin and Member roles with explicit perms."""
     perm_map = await ensure_permissions_seeded(session)
+    if not CRM_2D_PERMISSION_CODES.issubset(perm_map):
+        raise ServiceUnavailableError("CRM report permission catalog is unavailable.")
 
     admin_role = Role(
         tenant_id=tenant_id,
@@ -157,10 +184,13 @@ async def _sync_default_crm_roles(
     *,
     tenant_id: UUID,
     actor_user_id: UUID | None = None,
+    reports_only: bool = False,
 ) -> dict[str, int]:
     """Idempotently ensure default CRM roles exist and hold current catalog grants."""
     await set_tenant_context(session, tenant_id)
     perm_map = await ensure_permissions_seeded(session)
+    if reports_only and not CRM_2D_PERMISSION_CODES.issubset(perm_map):
+        raise ServiceUnavailableError("CRM report permission catalog is unavailable.")
 
     existing_roles = {
         r.slug: r
@@ -202,6 +232,15 @@ async def _sync_default_crm_roles(
     grants_added = 0
     for slug, name, description, codes in default_role_specs:
         role = existing_roles.get(slug)
+        report_codes = tuple(code for code in codes if code in CRM_2D_PERMISSION_CODES)
+        if reports_only and not report_codes:
+            continue
+        if reports_only and role is not None and not role.is_system:
+            raise ConflictError(f"Organization {tenant_id} has a custom role with slug {slug}.")
+        if not reports_only:
+            codes = tuple(code for code in codes if code not in CRM_2D_PERMISSION_CODES)
+        elif role is not None:
+            codes = report_codes
         if role is None:
             role = Role(
                 tenant_id=tenant_id,
@@ -285,6 +324,13 @@ async def backfill_organization_rbac_2c(
         tenant_id=tenant_id,
         actor_user_id=actor_user_id,
     )
+
+
+async def backfill_organization_rbac_2d(
+    session: AsyncSession, *, tenant_id: UUID
+) -> dict[str, int]:
+    """Grant 2D defaults on canonical system roles and provision missing roles."""
+    return await _sync_default_crm_roles(session, tenant_id=tenant_id, reports_only=True)
 
 
 async def get_membership_effective_permissions(
