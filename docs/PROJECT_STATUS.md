@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 13 December 2026 at `8ef8ba2` on `main`. All three jobs passed in [CI run 49100006060](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49100006060).
+Baseline verified on 13 December 2026 at `6708ca4` on `main`. All three jobs passed in [CI run 49109594534](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49109594534).
 
 ## Delivery status
 
@@ -19,7 +19,7 @@ Baseline verified on 13 December 2026 at `8ef8ba2` on `main`. All three jobs pas
 | 2C frontend | DONE | Tasks workspace and timelines on lead, contact, company, and deal details. See [frontend verification](qa/2c-frontend-verification.md). |
 | 2D backend | DONE | Scoped overview, pipeline funnel, lead-source and engagement reports, aggregate CSV, catalog readiness, and the tenant backfill. See [2D backend verification](#2d-backend-verification). |
 | 2D frontend | DONE | Permission-gated Reports at `/crm`, UTC date filters, tenant-scoped overview, funnel, lead-source and engagement panels, and aggregate CSV controls. See [2D frontend verification](qa/2d-frontend-verification.md). |
-| 2E (Sales) | NOT STARTED | Revised architecture plan ready: products, price books, customer pricing with override permissions, deal line items with deal amount sync, versioned quotations with daily UTC expiry, sequential sales orders, and Phase 3 inventory/invoicing handoffs. See [Phase 2E plan](sales/phase2e-plan.md). |
+| 2E (Sales) | NOT STARTED | Finalized architecture plan ready: products, price books, customer pricing with per-product fall-through and override rules, deal line items with deal amount sync, versioned quotations with daily UTC expiry, sequential sales orders, and Phase 3 inventory/invoicing handoffs. See [Phase 2E plan](sales/phase2e-plan.md). |
 | 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
 | 6 through 13 | NOT STARTED | Scope not yet defined in repository plans. |
 
@@ -29,7 +29,7 @@ Baseline verified on 13 December 2026 at `8ef8ba2` on `main`. All three jobs pas
 | --- | --- | --- | --- | --- |
 | 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | Backend and frontend DONE |
 | 2D | CRM Dashboard & Reports | Overview by currency, pipeline stage distribution, lead acquisition and conversion, task and activity metrics, and aggregate CSV ([2D plan](crm/phase2d-plan.md)). | Phase 2A, Phase 2B, Phase 2C | Backend and frontend DONE |
-| 2E | Sales (Catalog, Pricing, Quotes & Orders) | Product catalog, price books and customer pricing (`override_price` rules), deal line items (`crm_deals.amount` sync), versioned quotations (`QT-YYYY-NNNNNN`, Celery UTC expiry), sequential sales orders (`SO-YYYY-NNNNNN`), and Phase 3 inventory/invoicing handoffs ([Phase 2E plan](sales/phase2e-plan.md), [Module roadmap](requirements/module-roadmap.md)). | Phase 2A, Phase 2B | Revised plan ready (`NOT STARTED`) |
+| 2E | Sales (Catalog, Pricing, Quotes & Orders) | Product catalog, price books and customer pricing (`override_price` rules), deal line items (`crm_deals.amount` sync), versioned quotations (`QT-YYYY-NNNNNN`, Celery UTC expiry), sequential sales orders (`SO-YYYY-NNNNNN`), and Phase 3 inventory/invoicing handoffs ([Phase 2E plan](sales/phase2e-plan.md), [Module roadmap](requirements/module-roadmap.md)). | Phase 2A, Phase 2B | Finalized plan ready (`NOT STARTED`) |
 | 3 | Supply Chain & Core Financials | Inventory (stock ledger, warehouses, stock transfers, reservations, low-stock alerts), Procurement (suppliers, requisitions, POs, GRN), Finance & Accounting (COA, double-entry GL, AR/AP, tax, invoicing, reports) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 2 | NOT STARTED |
 | 4 | Operations, People & Delivery | HRMS (employees, departments, leave, attendance, payroll foundations), Projects (workspaces, tasks, timesheets, billable utilization), Manufacturing (multi-level BOMs, work orders, production scheduling, shop-floor consumption) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 3 | NOT STARTED |
 | 5 | Intelligence, Mobility & Industry Extensions | AI Assistant (document extraction, NL BI queries, agent workflows), Advanced Analytics (forecasting, cohort/margin analysis, custom reports), Flutter/Dart Mobile App, Industry Extension Packs ([Module roadmap](requirements/module-roadmap.md)). | Phase 2, Phase 3, Phase 4 | NOT STARTED |
