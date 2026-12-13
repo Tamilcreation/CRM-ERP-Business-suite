@@ -272,3 +272,78 @@ class PriceBookDetailRead(PriceBookRead):
     """Price book detail including active entries."""
 
     entries: list[PriceBookEntryRead] = Field(default_factory=list)
+
+
+# --- Deal Line Items ---
+
+
+class DealLineCreate(BaseSchema):
+    """Add a commercial product line to an open CRM deal."""
+
+    deal_expected_version: int = Field(ge=1)
+    product_id: UUID
+    price_book_id: UUID | None = None
+    description: str | None = Field(default=None, max_length=500)
+    quantity: QuantityDecimal = Decimal("1.0000")
+    unit_price: UnitPriceDecimal | None = None
+    discount_pct: DiscountPctDecimal = Decimal("0.00")
+    currency: str | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def check_optional_currency(cls, value: str | None) -> str | None:
+        return validate_iso_currency(value)
+
+
+class DealLineUpdate(BaseSchema):
+    """Edit an existing CRM deal line item using explicit field semantics."""
+
+    deal_expected_version: int = Field(ge=1)
+    product_id: Annotated[UUID | None, AfterValidator(_reject_explicit_null)] = None
+    price_book_id: UUID | None = None
+    description: str | None = Field(default=None, max_length=500)
+    quantity: Annotated[QuantityDecimal | None, AfterValidator(_reject_explicit_null)] = None
+    unit_price: UnitPriceDecimal | None = None
+    discount_pct: Annotated[
+        DiscountPctDecimal | None, AfterValidator(_reject_explicit_null)
+    ] = None
+
+
+class DealLineRead(BaseSchema):
+    """Synchronized CRM deal line representation."""
+
+    id: UUID
+    deal_id: UUID
+    product_id: UUID
+    product_sku: str | None = None
+    product_name: str | None = None
+    price_book_entry_id: UUID | None
+    line_number: int
+    description: str | None
+    quantity: QuantityDecimal
+    unit_price: UnitPriceDecimal
+    discount_pct: DiscountPctDecimal
+    line_total: MoneyDecimal
+    currency: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class DealLinesCollectionRead(BaseSchema):
+    """Deal line collection paired with current deal version and synced amount."""
+
+    deal_id: UUID
+    deal_version: int
+    currency: str
+    deal_amount: MoneyDecimal
+    items: list[DealLineRead]
+
+
+class DealLineMutationRead(BaseSchema):
+    """Single deal line create/update response carrying updated deal sync metadata."""
+
+    line: DealLineRead
+    deal_id: UUID
+    deal_version: int
+    currency: str
+    deal_amount: MoneyDecimal

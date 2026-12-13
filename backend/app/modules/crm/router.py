@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.schemas import PaginatedMeta, PaginatedResponse
 from app.core.database import get_db_session
-from app.core.exceptions import AppError
+from app.core.exceptions import AppError, ForbiddenError
 from app.core.security import require_csrf_protection
 from app.modules.authentication.dependencies import (
     TenantPrincipalContext,
@@ -144,8 +144,28 @@ from app.modules.crm.task_service import (
     update_task,
 )
 from app.modules.crm.timeline_service import list_timeline
+from app.modules.sales.deal_lines_service import (
+    add_deal_line,
+    delete_deal_line,
+    list_deal_lines,
+    update_deal_line,
+)
+from app.modules.sales.schemas import (
+    DealLineCreate,
+    DealLineMutationRead,
+    DealLinesCollectionRead,
+    DealLineUpdate,
+)
 
 router = APIRouter(prefix="/crm", tags=["CRM"])
+
+
+async def _require_deal_lines_write(
+    principal: TenantPrincipalContext = Depends(require_permission("crm:deals:update")),
+) -> TenantPrincipalContext:
+    if "sales:products:read" not in principal.permissions:
+        raise ForbiddenError("Missing permission: sales:products:read")
+    return principal
 
 
 # --- Lead Sources ---
@@ -1132,6 +1152,87 @@ async def post_reopen_deal(
         db, principal=principal, deal_id=deal_id, payload=payload, request=request
     )
     result = DealRead.model_validate(row)
+    await db.commit()
+    return result
+
+
+@router.get("/deals/{deal_id}/lines", response_model=DealLinesCollectionRead)
+async def get_deal_lines(
+    deal_id: UUID,
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("crm:deals:read", "crm:deals:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealLinesCollectionRead:
+    return await list_deal_lines(db, principal=principal, deal_id=deal_id)
+
+
+@router.post(
+    "/deals/{deal_id}/lines",
+    response_model=DealLineMutationRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_deal_line(
+    deal_id: UUID,
+    payload: DealLineCreate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(_require_deal_lines_write),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealLineMutationRead:
+    result = await add_deal_line(
+        db, principal=principal, deal_id=deal_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.patch(
+    "/deals/{deal_id}/lines/{line_id}",
+    response_model=DealLineMutationRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_deal_line(
+    deal_id: UUID,
+    line_id: UUID,
+    payload: DealLineUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(_require_deal_lines_write),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealLineMutationRead:
+    result = await update_deal_line(
+        db,
+        principal=principal,
+        deal_id=deal_id,
+        line_id=line_id,
+        payload=payload,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/deals/{deal_id}/lines/{line_id}",
+    response_model=DealLinesCollectionRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_deal_line(
+    deal_id: UUID,
+    line_id: UUID,
+    request: Request,
+    deal_expected_version: int = Query(..., ge=1),
+    principal: TenantPrincipalContext = Depends(_require_deal_lines_write),
+    db: AsyncSession = Depends(get_db_session),
+) -> DealLinesCollectionRead:
+    result = await delete_deal_line(
+        db,
+        principal=principal,
+        deal_id=deal_id,
+        line_id=line_id,
+        deal_expected_version=deal_expected_version,
+        request=request,
+    )
     await db.commit()
     return result
 

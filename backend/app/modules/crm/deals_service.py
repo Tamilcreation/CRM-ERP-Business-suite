@@ -53,6 +53,7 @@ from app.modules.crm.schemas import (
 )
 from app.modules.crm.task_service import auto_cancel_open_tasks_for_parent
 from app.modules.crm.visibility import apply_crm_visibility_filter
+from app.modules.sales.models import SalesDealLine
 
 _RANK_STEP = Decimal("1000.0000000000")
 _MIN_RANK_GAP = Decimal("0.0001000000")
@@ -1241,6 +1242,26 @@ async def update_deal(
             "Cannot change stage via PATCH without a pipeline transfer; "
             "use /move-stage, /close, or /reopen."
         )
+
+    if {"amount", "currency"}.intersection(changed_fields):
+        active_line_count = int(
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(SalesDealLine)
+                    .where(
+                        SalesDealLine.tenant_id == tenant_id,
+                        SalesDealLine.deal_id == deal.id,
+                        SalesDealLine.deleted_at.is_(None),
+                    )
+                )
+            ).scalar_one()
+        )
+        if active_line_count > 0:
+            raise ConflictError(
+                "Deal amount and currency are managed by active deal line items; "
+                "edit or remove the line items instead."
+            )
 
     next_account_id = payload.account_id if "account_id" in fields_set else deal.account_id
     next_contact_id = (
