@@ -1,0 +1,85 @@
+name: CRM report performance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/crm-report-performance.yml"
+      - "backend/app/modules/crm/**"
+      - "backend/tests/integration/test_crm_2d_performance.py"
+      - "backend/migrations/**"
+
+jobs:
+  report-performance:
+    name: CRM report performance (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: business_suite
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-ephemeral-bootstrap-pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d business_suite"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APP_ENV: test
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: business_suite
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ci-ephemeral-bootstrap-pw
+      MIGRATION_DB_USER: db_migrator
+      MIGRATION_DB_PASSWORD: ci-ephemeral-migrator-pw
+      APP_DB_USER: app_runtime
+      APP_DB_PASSWORD: ci-ephemeral-runtime-pw
+      REDIS_URL: redis://127.0.0.1:6379/0
+      RUN_CRM_REPORT_PERFORMANCE: "1"
+      CRM_REPORT_PERFORMANCE_OUTPUT: crm-report-performance.txt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install backend and PostgreSQL client
+        working-directory: backend
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client
+          python -m pip install -e ".[dev]"
+      - name: Initialize database
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGPASSWORD="$POSTGRES_PASSWORD" \
+            bash database/schemas/001_init_roles.sh
+          cd backend
+          alembic upgrade head
+          python -m app.scripts.backfill_crm_2d --catalog-only
+      - name: Measure report latency and PostgreSQL execution plans
+        working-directory: backend
+        run: pytest -s -v tests/integration/test_crm_2d_performance.py
+      - name: Upload latency and EXPLAIN (ANALYZE, BUFFERS)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crm-report-performance
+          path: backend/crm-report-performance.txt
+          if-no-files-found: error
