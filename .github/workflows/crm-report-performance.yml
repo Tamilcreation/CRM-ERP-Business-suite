@@ -73,6 +73,7 @@ jobs:
           cd backend
           alembic upgrade head
           python -m app.scripts.backfill_crm_2d --catalog-only
+          python -m app.scripts.backfill_sales_2e --catalog-only
       - name: Measure report latency and PostgreSQL execution plans
         working-directory: backend
         run: pytest -s -v tests/integration/test_crm_2d_performance.py

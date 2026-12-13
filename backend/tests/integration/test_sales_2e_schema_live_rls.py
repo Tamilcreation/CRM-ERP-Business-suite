@@ -167,7 +167,7 @@ async def test_sales_2e_composite_fks_checks_and_partial_unique_indexes(crm_2c_l
             name="Open",
             slug="open",
             position=1,
-            probability=10,
+            probability_pct=10,
         )
         pbe_a = SalesPriceBookEntry(
             tenant_id=tenant_a,
