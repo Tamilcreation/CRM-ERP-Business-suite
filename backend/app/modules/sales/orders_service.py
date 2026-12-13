@@ -1309,7 +1309,7 @@ async def handoff_order_invoice(
         session,
         tenant_id=tenant_id,
         actor_user_id=principal.user_id,
-        scope=f"sales.orders.handoff_invoice:{order_id}",
+        scope=f"sales.orders.handoff:{order_id}",
         raw_key=idempotency_key,
         payload={"order_id": str(order_id), "expected_version": expected_version},
     )

@@ -406,7 +406,7 @@ async def remove_price_book_entry(
 async def get_resolved_price(
     product_id: UUID,
     currency: str = Query(min_length=3, max_length=3),
-    quantity: Decimal = Query(default=Decimal("1.0000"), gt=0, le=Decimal("1000000.0000")),
+    quantity: Decimal = Query(default=Decimal("1.0000"), gt=0, le=1_000_000),
     account_id: UUID | None = None,
     price_book_id: UUID | None = None,
     principal: TenantPrincipalContext = Depends(require_pricing_read_permissions),
