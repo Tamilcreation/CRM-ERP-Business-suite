@@ -13,6 +13,7 @@ from app.core.security import require_csrf_protection
 from app.modules.authentication.dependencies import (
     TenantPrincipalContext,
     require_active_organization,
+    require_any_permission,
     require_permission,
 )
 from app.modules.sales.catalog_service import (
@@ -30,8 +31,23 @@ from app.modules.sales.catalog_service import (
     update_price_book_entry,
     update_product,
 )
-from app.modules.sales.models import ProductType
+from app.modules.sales.models import ProductType, QuotationStatus
 from app.modules.sales.pricing import resolve_product_price
+from app.modules.sales.quotations_service import (
+    accept_quotation,
+    add_quotation_line,
+    cancel_quotation,
+    create_quotation,
+    delete_quotation,
+    delete_quotation_line,
+    get_quotation_detail,
+    list_quotations,
+    reject_quotation,
+    revise_quotation,
+    send_quotation,
+    update_quotation,
+    update_quotation_line,
+)
 from app.modules.sales.schemas import (
     PriceBookCreate,
     PriceBookDetailRead,
@@ -44,6 +60,15 @@ from app.modules.sales.schemas import (
     ProductCreate,
     ProductRead,
     ProductUpdate,
+    QuotationCreate,
+    QuotationDetailRead,
+    QuotationLineInput,
+    QuotationLineUpdate,
+    QuotationRead,
+    QuotationRejectRequest,
+    QuotationReviseRequest,
+    QuotationUpdate,
+    QuotationVersionActionRequest,
 )
 
 router = APIRouter(prefix="/sales", tags=["Sales"])
@@ -369,3 +394,293 @@ async def get_resolved_price(
         unit_price=resolved.resolved_unit_price,
         max_discount_pct=resolved.max_discount_pct,
     )
+
+
+# --- Quotations ---
+
+
+@router.get("/quotations", response_model=PaginatedResponse[QuotationRead])
+async def get_quotations(
+    status_filter: QuotationStatus | None = Query(default=None, alias="status"),
+    account_id: UUID | None = None,
+    deal_id: UUID | None = None,
+    owner_membership_id: UUID | None = None,
+    unassigned: bool = False,
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("sales:quotations:read", "sales:quotations:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> PaginatedResponse[QuotationRead]:
+    items, total = await list_quotations(
+        db,
+        principal=principal,
+        status_filter=status_filter,
+        account_id=account_id,
+        deal_id=deal_id,
+        owner_membership_id=owner_membership_id,
+        unassigned=unassigned,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+    return PaginatedResponse(
+        items=items,
+        meta=PaginatedMeta(total=total, limit=limit, offset=offset),
+    )
+
+
+@router.post(
+    "/quotations",
+    response_model=QuotationDetailRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_quotation(
+    payload: QuotationCreate,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:create")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await create_quotation(
+        db,
+        principal=principal,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.get("/quotations/{quotation_id}", response_model=QuotationDetailRead)
+async def get_single_quotation(
+    quotation_id: UUID,
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("sales:quotations:read", "sales:quotations:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    return await get_quotation_detail(db, principal=principal, quotation_id=quotation_id)
+
+
+@router.patch(
+    "/quotations/{quotation_id}",
+    response_model=QuotationDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_quotation(
+    quotation_id: UUID,
+    payload: QuotationUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await update_quotation(
+        db, principal=principal, quotation_id=quotation_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/quotations/{quotation_id}/lines",
+    response_model=QuotationDetailRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_quotation_line(
+    quotation_id: UUID,
+    payload: QuotationLineInput,
+    request: Request,
+    expected_version: int = Query(..., ge=1),
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await add_quotation_line(
+        db,
+        principal=principal,
+        quotation_id=quotation_id,
+        expected_version=expected_version,
+        payload=payload,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.patch(
+    "/quotations/{quotation_id}/lines/{line_id}",
+    response_model=QuotationDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_quotation_line(
+    quotation_id: UUID,
+    line_id: UUID,
+    payload: QuotationLineUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await update_quotation_line(
+        db,
+        principal=principal,
+        quotation_id=quotation_id,
+        line_id=line_id,
+        payload=payload,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/quotations/{quotation_id}/lines/{line_id}",
+    response_model=QuotationDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_quotation_line(
+    quotation_id: UUID,
+    line_id: UUID,
+    request: Request,
+    expected_version: int = Query(..., ge=1),
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await delete_quotation_line(
+        db,
+        principal=principal,
+        quotation_id=quotation_id,
+        line_id=line_id,
+        expected_version=expected_version,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/quotations/{quotation_id}/send",
+    response_model=QuotationDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_send_quotation(
+    quotation_id: UUID,
+    payload: QuotationVersionActionRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:send")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await send_quotation(
+        db,
+        principal=principal,
+        quotation_id=quotation_id,
+        expected_version=payload.expected_version,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/quotations/{quotation_id}/accept",
+    response_model=QuotationDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_accept_quotation(
+    quotation_id: UUID,
+    payload: QuotationVersionActionRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:accept")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await accept_quotation(
+        db,
+        principal=principal,
+        quotation_id=quotation_id,
+        expected_version=payload.expected_version,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/quotations/{quotation_id}/reject",
+    response_model=QuotationDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_reject_quotation(
+    quotation_id: UUID,
+    payload: QuotationRejectRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:reject")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await reject_quotation(
+        db, principal=principal, quotation_id=quotation_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/quotations/{quotation_id}/revise",
+    response_model=QuotationDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_revise_quotation(
+    quotation_id: UUID,
+    payload: QuotationReviseRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await revise_quotation(
+        db, principal=principal, quotation_id=quotation_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/quotations/{quotation_id}/cancel",
+    response_model=QuotationDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_cancel_quotation(
+    quotation_id: UUID,
+    payload: QuotationVersionActionRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:reject")),
+    db: AsyncSession = Depends(get_db_session),
+) -> QuotationDetailRead:
+    result = await cancel_quotation(
+        db,
+        principal=principal,
+        quotation_id=quotation_id,
+        expected_version=payload.expected_version,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/quotations/{quotation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_quotation(
+    quotation_id: UUID,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:quotations:delete")),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_quotation(db, principal=principal, quotation_id=quotation_id, request=request)
+    await db.commit()

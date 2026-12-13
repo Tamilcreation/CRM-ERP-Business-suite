@@ -347,3 +347,169 @@ class DealLineMutationRead(BaseSchema):
     deal_version: int
     currency: str
     deal_amount: MoneyDecimal
+
+
+# --- Quotations ---
+
+
+class QuotationLineInput(BaseSchema):
+    """Input line for creating or adding a draft quotation line."""
+
+    product_id: UUID
+    description: str | None = Field(default=None, max_length=10000)
+    quantity: QuantityDecimal = Decimal("1.0000")
+    unit_price: UnitPriceDecimal | None = None
+    discount_pct: DiscountPctDecimal = Decimal("0.00")
+    price_book_id: UUID | None = None
+
+
+class QuotationLineUpdate(BaseSchema):
+    """Update a draft quotation line using explicit `model_fields_set` semantics."""
+
+    expected_version: int = Field(ge=1)
+    product_id: Annotated[UUID | None, AfterValidator(_reject_explicit_null)] = None
+    description: str | None = Field(default=None, max_length=10000)
+    quantity: Annotated[QuantityDecimal | None, AfterValidator(_reject_explicit_null)] = None
+    unit_price: UnitPriceDecimal | None = None
+    discount_pct: Annotated[
+        DiscountPctDecimal | None, AfterValidator(_reject_explicit_null)
+    ] = None
+    price_book_id: UUID | None = None
+
+
+class QuotationCreate(BaseSchema):
+    """Create a draft quotation (optionally copying active deal lines without re-pricing)."""
+
+    account_id: UUID
+    deal_id: UUID | None = None
+    contact_id: UUID | None = None
+    owner_membership_id: UUID | None = None
+    price_book_id: UUID | None = None
+    currency: str | None = None
+    valid_until: date | None = None
+    notes: str | None = Field(default=None, max_length=10000)
+    terms_text: str | None = Field(default=None, max_length=10000)
+    copy_deal_lines: bool = True
+    lines: list[QuotationLineInput] | None = Field(default=None, max_length=200)
+
+    @field_validator("currency")
+    @classmethod
+    def check_optional_currency(cls, value: str | None) -> str | None:
+        return validate_iso_currency(value)
+
+
+class QuotationUpdate(BaseSchema):
+    """Update header fields on a draft quotation."""
+
+    expected_version: int = Field(ge=1)
+    account_id: Annotated[UUID | None, AfterValidator(_reject_explicit_null)] = None
+    deal_id: UUID | None = None
+    contact_id: UUID | None = None
+    price_book_id: UUID | None = None
+    currency: Annotated[str | None, AfterValidator(_reject_explicit_null)] = None
+    valid_until: date | None = None
+    notes: str | None = Field(default=None, max_length=10000)
+    terms_text: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("currency")
+    @classmethod
+    def check_optional_currency(cls, value: str | None) -> str | None:
+        return validate_iso_currency(value)
+
+
+class QuotationVersionActionRequest(BaseSchema):
+    """Version-guarded lifecycle transition request (`/send`, `/accept`, `/cancel`)."""
+
+    expected_version: int = Field(ge=1)
+
+
+class QuotationRejectRequest(BaseSchema):
+    """Reject a sent quotation with mandatory reason."""
+
+    expected_version: int = Field(ge=1)
+    rejection_reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("rejection_reason")
+    @classmethod
+    def check_reason(cls, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 3:
+            raise ValueError("rejection_reason must be at least 3 non-whitespace characters.")
+        return trimmed
+
+
+class QuotationReviseRequest(BaseSchema):
+    """Create a new editable draft revision from a sent, rejected, or expired quotation."""
+
+    expected_version: int = Field(ge=1)
+    valid_until: date | None = None
+    terms_text: str | None = Field(default=None, max_length=10000)
+
+
+class QuotationLineRead(BaseSchema):
+    """Quotation snapshot line item."""
+
+    id: UUID
+    quotation_version_id: UUID
+    product_id: UUID | None
+    price_book_entry_id: UUID | None
+    line_number: int
+    sku_snapshot: str | None
+    name_snapshot: str
+    description_snapshot: str | None
+    unit_of_measure: str
+    quantity: QuantityDecimal
+    unit_price: UnitPriceDecimal
+    discount_pct: DiscountPctDecimal
+    line_total: MoneyDecimal
+    currency: str
+
+
+class QuotationVersionSummaryRead(BaseSchema):
+    """Revision summary metadata."""
+
+    id: UUID
+    version_number: int
+    status: str
+    currency: str
+    subtotal_amount: MoneyDecimal
+    discount_total: MoneyDecimal
+    grand_total: MoneyDecimal
+    terms_text: str | None
+    issued_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class QuotationRead(BaseSchema):
+    """Quotation header paired with current version monetary totals."""
+
+    id: UUID
+    quote_number: str
+    deal_id: UUID | None
+    account_id: UUID
+    contact_id: UUID | None
+    owner_membership_id: UUID | None
+    price_book_id: UUID | None
+    status: str
+    current_version_number: int
+    currency: str
+    valid_until: date | None
+    subtotal_amount: MoneyDecimal
+    discount_total: MoneyDecimal
+    grand_total: MoneyDecimal
+    sent_at: datetime | None
+    accepted_at: datetime | None
+    rejected_at: datetime | None
+    rejection_reason: str | None
+    notes: str | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class QuotationDetailRead(QuotationRead):
+    """Detailed quotation including version history and current revision lines."""
+
+    versions: list[QuotationVersionSummaryRead] = Field(default_factory=list)
+    lines: list[QuotationLineRead] = Field(default_factory=list)

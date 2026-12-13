@@ -1,6 +1,7 @@
 """Celery application configuration backed by Redis for async ERP & AI workloads."""
 
 from celery import Celery
+from celery.schedules import crontab
 
 from app.core.config import get_settings
 
@@ -28,7 +29,11 @@ def create_celery_app() -> Celery:
             "cleanup-expired-idempotency-keys-hourly": {
                 "task": "business_suite.crm.cleanup_expired_idempotency_keys",
                 "schedule": 3600.0,
-            }
+            },
+            "expire-overdue-sales-quotations-daily-utc": {
+                "task": "business_suite.sales.expire_overdue_quotations",
+                "schedule": crontab(minute=5, hour=0),
+            },
         },
     )
     return celery
