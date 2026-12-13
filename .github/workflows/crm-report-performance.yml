@@ -50,6 +50,8 @@ jobs:
       MIGRATION_DB_PASSWORD: ci-ephemeral-migrator-pw
       APP_DB_USER: app_runtime
       APP_DB_PASSWORD: ci-ephemeral-runtime-pw
+      TENANT_DISCOVERY_DB_USER: tenant_discovery
+      TENANT_DISCOVERY_DB_PASSWORD: ci-ephemeral-discovery-pw
       REDIS_URL: redis://127.0.0.1:6379/0
       RUN_CRM_REPORT_PERFORMANCE: "1"
       CRM_REPORT_PERFORMANCE_OUTPUT: crm-report-performance.txt
@@ -72,6 +74,9 @@ jobs:
             bash database/schemas/001_init_roles.sh
           cd backend
           alembic upgrade head
+          PGHOST=127.0.0.1 PGPORT=5432 PGPASSWORD="$POSTGRES_PASSWORD" \
+            psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+            -f ../scripts/provision-tenant-discovery.sql
           python -m app.scripts.backfill_crm_2d --catalog-only
           python -m app.scripts.backfill_sales_2e --catalog-only
       - name: Measure report latency and PostgreSQL execution plans

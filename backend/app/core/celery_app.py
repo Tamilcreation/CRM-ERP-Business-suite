@@ -27,11 +27,11 @@ def create_celery_app() -> Celery:
         task_default_queue="default",
         beat_schedule={
             "cleanup-expired-idempotency-keys-hourly": {
-                "task": "business_suite.crm.cleanup_expired_idempotency_keys",
+                "task": "crm.dispatch_cleanup_expired_idempotency_keys",
                 "schedule": 3600.0,
             },
             "expire-overdue-sales-quotations-daily-utc": {
-                "task": "business_suite.sales.expire_overdue_quotations",
+                "task": "sales.dispatch_expire_overdue_quotations",
                 "schedule": crontab(minute=5, hour=0),
             },
         },

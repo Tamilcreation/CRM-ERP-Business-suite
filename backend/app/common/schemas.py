@@ -31,6 +31,8 @@ class HealthCheckComponent(BaseModel):
 
     status: Literal["ok", "unavailable"]
     detail: str
+    configured: bool | None = None
+    reachable: bool | None = None
 
 
 class HealthResponse(BaseModel):

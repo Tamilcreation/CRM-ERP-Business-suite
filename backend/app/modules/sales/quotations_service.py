@@ -1548,29 +1548,49 @@ async def expire_all_overdue_quotations(
     session_factory: object,
     *,
     today_utc: date | None = None,
+    tenant_ids: tuple[UUID, ...] | list[UUID] | None = None,
 ) -> dict[str, int]:
-    """Expire overdue sent quotations across all accessible active tenants cleanly."""
+    """Expire overdue sent quotations across provided active tenants (isolating failures)."""
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
     maker: async_sessionmaker[AsyncSession] = session_factory  # type: ignore[assignment]
-    async with maker() as probe:
-        tenant_ids = list(
-            (
-                await probe.scalars(
-                    select(Organization.id)
-                    .where(
-                        Organization.status == OrganizationStatus.ACTIVE.value,
-                        Organization.deleted_at.is_(None),
-                    )
-                    .order_by(Organization.id.asc())
+    if tenant_ids is None:
+        async with maker() as probe:
+            bind = probe.get_bind()
+            if bind.dialect.name == "postgresql":
+                raise RuntimeError(
+                    "Cross-tenant quotation expiry requires tenant_ids from the "
+                    "tenant_discovery Celery dispatcher on PostgreSQL."
                 )
-            ).all()
-        )
+            resolved_ids = list(
+                (
+                    await probe.scalars(
+                        select(Organization.id)
+                        .where(
+                            Organization.status == OrganizationStatus.ACTIVE.value,
+                            Organization.deleted_at.is_(None),
+                        )
+                        .order_by(Organization.id.asc())
+                    )
+                ).all()
+            )
+    else:
+        resolved_ids = list(tenant_ids)
 
     expired_total = 0
-    for tid in tenant_ids:
-        async with maker.begin() as tenant_session:
-            expired_total += await expire_overdue_quotations_for_tenant(
-                tenant_session, tenant_id=tid, today_utc=today_utc
-            )
-    return {"organizations_processed": len(tenant_ids), "expired": expired_total}
+    processed = 0
+    failed = 0
+    for tid in resolved_ids:
+        try:
+            async with maker.begin() as tenant_session:
+                expired_total += await expire_overdue_quotations_for_tenant(
+                    tenant_session, tenant_id=tid, today_utc=today_utc
+                )
+            processed += 1
+        except Exception:
+            failed += 1
+    return {
+        "organizations_processed": processed,
+        "organizations_failed": failed,
+        "expired": expired_total,
+    }

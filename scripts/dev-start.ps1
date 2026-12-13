@@ -62,6 +62,24 @@ try {
         exit $LASTEXITCODE
     }
 
+    $DiscoveryCheckCode = @'
+import asyncio
+from app.core.windows_loop import configure_windows_event_loop
+configure_windows_event_loop()
+from app.core.database import check_tenant_discovery_connectivity
+ok, configured, reachable, detail = asyncio.run(check_tenant_discovery_connectivity())
+if ok:
+    print("OK:" + detail)
+else:
+    print("WARN:" + detail)
+'@
+    $DiscoveryStatus = ($DiscoveryCheckCode | & $VenvPython - 2>$null | Select-Object -Last 1)
+    if ($DiscoveryStatus -like "OK:*") {
+        Write-Host "[OK] tenant_discovery role is provisioned and reachable." -ForegroundColor Green
+    } else {
+        Write-Warning "tenant_discovery role is not yet provisioned/reachable ($DiscoveryStatus). Run once as bootstrap admin: powershell -ExecutionPolicy Bypass -File scripts/provision-tenant-discovery.ps1"
+    }
+
     $BackendHost = if ($env:BACKEND_HOST) { $env:BACKEND_HOST } else { "127.0.0.1" }
     $BackendPort = if ($env:BACKEND_PORT) { $env:BACKEND_PORT } else { "8000" }
 

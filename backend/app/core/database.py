@@ -5,12 +5,14 @@ from functools import lru_cache
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
@@ -140,6 +142,51 @@ async def check_database_connectivity(session: AsyncSession | None = None) -> tu
         return True, "ok"
     except Exception as exc:
         return False, _sanitize_db_error_detail(exc)
+
+
+async def check_tenant_discovery_connectivity() -> tuple[bool, bool, bool, str]:
+    """Check non-secret configuration and connectivity of the `tenant_discovery` role."""
+    settings = get_settings()
+    username = settings.TENANT_DISCOVERY_DB_USER.strip()
+    password = settings.TENANT_DISCOVERY_DB_PASSWORD.get_secret_value()
+    configured = bool(username and password and "replace-with" not in password)
+    if not configured:
+        return False, False, False, "configured=false, reachable=false"
+
+    url = URL.create(
+        drivername="postgresql+psycopg",
+        username=username,
+        password=password,
+        host=settings.POSTGRES_HOST,
+        port=settings.POSTGRES_PORT,
+        database=settings.POSTGRES_DB,
+    )
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+            has_priv = bool(
+                await conn.scalar(
+                    text(
+                        "SELECT to_regclass('public.organizations') IS NOT NULL "
+                        "AND has_column_privilege('tenant_discovery', "
+                        "'public.organizations', 'id', 'SELECT')"
+                    )
+                )
+            )
+            if not has_priv:
+                return (
+                    False,
+                    True,
+                    False,
+                    "configured=true, reachable=false (missing organizations column grant)",
+                )
+        return True, True, True, "configured=true, reachable=true"
+    except Exception as exc:
+        detail = _sanitize_db_error_detail(exc)
+        return False, True, False, f"configured=true, reachable=false ({detail})"
+    finally:
+        await engine.dispose()
 
 
 async def dispose_database_engine() -> None:

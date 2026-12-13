@@ -174,6 +174,8 @@ async def cleanup_expired_idempotency_keys_for_tenant(
     now: datetime | None = None,
 ) -> int:
     """Delete expired idempotency keys for a single tenant under FORCE RLS."""
+    from app.modules.audit.service import record_audit_event
+
     await set_tenant_context(session, tenant_id)
     cutoff = now or datetime.now(UTC)
     result = await session.execute(
@@ -182,4 +184,17 @@ async def cleanup_expired_idempotency_keys_for_tenant(
             IdempotencyKey.expires_at < cutoff,
         )
     )
-    return int(result.rowcount or 0)  # type: ignore[attr-defined]
+    deleted = int(result.rowcount or 0)  # type: ignore[attr-defined]
+    if deleted > 0:
+        await record_audit_event(
+            session,
+            tenant_id=tenant_id,
+            action="system.idempotency_keys.cleaned_up",
+            resource_type="idempotency_key",
+            resource_id=str(tenant_id),
+            actor_user_id=None,
+            actor_membership_id=None,
+            request=None,
+            metadata={"deleted_count": deleted, "cutoff_utc": cutoff.isoformat()},
+        )
+    return deleted

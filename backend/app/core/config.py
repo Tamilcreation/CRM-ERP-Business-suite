@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     INVITATION_EXPIRE_HOURS: int = 72
     PASSWORD_MIN_LENGTH: int = 12
 
-    # PostgreSQL + pgvector (Runtime vs Migration role separation)
+    # PostgreSQL + pgvector (Runtime vs Migration vs Read-Only Tenant Discovery role separation)
     POSTGRES_HOST: str = "localhost"
     POSTGRES_PORT: int = 5432
     POSTGRES_DB: str = "business_suite"
@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     APP_DB_PASSWORD: SecretStr = Field(default=SecretStr(""))
     MIGRATION_DB_USER: str = "db_migrator"
     MIGRATION_DB_PASSWORD: SecretStr = Field(default=SecretStr(""))
+    TENANT_DISCOVERY_DB_USER: str = "tenant_discovery"
+    TENANT_DISCOVERY_DB_PASSWORD: SecretStr = Field(default=SecretStr(""))
     DATABASE_URL: SecretStr | None = None
     MIGRATION_DATABASE_URL: SecretStr | None = None
     DB_POOL_SIZE: int = 10

@@ -64,3 +64,25 @@ Or use the backend virtual environment:
 cd backend
 .\.venv\Scripts\python.exe -c "import redis; print(redis.Redis.from_url('redis://localhost:6379/0').ping())"
 ```
+
+## 5. Provisioning `tenant_discovery` & Deployment Order
+
+Celery Beat dispatches per-tenant quotation expiry (`sales.expire_overdue_quotations_for_tenant`) and idempotency cleanup (`crm.cleanup_expired_idempotency_keys_for_tenant`) by discovering active organizations via the dedicated read-only `tenant_discovery` PostgreSQL role (`NOSUPERUSER`, `BYPASSRLS`, `default_transaction_read_only = on`, granted `SELECT (id, status, deleted_at)` on `public.organizations` only).
+
+### Local / Existing Database Provisioning (Run Once)
+
+Ensure `.env` defines strong passwords for `POSTGRES_PASSWORD` (bootstrap admin) and `TENANT_DISCOVERY_DB_PASSWORD`, then run from the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/provision-tenant-discovery.ps1
+```
+
+This runs [provision-tenant-discovery.sql](../../scripts/provision-tenant-discovery.sql) using your bootstrap admin credentials without modifying Alembic migrations (`0001`–`0014`) or `app_runtime` privileges, and never prints passwords.
+
+### Production / Staging Deployment Order
+
+1. **Provision role (bootstrap admin):** Initialize roles on fresh databases (`database/schemas/001_init_roles.sh`) or run `scripts/provision-tenant-discovery.ps1` / `scripts/provision-tenant-discovery.sql` on existing databases.
+2. **Migrate (`db_migrator`):** Run `alembic upgrade head`. *(On brand-new databases where `organizations` did not exist before step 2, re-run `scripts/provision-tenant-discovery.sql` immediately after migrating so `SELECT (id, status, deleted_at) ON public.organizations` is granted.)*
+3. **Seed permission catalog:** `python -m app.scripts.backfill_sales_2e --catalog-only`
+4. **Deploy:** Start FastAPI and Celery Beat/workers.
+5. **Backfill active tenants:** `python -m app.scripts.backfill_sales_2e --all-orgs`

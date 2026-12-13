@@ -456,15 +456,25 @@ async def test_quotation_ownership_visibility_permissions_and_celery_expiry(
         assert (await rep_a.get(f"/api/v1/sales/quotations/{linked_q_id}")).status_code == 404
 
         # Verify Celery Beat schedule & idempotent expiration with system actor (actor_user_id=None)
-        assert "business_suite.sales.expire_overdue_quotations" in celery_app.tasks
+        assert "sales.expire_overdue_quotations_for_tenant" in celery_app.tasks
+        assert "sales.dispatch_expire_overdue_quotations" in celery_app.tasks
         assert (
-            "expire-overdue-sales-quotations-daily-utc" in celery_app.conf.beat_schedule
+            celery_app.conf.beat_schedule["expire-overdue-sales-quotations-daily-utc"]["task"]
+            == "sales.dispatch_expire_overdue_quotations"
         )
 
         first_run = await expire_all_overdue_quotations(factory)
-        assert first_run == {"organizations_processed": 1, "expired": 1}
+        assert first_run == {
+            "organizations_processed": 1,
+            "organizations_failed": 0,
+            "expired": 1,
+        }
         second_run = await expire_all_overdue_quotations(factory)
-        assert second_run == {"organizations_processed": 1, "expired": 0}
+        assert second_run == {
+            "organizations_processed": 1,
+            "organizations_failed": 0,
+            "expired": 0,
+        }
 
         expired_row = await admin_client.get(f"/api/v1/sales/quotations/{rep_q_id}")
         assert expired_row.json()["status"] == "expired"

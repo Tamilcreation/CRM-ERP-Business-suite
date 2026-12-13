@@ -40,6 +40,31 @@ BEGIN
 END
 $$;
 
+-- 3b. Dedicated read-only tenant discovery role for Celery dispatcher ONLY
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tenant_discovery') THEN
+        CREATE ROLE tenant_discovery
+            LOGIN
+            NOSUPERUSER
+            NOCREATEDB
+            NOCREATEROLE
+            NOINHERIT
+            BYPASSRLS;
+    ELSE
+        ALTER ROLE tenant_discovery
+            WITH LOGIN
+            NOSUPERUSER
+            NOCREATEDB
+            NOCREATEROLE
+            NOINHERIT
+            BYPASSRLS;
+    END IF;
+END
+$$;
+
+ALTER ROLE tenant_discovery SET default_transaction_read_only = on;
+
 -- 4. Database and schema privilege separation
 DO $$
 DECLARE
@@ -47,13 +72,30 @@ DECLARE
 BEGIN
     EXECUTE format('GRANT CONNECT ON DATABASE %I TO db_migrator', current_db);
     EXECUTE format('GRANT CONNECT ON DATABASE %I TO app_runtime', current_db);
+    EXECUTE format('REVOKE ALL ON DATABASE %I FROM tenant_discovery', current_db);
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO tenant_discovery', current_db);
 END
 $$;
 
 GRANT USAGE, CREATE ON SCHEMA public TO db_migrator;
 GRANT USAGE ON SCHEMA public TO app_runtime;
 
+REVOKE ALL ON SCHEMA public FROM tenant_discovery;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM tenant_discovery;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM tenant_discovery;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM tenant_discovery;
+GRANT USAGE ON SCHEMA public TO tenant_discovery;
+
+DO $$
+BEGIN
+    IF to_regclass('public.organizations') IS NOT NULL THEN
+        GRANT SELECT (id, status, deleted_at) ON TABLE public.organizations TO tenant_discovery;
+    END IF;
+END
+$$;
+
 -- Allow app_runtime DML on tables/sequences created by db_migrator, without ownership or DDL
+-- (Never grant default privileges to tenant_discovery so future tables remain inaccessible.)
 ALTER DEFAULT PRIVILEGES FOR ROLE db_migrator IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_runtime;
 

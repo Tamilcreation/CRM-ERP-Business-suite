@@ -189,6 +189,9 @@ async def test_live_readiness_endpoint_against_postgres_and_redis() -> None:
     assert payload["status"] == "ok"
     assert payload["checks"]["database"] == {"status": "ok", "detail": "ok"}
     assert payload["checks"]["redis"] == {"status": "ok", "detail": "ok"}
+    assert payload["checks"]["tenant_discovery"]["status"] == "ok"
+    assert payload["checks"]["tenant_discovery"]["configured"] is True
+    assert payload["checks"]["tenant_discovery"]["reachable"] is True
 
 
 async def test_rls_table_ownership_and_force_rls_enabled(
