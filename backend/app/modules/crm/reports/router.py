@@ -13,8 +13,10 @@ from app.modules.crm.reports.core import (
     reject_repeated_filters,
     report_deadline,
 )
+from app.modules.crm.reports.engagement import EngagementRead, read_engagement
+from app.modules.crm.reports.funnel import PipelineFunnelRead, read_funnel
 from app.modules.crm.reports.overview import OverviewRead, read_overview
-from app.modules.crm.reports.schemas import ReportWindow, SourcePageFilters
+from app.modules.crm.reports.schemas import FunnelFilters, ReportWindow, SourcePageFilters
 from app.modules.crm.reports.sources import LeadSourcesRead, read_sources
 from app.modules.rbac.catalog import CRM_REPORT_READ
 
@@ -47,3 +49,27 @@ async def lead_sources(
     response.headers.update(NO_STORE)
     async with report_deadline(db):
         return await read_sources(db, principal, ReportClock.capture(filters), filters)
+
+
+@router.get("/pipeline-funnel")
+async def pipeline_funnel(
+    filters: Annotated[FunnelFilters, Query()],
+    principal: ReportPrincipal,
+    db: ReportSession,
+    response: Response,
+) -> PipelineFunnelRead:
+    response.headers.update(NO_STORE)
+    async with report_deadline(db):
+        return await read_funnel(db, principal, ReportClock.capture(filters), filters)
+
+
+@router.get("/engagement")
+async def engagement(
+    filters: Annotated[ReportWindow, Query()],
+    principal: ReportPrincipal,
+    db: ReportSession,
+    response: Response,
+) -> EngagementRead:
+    response.headers.update(NO_STORE)
+    async with report_deadline(db):
+        return await read_engagement(db, principal, ReportClock.capture(filters))

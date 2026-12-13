@@ -77,3 +77,65 @@ async def test_overview_and_source_paging(crm_client, report_dates) -> None:
     ):
         rejected = await client.get(f"{REPORTS}/{route}", params=params)
         assert rejected.status_code == 422, rejected.text
+
+
+@pytest.mark.asyncio
+async def test_funnel_and_engagement(crm_client, report_dates) -> None:
+    client, _ = crm_client
+    await _register_and_login(client, email="engage@example.com", full_name="Engagement Admin")
+    headers = _csrf(client)
+    org = await client.post(
+        "/api/v1/organizations", json={"name": "Engagement", "slug": "engagement"}, headers=headers
+    )
+    assert org.status_code == 201, org.text
+    pipelines = await client.get("/api/v1/crm/pipelines")
+    pipeline = pipelines.json()[0]
+    deal = await client.post(
+        "/api/v1/crm/deals",
+        json={"title": "Visible deal", "amount": "42.12", "currency": "USD"},
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert deal.status_code == 201, deal.text
+    funnel_url = f"{REPORTS}/pipeline-funnel"
+    filters = {**report_dates, "pipeline_id": pipeline["id"]}
+    funnel = await client.get(funnel_url, params=filters)
+    assert funnel.status_code == 200, funnel.text
+    stages = funnel.json()["stages"]
+    assert [stage["stage_id"] for stage in stages] == [stage["id"] for stage in pipeline["stages"]]
+    assert stages[0]["amounts"] == [{"currency": "USD", "deal_count": 1, "amount": "42.12"}]
+    assert {stage["outcome"] for stage in stages} == {"open", "won", "lost"}
+    empty = await client.get(funnel_url, params={**filters, "currency": "EUR"})
+    assert empty.status_code == 200, empty.text
+    assert all(row["deal_count"] == 0 and row["amounts"] == [] for row in empty.json()["stages"])
+    assert (await client.get(funnel_url, params={**filters, "currency": "XYZ"})).status_code == 422
+    assert (await client.get(funnel_url, params=report_dates)).status_code == 422
+
+    yesterday = datetime.now(UTC) - timedelta(days=1)
+    task = await client.post(
+        "/api/v1/crm/tasks",
+        json={"title": "Overdue", "due_at": yesterday.isoformat()},
+        headers=headers,
+    )
+    assert task.status_code == 201, task.text
+    for when in (datetime.now(UTC), datetime.now(UTC) + timedelta(minutes=2)):
+        activity = await client.post(
+            "/api/v1/crm/activities",
+            json={
+                "entity_type": "deal",
+                "entity_id": deal.json()["id"],
+                "activity_type": "call",
+                "subject": "Call",
+                "occurred_at": when.isoformat(),
+            },
+            headers=headers,
+        )
+        assert activity.status_code == 201, activity.text
+    result = await client.get(f"{REPORTS}/engagement", params=report_dates)
+    assert result.status_code == 200, result.text
+    assert result.json()["tasks"] == {
+        "completed_count": 0,
+        "open_now_count": 1,
+        "overdue_now_count": 1,
+    }
+    assert result.json()["activities"]["activity_count"] == 1
+    assert result.json()["activities"]["by_type"][0] == {"activity_type": "call", "count": 1}
