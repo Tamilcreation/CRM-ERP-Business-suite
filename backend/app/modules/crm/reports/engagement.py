@@ -1,7 +1,7 @@
 """Aggregate current task state and dated activity logs."""
 
 from pydantic import BaseModel, NonNegativeInt
-from sqlalchemy import Subquery, func, select, true
+from sqlalchemy import Subquery, func, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ForbiddenError
@@ -81,6 +81,9 @@ async def read_engagement(
         stmt = select(activities)
     else:
         raise ForbiddenError()
+    if session.get_bind().dialect.name == "postgresql":
+        # Compiling the inherited-visibility predicates dominates execution at report scale.
+        await session.execute(text("SET LOCAL jit = off"))
     row = (await session.execute(stmt)).mappings().one()
     return EngagementRead(
         **clock.response().model_dump(),

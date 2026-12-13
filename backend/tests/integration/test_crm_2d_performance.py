@@ -133,12 +133,19 @@ async def write_plans(tenant, captured, output):
             "ORDER BY tablename, indexname"
         )
         output.write("## Deployed indexes\n" + "\n".join(indexes.scalars()) + "\n")
-        for label, statements in captured.items():
-            output.write(f"\n## {label}\n")
+    for label, statements in captured.items():
+        output.write(f"\n## {label}\n")
+        async with get_session_factory().begin() as db:
+            await set_tenant_context(db, tenant)
+            conn = await db.connection()
             for statement, params in statements:
+                if statement.startswith("SET LOCAL"):
+                    await conn.exec_driver_sql(statement, params)
+                    output.write(statement + "\n")
+                    continue
                 plan = await conn.exec_driver_sql("EXPLAIN (ANALYZE, BUFFERS) " + statement, params)
                 output.write("\n".join(plan.scalars()) + "\n")
-            output.flush()
+        output.flush()
 
 
 async def measure_reports(admin, rep, tenant, pipeline, user_ids, output):
@@ -147,7 +154,10 @@ async def measure_reports(admin, rep, tenant, pipeline, user_ids, output):
     misses = []
 
     def capture(_conn, _cursor, statement, params, _context, _many):
-        if statement.startswith(("SELECT", "WITH")) and any(key in statement for key in FACT_KEYS):
+        is_report = statement.startswith(("SELECT", "WITH")) and any(
+            key in statement for key in FACT_KEYS
+        )
+        if is_report or statement.startswith("SET LOCAL"):
             current_sql.append((statement, params))
 
     engine = get_async_engine().sync_engine
