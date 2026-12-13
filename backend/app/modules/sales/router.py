@@ -31,7 +31,27 @@ from app.modules.sales.catalog_service import (
     update_price_book_entry,
     update_product,
 )
-from app.modules.sales.models import ProductType, QuotationStatus
+from app.modules.sales.models import (
+    FulfillmentStatus,
+    InvoicingStatus,
+    ProductType,
+    QuotationStatus,
+    SalesOrderStatus,
+)
+from app.modules.sales.orders_service import (
+    add_order_line,
+    cancel_order,
+    confirm_order,
+    convert_quotation_to_order,
+    create_order,
+    delete_order,
+    delete_order_line,
+    get_order_detail,
+    handoff_order_invoice,
+    list_orders,
+    update_order,
+    update_order_line,
+)
 from app.modules.sales.pricing import resolve_product_price
 from app.modules.sales.quotations_service import (
     accept_quotation,
@@ -60,6 +80,7 @@ from app.modules.sales.schemas import (
     ProductCreate,
     ProductRead,
     ProductUpdate,
+    QuotationConvertToOrderRequest,
     QuotationCreate,
     QuotationDetailRead,
     QuotationLineInput,
@@ -69,9 +90,28 @@ from app.modules.sales.schemas import (
     QuotationReviseRequest,
     QuotationUpdate,
     QuotationVersionActionRequest,
+    SalesOrderActionRequest,
+    SalesOrderCreate,
+    SalesOrderDetailRead,
+    SalesOrderInvoiceHandoffRead,
+    SalesOrderLineInput,
+    SalesOrderLineUpdate,
+    SalesOrderRead,
+    SalesOrderUpdate,
 )
 
 router = APIRouter(prefix="/sales", tags=["Sales"])
+
+
+async def _require_quote_convert_permissions(
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("sales:quotations:read", "sales:quotations:read_all")
+    ),
+) -> TenantPrincipalContext:
+    """Require quotation visibility plus `sales:orders:create` for quote-to-order conversion."""
+    if "sales:orders:create" not in principal.permissions:
+        raise ForbiddenError("Missing permission: sales:orders:create")
+    return principal
 
 
 async def require_pricing_read_permissions(
@@ -683,4 +723,290 @@ async def remove_quotation(
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
     await delete_quotation(db, principal=principal, quotation_id=quotation_id, request=request)
+    await db.commit()
+
+
+@router.post(
+    "/quotations/{quotation_id}/convert-to-order",
+    response_model=SalesOrderDetailRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_convert_quotation_to_order(
+    quotation_id: UUID,
+    payload: QuotationConvertToOrderRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(_require_quote_convert_permissions),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderDetailRead:
+    result = await convert_quotation_to_order(
+        db,
+        principal=principal,
+        quotation_id=quotation_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+# --- Sales Orders ---
+
+
+@router.get("/orders", response_model=PaginatedResponse[SalesOrderRead])
+async def get_orders(
+    status_filter: SalesOrderStatus | None = Query(default=None, alias="status"),
+    invoicing_status: InvoicingStatus | None = None,
+    fulfillment_status: FulfillmentStatus | None = None,
+    account_id: UUID | None = None,
+    deal_id: UUID | None = None,
+    quotation_id: UUID | None = None,
+    owner_membership_id: UUID | None = None,
+    unassigned: bool = False,
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("sales:orders:read", "sales:orders:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> PaginatedResponse[SalesOrderRead]:
+    items, total = await list_orders(
+        db,
+        principal=principal,
+        status_filter=status_filter,
+        invoicing_status=invoicing_status,
+        fulfillment_status=fulfillment_status,
+        account_id=account_id,
+        deal_id=deal_id,
+        quotation_id=quotation_id,
+        owner_membership_id=owner_membership_id,
+        unassigned=unassigned,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+    return PaginatedResponse(
+        items=items,
+        meta=PaginatedMeta(total=total, limit=limit, offset=offset),
+    )
+
+
+@router.post(
+    "/orders",
+    response_model=SalesOrderDetailRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_order(
+    payload: SalesOrderCreate,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("sales:orders:create")),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderDetailRead:
+    result = await create_order(
+        db,
+        principal=principal,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.get("/orders/{order_id}", response_model=SalesOrderDetailRead)
+async def get_single_order(
+    order_id: UUID,
+    principal: TenantPrincipalContext = Depends(
+        require_any_permission("sales:orders:read", "sales:orders:read_all")
+    ),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderDetailRead:
+    return await get_order_detail(db, principal=principal, order_id=order_id)
+
+
+@router.patch(
+    "/orders/{order_id}",
+    response_model=SalesOrderDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_order(
+    order_id: UUID,
+    payload: SalesOrderUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:orders:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderDetailRead:
+    result = await update_order(
+        db, principal=principal, order_id=order_id, payload=payload, request=request
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/orders/{order_id}/lines",
+    response_model=SalesOrderDetailRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_order_line(
+    order_id: UUID,
+    payload: SalesOrderLineInput,
+    request: Request,
+    expected_version: int = Query(..., ge=1),
+    principal: TenantPrincipalContext = Depends(require_permission("sales:orders:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderDetailRead:
+    result = await add_order_line(
+        db,
+        principal=principal,
+        order_id=order_id,
+        expected_version=expected_version,
+        payload=payload,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.patch(
+    "/orders/{order_id}/lines/{line_id}",
+    response_model=SalesOrderDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def patch_order_line(
+    order_id: UUID,
+    line_id: UUID,
+    payload: SalesOrderLineUpdate,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:orders:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderDetailRead:
+    result = await update_order_line(
+        db,
+        principal=principal,
+        order_id=order_id,
+        line_id=line_id,
+        payload=payload,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/orders/{order_id}/lines/{line_id}",
+    response_model=SalesOrderDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_order_line(
+    order_id: UUID,
+    line_id: UUID,
+    request: Request,
+    expected_version: int = Query(..., ge=1),
+    principal: TenantPrincipalContext = Depends(require_permission("sales:orders:update")),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderDetailRead:
+    result = await delete_order_line(
+        db,
+        principal=principal,
+        order_id=order_id,
+        line_id=line_id,
+        expected_version=expected_version,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/orders/{order_id}/confirm",
+    response_model=SalesOrderDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_confirm_order(
+    order_id: UUID,
+    payload: SalesOrderActionRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("sales:orders:confirm")),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderDetailRead:
+    result = await confirm_order(
+        db,
+        principal=principal,
+        order_id=order_id,
+        expected_version=payload.expected_version,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/orders/{order_id}/cancel",
+    response_model=SalesOrderDetailRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_cancel_order(
+    order_id: UUID,
+    payload: SalesOrderActionRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:orders:cancel")),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderDetailRead:
+    result = await cancel_order(
+        db,
+        principal=principal,
+        order_id=order_id,
+        expected_version=payload.expected_version,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.post(
+    "/orders/{order_id}/handoff-invoice",
+    response_model=SalesOrderInvoiceHandoffRead,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_handoff_order_invoice(
+    order_id: UUID,
+    payload: SalesOrderActionRequest,
+    request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    principal: TenantPrincipalContext = Depends(require_permission("sales:orders:handoff_invoice")),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOrderInvoiceHandoffRead:
+    result = await handoff_order_invoice(
+        db,
+        principal=principal,
+        order_id=order_id,
+        expected_version=payload.expected_version,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+    await db.commit()
+    return result
+
+
+@router.delete(
+    "/orders/{order_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def remove_order(
+    order_id: UUID,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_permission("sales:orders:delete")),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_order(db, principal=principal, order_id=order_id, request=request)
     await db.commit()

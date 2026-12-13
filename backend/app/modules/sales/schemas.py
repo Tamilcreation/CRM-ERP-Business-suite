@@ -513,3 +513,152 @@ class QuotationDetailRead(QuotationRead):
 
     versions: list[QuotationVersionSummaryRead] = Field(default_factory=list)
     lines: list[QuotationLineRead] = Field(default_factory=list)
+
+
+# --- Sales Orders & Phase 3 Handoffs ---
+
+
+class QuotationConvertToOrderRequest(BaseSchema):
+    """Convert an accepted quotation into a draft sales order."""
+
+    expected_version: int = Field(ge=1)
+    owner_membership_id: UUID | None = None
+    notes: str | None = Field(default=None, max_length=10000)
+
+
+class SalesOrderLineInput(BaseSchema):
+    """Input line when creating a direct sales order or adding a draft order line."""
+
+    product_id: UUID
+    description: str | None = Field(default=None, max_length=10000)
+    quantity: QuantityDecimal = Decimal("1.0000")
+    unit_price: UnitPriceDecimal | None = None
+    discount_pct: DiscountPctDecimal = Decimal("0.00")
+    price_book_id: UUID | None = None
+
+
+class SalesOrderLineUpdate(BaseSchema):
+    """Edit a draft sales order line item."""
+
+    expected_version: int = Field(ge=1)
+    product_id: Annotated[UUID | None, AfterValidator(_reject_explicit_null)] = None
+    description: str | None = Field(default=None, max_length=10000)
+    quantity: Annotated[QuantityDecimal | None, AfterValidator(_reject_explicit_null)] = None
+    unit_price: UnitPriceDecimal | None = None
+    discount_pct: Annotated[
+        DiscountPctDecimal | None, AfterValidator(_reject_explicit_null)
+    ] = None
+    price_book_id: UUID | None = None
+
+
+class SalesOrderCreate(BaseSchema):
+    """Create a direct draft sales order."""
+
+    account_id: UUID
+    deal_id: UUID | None = None
+    contact_id: UUID | None = None
+    owner_membership_id: UUID | None = None
+    price_book_id: UUID | None = None
+    currency: str | None = None
+    notes: str | None = Field(default=None, max_length=10000)
+    lines: list[SalesOrderLineInput] = Field(default_factory=list, max_length=200)
+
+    @field_validator("currency")
+    @classmethod
+    def check_optional_currency(cls, value: str | None) -> str | None:
+        return validate_iso_currency(value)
+
+
+class SalesOrderUpdate(BaseSchema):
+    """Update header fields on a draft sales order."""
+
+    expected_version: int = Field(ge=1)
+    account_id: Annotated[UUID | None, AfterValidator(_reject_explicit_null)] = None
+    deal_id: UUID | None = None
+    contact_id: UUID | None = None
+    currency: Annotated[str | None, AfterValidator(_reject_explicit_null)] = None
+    notes: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("currency")
+    @classmethod
+    def check_optional_currency(cls, value: str | None) -> str | None:
+        return validate_iso_currency(value)
+
+
+class SalesOrderActionRequest(BaseSchema):
+    """Version-guarded lifecycle transition request (`/confirm`, `/cancel`, `/handoff-invoice`)."""
+
+    expected_version: int = Field(ge=1)
+
+
+class SalesOrderLineRead(BaseSchema):
+    """Sales order commercial snapshot line item."""
+
+    id: UUID
+    order_id: UUID
+    quotation_line_id: UUID | None
+    product_id: UUID | None
+    price_book_entry_id: UUID | None
+    line_number: int
+    sku_snapshot: str | None
+    name_snapshot: str
+    description_snapshot: str | None
+    unit_of_measure: str
+    quantity: QuantityDecimal
+    unit_price: UnitPriceDecimal
+    discount_pct: DiscountPctDecimal
+    line_total: MoneyDecimal
+    currency: str
+
+
+class SalesOrderRead(BaseSchema):
+    """Sales order summary representation."""
+
+    id: UUID
+    order_number: str
+    quotation_id: UUID | None
+    quotation_version_id: UUID | None
+    deal_id: UUID | None
+    account_id: UUID
+    contact_id: UUID | None
+    owner_membership_id: UUID | None
+    status: str
+    invoicing_status: str
+    fulfillment_status: str
+    currency: str
+    subtotal_amount: MoneyDecimal
+    discount_total: MoneyDecimal
+    grand_total: MoneyDecimal
+    confirmed_at: datetime | None
+    confirmed_by_membership_id: UUID | None
+    invoicing_handoff_at: datetime | None
+    external_invoice_ref: str | None
+    notes: str | None
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class SalesOrderDetailRead(SalesOrderRead):
+    """Detailed sales order including snapshot lines."""
+
+    lines: list[SalesOrderLineRead] = Field(default_factory=list)
+
+
+class SalesOrderInvoiceHandoffRead(BaseSchema):
+    """Immutable Phase 3 Finance AR handoff snapshot returned on `/handoff-invoice`."""
+
+    order_id: UUID
+    order_number: str
+    account_id: UUID
+    deal_id: UUID | None
+    contact_id: UUID | None
+    currency: str
+    subtotal_amount: MoneyDecimal
+    discount_total: MoneyDecimal
+    grand_total: MoneyDecimal
+    status: str
+    invoicing_status: str
+    invoicing_handoff_at: datetime
+    version: int
+    lines: list[SalesOrderLineRead] = Field(default_factory=list)
