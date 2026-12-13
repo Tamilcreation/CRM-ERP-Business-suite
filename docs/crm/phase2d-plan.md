@@ -1,6 +1,6 @@
 # Phase 2 — Sub-Phase 2D Implementation Plan: CRM Dashboard & Reports
 
-> **Status:** Backend implemented. §8 records the frontend follow-up.
+> **Status:** Backend and frontend implemented. §8 & §11.2 record the optional funnel currency UI follow-up.
 >
 > **Baseline:** `f69ee83` on `main`, with [all three CI jobs green](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49088233871).
 >
@@ -153,6 +153,7 @@ Add a CRM Reports sidebar entry and page at `/crm`, as proposed by Phase 2. Requ
 - Use `PageHeader`, `Breadcrumbs`, `FilterToolbar`, `DateInput`, `Select`, `Card`, `Badge`, `DataTable`, and `Pagination`. Allow an inclusive Through date in the form by sending the next UTC calendar date as the exclusive API bound. Give the user visible UTC cutoff wording, distinct labels for current versus dated metrics, and separate numeric amounts per currency. Keep totals and rates explicit and render N/A for a zero denominator.
 - Use simple CSS bars or SVG for the stage distribution and source comparison. Provide a semantic table and keyboard-accessible labels for every chart. A bar of deal counts can combine currencies because it has no monetary unit. Monetary comparisons stay within one currency. Use design tokens for color and contrast and text for status. Add no chart dependency.
 - Give each panel its own loading `Skeleton`, empty state, exact API error with Retry, and export error feedback. Preserve date and filter context on retry. Render authorized empty stages distinctly from denied report sections. Keep mobile controls at least 44 px, with wrapping filters, accessible focus and names, and table scrolling inside its container. [R1 design system](../design/design-system.md)
+- Optional UI follow-up: add a currency filter control to the Pipeline funnel panel (the backend `/pipeline-funnel` endpoint already accepts `currency`, while the initial panel displays all currencies separately).
 
 ## 9. Verification & Test Plan
 

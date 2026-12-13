@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 13 December 2026 at `b0d02ab` on `main`. All three jobs passed in [CI run 49007224353](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49007224353).
+Baseline verified on 13 December 2026 at `081257d` on `main`. All three jobs passed in [CI run 49097129689](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49097129689).
 
 ## Delivery status
 
@@ -18,7 +18,7 @@ Baseline verified on 13 December 2026 at `b0d02ab` on `main`. All three jobs pas
 | 2C backend | DONE | Migration 0013, activities, notes, task lifecycle, timeline, RBAC, backfill, and live PostgreSQL acceptance tests. |
 | 2C frontend | DONE | Tasks workspace and timelines on lead, contact, company, and deal details. See [frontend verification](qa/2c-frontend-verification.md). |
 | 2D backend | DONE | Scoped overview, pipeline funnel, lead-source and engagement reports, aggregate CSV, catalog readiness, and the tenant backfill. See [2D backend verification](#2d-backend-verification). |
-| 2D frontend | NOT STARTED | CRM dashboard and report panels. See the [2D frontend follow-up](crm/phase2d-plan.md#8-frontend-follow-up-r1-design-system--components). |
+| 2D frontend | DONE | Permission-gated Reports at `/crm`, UTC date filters, tenant-scoped overview, funnel, lead-source and engagement panels, and aggregate CSV controls. See [2D frontend verification](qa/2d-frontend-verification.md). |
 | 3 through 5 | NOT STARTED | Defined in [the module roadmap](requirements/module-roadmap.md) (see roadmap table below). |
 | 6 through 13 | NOT STARTED | Scope not yet defined in repository plans. |
 
@@ -27,7 +27,7 @@ Baseline verified on 13 December 2026 at `b0d02ab` on `main`. All three jobs pas
 | Phase | Name | Scope (from `docs/`) | Dependencies | Status |
 | --- | --- | --- | --- | --- |
 | 2C | CRM Activities, Tasks & Notes | `crm_activities` (call, email, meeting, demo logs), `crm_tasks` (due dates, priority, completion), `crm_notes` (entity timeline) ([Phase 2 plan](crm/phase2-plan.md)). | Phase 2A, Phase 2B | Backend and frontend DONE |
-| 2D | CRM Dashboard & Reports | Overview by currency, pipeline stage distribution, lead acquisition and conversion, task and activity metrics, and aggregate CSV ([2D plan](crm/phase2d-plan.md)). | Phase 2A, Phase 2B, Phase 2C | Backend DONE, frontend pending |
+| 2D | CRM Dashboard & Reports | Overview by currency, pipeline stage distribution, lead acquisition and conversion, task and activity metrics, and aggregate CSV ([2D plan](crm/phase2d-plan.md)). | Phase 2A, Phase 2B, Phase 2C | Backend and frontend DONE |
 | 3 | Supply Chain & Core Financials | Inventory (product catalog, multi-warehouse stock ledger, stock transfers, low-stock alerts), Procurement (suppliers, requisitions, POs, GRN), Finance & Accounting (COA, double-entry GL, AR/AP, tax, reports), plus deal products/line items/price books ([Module roadmap](requirements/module-roadmap.md), [2B plan](crm/phase2b-plan.md)). | Phase 1, Phase 2 | NOT STARTED |
 | 4 | Operations, People & Delivery | HRMS (employees, departments, leave, attendance, payroll foundations), Projects (workspaces, tasks, timesheets, billable utilization), Manufacturing (multi-level BOMs, work orders, production scheduling, shop-floor consumption) ([Module roadmap](requirements/module-roadmap.md)). | Phase 1, Phase 3 | NOT STARTED |
 | 5 | Intelligence, Mobility & Industry Extensions | AI Assistant (document extraction, NL BI queries, agent workflows), Advanced Analytics (forecasting, cohort/margin analysis, custom reports), Flutter/Dart Mobile App, Industry Extension Packs ([Module roadmap](requirements/module-roadmap.md)). | Phase 2, Phase 3, Phase 4 | NOT STARTED |
@@ -43,7 +43,7 @@ Baseline verified on 13 December 2026 at `b0d02ab` on `main`. All three jobs pas
 ## Pending work
 
 - **Frontend restyle (R1–R3b):** Complete across shared tokens/chrome, all CRM screens, and all platform screens.
-- **CRM Sub-Phase 2D frontend:** CRM Dashboard & Reports. Organization-timezone reporting is a follow-up to the UTC backend contract.
+- **CRM reporting follow-up:** Organization-timezone reporting beyond the UTC contract, and an optional UI currency filter selector on the Pipeline funnel panel (the backend accepts `currency` filtering while the panel currently renders all currencies separately).
 - **Deferred beyond Phase 2:** S3 file attachments & virus scanning, dynamic custom fields, external calendar OAuth sync, two-way email sync, and weighted revenue forecasting / period snapshots.
 - **Roadmap Phases 3–13:** Phase 3 (Inventory, Procurement, Finance & Accounting), Phase 4 (HRMS, Projects, Manufacturing), Phase 5 (AI Assistant, Advanced Analytics, Mobile App, Industry Extension Packs), and Phases 6–13 (`scope not yet defined`).
 - **Remaining platform hardening items noted during Phase 1:** `AUTH-04` registration enumeration/verification controls, `DB-02` atomic idempotency outside CRM conversion/deals, and `CSRF-02` HSTS in production TLS Nginx deployments.
@@ -253,6 +253,16 @@ Local Ruff, strict mypy, and all six targeted live 2D tests passed. The latest f
 The performance workflow seeds 100,000 leads, deals, tasks, and activities each. It measures both JSON and CSV with broad and narrow grants over 30- and 366-day windows. The first run measured engagement JSON p95 between 569.9 and 626.9 ms against the 500 ms budget. The plans attributed about 500 ms per engagement query to JIT compilation. [Initial execution plans](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49091635439/artifacts/16666792384)
 
 After the engagement change, all 32 scenarios met their budgets. The highest JSON p95 was 257.3 ms and the highest CSV p95 was 427.9 ms, both for broad 366-day engagement. The artifact contains all latency measurements, deployed indexes, and 32 `EXPLAIN (ANALYZE, BUFFERS)` plans collected under `app_runtime`. [Passing benchmark](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49092084782) · [Execution-plan artifact](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49092084782/artifacts/16667116929)
+
+## 2D frontend verification
+
+Reports reuse the established tenant query prefix and organization-switch cancellation and cache clearing. The route and the sidebar require report read plus a supported domain read. Chromium verified reports access for Organization Admin, Sales Manager, Read-Only, default Sales Rep, and an opt-in Sales Rep. The 21-step CRM regression passed, including three focused reruns. [Browser evidence](qa/2d-frontend-verification.md)
+
+| Commit | Change | CI run |
+| --- | --- | --- |
+| `6c11b7d` | Added abortable report reads, typed CSV clients, and tenant-scoped query options. | [49096046335](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49096046335) |
+| `c31ffd6` | Added the guarded Reports workspace, UTC dates, panels, charts, and exports. | [49096644440](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49096644440) |
+| `081257d` | Added Jest tests covering report access, filters, N/A rates, export gating/errors, source pagination, and org-switch cancellation (23 suites / 114 tests passing). | [49097129689](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49097129689) |
 
 ## Open verification risks
 

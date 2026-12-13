@@ -104,6 +104,13 @@ Uses the configured application font stack with numeric alignment where financia
 - Create and edit use a single responsive `Modal` for each intent. Tall forms scroll inside the dialog. Deletion uses `ConfirmDialog`, success uses `Toast`, and a version conflict shows exact API text with a Reload action.
 - The Tasks workspace and record timelines use the existing light and dark tokens. Chromium screenshots and measured contrast are in [2C frontend verification](../qa/2c-frontend-verification.md).
 
+### CRM Reports (2D)
+
+- `/crm` combines `PageHeader`, `Breadcrumbs`, `FilterToolbar`, and native `DateInput` fields for the inclusive UTC date range. Pipeline and source `Select` controls wrap with the panel's Refresh and CSV buttons.
+- Reports use opaque `Card` surfaces and tabular KPI values. Each panel has its own skeleton, empty state, and exact API error text with Retry. A denied section is omitted. An authorized empty section retains its own empty state.
+- Funnel and source charts use CSS count bars inside semantic `DataTable` rows with the count in text. Keyboard users can focus and scroll the table region. Amounts stay in separate currency rows or list items, and source pagination uses the shared `Pagination` controls.
+- The report page uses existing light and dark tokens, with 44 px report controls on mobile. Browser measurements and screenshots are in [2D frontend verification](../qa/2d-frontend-verification.md).
+
 ## 5. Usage Rules
 
 1. Never use raw hex colors inside components; add or reuse a semantic token in `styles/tokens.css`.
