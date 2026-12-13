@@ -52,6 +52,7 @@ from app.modules.sales.orders_service import (
     update_order,
     update_order_line,
 )
+from app.modules.sales.ownership_service import bulk_reassign_sales_ownership
 from app.modules.sales.pricing import resolve_product_price
 from app.modules.sales.quotations_service import (
     accept_quotation,
@@ -98,6 +99,8 @@ from app.modules.sales.schemas import (
     SalesOrderLineUpdate,
     SalesOrderRead,
     SalesOrderUpdate,
+    SalesOwnershipReassignRequest,
+    SalesOwnershipReassignResponse,
 )
 
 router = APIRouter(prefix="/sales", tags=["Sales"])
@@ -1010,3 +1013,24 @@ async def remove_order(
 ) -> None:
     await delete_order(db, principal=principal, order_id=order_id, request=request)
     await db.commit()
+
+
+# --- Bulk Ownership Reassignment ---
+
+
+@router.post(
+    "/ownership/reassign",
+    response_model=SalesOwnershipReassignResponse,
+    dependencies=[Depends(require_csrf_protection)],
+)
+async def post_sales_bulk_reassign_ownership(
+    payload: SalesOwnershipReassignRequest,
+    request: Request,
+    principal: TenantPrincipalContext = Depends(require_active_organization),
+    db: AsyncSession = Depends(get_db_session),
+) -> SalesOwnershipReassignResponse:
+    result = await bulk_reassign_sales_ownership(
+        db, principal=principal, payload=payload, request=request
+    )
+    await db.commit()
+    return result

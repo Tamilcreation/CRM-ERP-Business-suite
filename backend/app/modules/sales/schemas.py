@@ -662,3 +662,22 @@ class SalesOrderInvoiceHandoffRead(BaseSchema):
     invoicing_handoff_at: datetime
     version: int
     lines: list[SalesOrderLineRead] = Field(default_factory=list)
+
+
+# --- Bulk Ownership Reassignment ---
+
+
+class SalesOwnershipReassignRequest(BaseSchema):
+    """Bulk reassign mutable quotations or sales orders to an active organization member."""
+
+    entity_type: Literal["quotation", "order"]
+    entity_ids: list[UUID] = Field(min_length=1, max_length=100)
+    target_owner_membership_id: UUID
+
+
+class SalesOwnershipReassignResponse(BaseSchema):
+    """Result summary for Sales bulk ownership reassignment."""
+
+    entity_type: Literal["quotation", "order"]
+    updated_count: int
+    target_owner_membership_id: UUID

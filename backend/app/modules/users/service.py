@@ -262,8 +262,17 @@ async def update_membership_status(
         in {MembershipStatus.SUSPENDED.value, MembershipStatus.REVOKED.value}
     ):
         from app.modules.crm.service import unassign_crm_records_for_membership
+        from app.modules.sales.ownership_service import unassign_sales_records_for_membership
 
         await unassign_crm_records_for_membership(
+            session,
+            tenant_id=tenant_id,
+            target_membership_id=membership.id,
+            actor_user_id=actor_user_id,
+            actor_membership_id=actor_membership_id,
+            request=request,
+        )
+        await unassign_sales_records_for_membership(
             session,
             tenant_id=tenant_id,
             target_membership_id=membership.id,
