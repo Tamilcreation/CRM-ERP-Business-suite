@@ -52,6 +52,7 @@ function mockApi(handler: (url: string, init?: RequestInit) => Response | undefi
     if (url.includes("/crm/pipelines?")) return json([pipeline]);
     if (url.includes("/crm/owners")) return json([{ id: "m1", display_name: "Deal owner" }]);
     if (url.includes("/crm/tags")) return json([]);
+    if (url.endsWith("/lines")) return json({ deal_id: "d1", deal_version: 3, currency: "USD", deal_amount: "100.00", items: [] });
     throw new Error(`Unexpected request ${url}`);
   });
   globalThis.fetch = request;
@@ -263,6 +264,7 @@ it("keeps the close deal modal open and submits cleanly while account lookups ar
     if (url.includes("/crm/pipelines?")) return json([pipeline]);
     if (url.includes("/crm/owners")) return json([{ id: "m1", display_name: "Deal owner" }]);
     if (url.includes("/crm/tags")) return json([]);
+    if (url.endsWith("/lines")) return json({ deal_id: "d1", deal_version: 3, currency: "USD", deal_amount: "100.00", items: [] });
     throw new Error(`Unexpected request ${url}`);
   });
   globalThis.fetch = request;

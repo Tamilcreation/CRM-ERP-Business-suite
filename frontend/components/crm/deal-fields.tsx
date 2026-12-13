@@ -14,8 +14,8 @@ export function readDealFields(data: FormData): DealInput {
   const value = (name: string) => String(data.get(name) ?? "").trim();
   return {
     title: value("title"),
-    amount: value("amount") || "0",
-    currency: value("currency") || undefined,
+    ...(data.has("amount") ? { amount: value("amount") || "0" } : {}),
+    ...(data.has("currency") ? { currency: value("currency") || undefined } : {}),
     account_id: value("account_id") || null,
     primary_contact_id: value("primary_contact_id") || null,
     expected_close_date: value("expected_close_date") || null,
@@ -77,9 +77,11 @@ export function PipelineFields({
 export function DealValueFields({
   deal,
   optionalTitle = false,
+  amountLocked = false,
 }: {
   deal?: Deal;
   optionalTitle?: boolean;
+  amountLocked?: boolean;
 }) {
   const titleId = useId();
   const amountId = useId();
@@ -106,6 +108,7 @@ export function DealValueFields({
           inputMode="decimal"
           pattern="[0-9]{1,16}([.][0-9]{1,2})?"
           defaultValue={deal?.amount}
+          disabled={amountLocked}
           className="tabular-nums"
         />
       </div>
@@ -118,7 +121,8 @@ export function DealValueFields({
           maxLength={3}
           defaultValue={deal?.currency}
           placeholder="Org default"
-          required={!!deal}
+          required={!!deal && !amountLocked}
+          disabled={amountLocked}
         />
       </div>
       <div className="space-y-1.5">

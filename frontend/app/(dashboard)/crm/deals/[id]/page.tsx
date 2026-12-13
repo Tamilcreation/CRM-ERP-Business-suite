@@ -27,6 +27,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 import { useActiveTenantId, useCrmTags, useEntityTags } from "@/hooks/use-crm";
 import { useCrmWrite, usePipelines } from "@/hooks/use-deals";
+import { useDealLines } from "@/hooks/use-sales";
+import { DealLinesPanel } from "@/components/sales/deal-lines-panel";
 import { apiRequest } from "@/services/api-client";
 import type { Deal } from "@/services/deals";
 
@@ -57,6 +59,7 @@ function DealDetail({ id }: { id: string }) {
   });
 
   const pipelines = usePipelines();
+  const dealLinesQuery = useDealLines(id, Boolean(tenant));
   const attached = useEntityTags("deal", id);
   const canEdit = hasPermission("crm:deals:update");
   const tags = useCrmTags(canEdit);
@@ -71,6 +74,7 @@ function DealDetail({ id }: { id: string }) {
   const attachTagFieldId = useId();
 
   const deal = query.isError ? undefined : query.data;
+  const hasActiveLines = (dealLinesQuery.data?.items.length ?? 0) > 0;
   const pipeline = pipelines.data?.find((p) => p.id === deal?.pipeline_id);
   const stage = pipeline?.stages.find((s) => s.id === deal?.stage_id);
   const openStages = pipeline?.stages.filter((s) => !s.is_closed) ?? [];
@@ -81,6 +85,7 @@ function DealDetail({ id }: { id: string }) {
     write.reset();
     void query.refetch();
     void pipelines.refetch();
+    void dealLinesQuery.refetch();
   };
 
   const statusBadgeVariant = deal?.closed_at
@@ -313,7 +318,7 @@ function DealDetail({ id }: { id: string }) {
                     <CardDescription>Update value, close target, company, contact, or owner.</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    <DealValueFields deal={deal} />
+                    <DealValueFields deal={deal} amountLocked={hasActiveLines} />
                     <DealEntityFields
                       deal={deal}
                       canAssign={hasPermission("crm:deals:assign")}
@@ -469,6 +474,14 @@ function DealDetail({ id }: { id: string }) {
             )}
           </div>
         </div>
+      )}
+
+      {deal && (
+        <DealLinesPanel
+          deal={deal}
+          dealLinesQuery={dealLinesQuery}
+          onReloadDeal={reload}
+        />
       )}
 
       {deal && <RecordTimelinePanel entityType="deal" entityId={deal.id} />}
