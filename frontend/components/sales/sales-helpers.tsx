@@ -108,8 +108,15 @@ function formatScaledCents(cents: bigint): string {
   return `${negative ? "-" : ""}${intPart}.${fracPart}`;
 }
 
+function divRoundHalfUp(numerator: bigint, divisor: bigint): bigint {
+  const half = divisor / BigInt(2);
+  return (numerator + half) / divisor;
+}
+
 /**
- * Exact client-side line total preview matching backend `round(qty * unit_price * (1 - discount/100), 2)`.
+ * Exact client-side line total preview matching backend `compute_line_amounts`:
+ * gross = round(qty * price, 2); line_discount = round(gross * disc / 100, 2);
+ * line_total = gross - line_discount (all ROUND_HALF_UP).
  */
 export function computeDecimalLineTotal(
   quantity: string,
@@ -120,17 +127,19 @@ export function computeDecimalLineTotal(
   const p = parseScaledDecimal(unitPrice, 4);
   const d = parseScaledDecimal(discountPct, 2);
   if (q === null || p === null || d === null) return null;
-  if (q <= BigInt(0) || p < BigInt(0) || d < BigInt(0) || d > BigInt(10000)) {
+  if (
+    q <= BigInt(0) ||
+    q > BigInt("10000000000") ||
+    p < BigInt(0) ||
+    p > BigInt("99999999999") ||
+    d < BigInt(0) ||
+    d > BigInt(10000)
+  ) {
     return null;
   }
-  // numerator scale: q (1e4) * p (1e4) * (10000 - d) (1e4 from % * 100) => scale 12
-  // Target scale 2 cents => divide by 10^10 with half-up rounding
-  const factor = BigInt(10000) - d;
-  const numerator = q * p * factor;
-  const divisor = BigInt("10000000000");
-  const half = divisor / BigInt(2);
-  const rounded = (numerator + half) / divisor;
-  return formatScaledCents(rounded);
+  const grossCents = divRoundHalfUp(q * p, BigInt(1_000_000));
+  const discountCents = divRoundHalfUp(grossCents * d, BigInt(10_000));
+  return formatScaledCents(grossCents - discountCents);
 }
 
 /**

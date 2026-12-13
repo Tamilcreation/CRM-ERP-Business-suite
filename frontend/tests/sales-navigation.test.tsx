@@ -154,11 +154,24 @@ describe("Sales navigation, route guard, permissions, and decimal money helpers"
     expect(screen.getByText("Visible Quotations")).toBeInTheDocument();
   });
 
-  it("formats exact decimal money and groups totals strictly per currency", () => {
+  it("formats exact decimal money, matches server two-step ROUND_HALF_UP rounding, and groups totals strictly per currency", () => {
     expect(formatMoney("12500.50", "usd")).toBe("USD 12,500.50");
     expect(formatMoney("99.1250", "EUR")).toBe("EUR 99.1250");
     expect(computeDecimalLineTotal("3", "19.99", "10")).toBe("53.97");
     expect(computeDecimalLineTotal("2.5", "100.0000", "0")).toBe("250.00");
+
+    // Backend two-step ROUND_HALF_UP parity cases:
+    // gross = round(3.3333 * 19.9950, 2) = 66.65; disc = round(66.65 * 12.50 / 100, 2) = 8.33; total = 58.32
+    expect(computeDecimalLineTotal("3.3333", "19.9950", "12.50")).toBe("58.32");
+    // Boundary where two-step differs from single-step: gross = 10.01; disc = round(5.005, 2) = 5.01; total = 5.00
+    expect(computeDecimalLineTotal("1.0000", "10.0100", "50.00")).toBe("5.00");
+    // Exact half-cent boundaries on gross: 0.3333 * 0.0150 = 0.0049995 -> 0.00; 0.3334 * 0.0150 = 0.005001 -> 0.01
+    expect(computeDecimalLineTotal("0.3333", "0.0150", "0.00")).toBe("0.00");
+    expect(computeDecimalLineTotal("0.3334", "0.0150", "0.00")).toBe("0.01");
+    // Awkward fractional repeats: 7.7777 * 12.3456 = 96.02037312 -> 96.02; disc = round(96.02 * 33.33 / 100, 2) = 32.00; total = 64.02
+    expect(computeDecimalLineTotal("7.7777", "12.3456", "33.33")).toBe("64.02");
+    // Full precision input half-up tie on line discount: 1 * 0.01 -> gross 0.01; disc = round(0.01 * 50 / 100, 2) = 0.01; total = 0.00
+    expect(computeDecimalLineTotal("1", "0.01", "50")).toBe("0.00");
 
     const grouped = groupTotalsByCurrency([
       { currency: "USD", amount: "100.25" },
