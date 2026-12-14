@@ -522,6 +522,11 @@ export interface SalesOrderActionPayload {
   expected_version: number;
 }
 
+export interface SalesOrderConfirmPayload {
+  expected_version: number;
+  warehouse_id?: string | null;
+}
+
 // --- Bulk Ownership Reassignment ---
 
 export interface SalesOwnershipReassignPayload {

@@ -5,6 +5,8 @@ import type {
   Invitation,
   MembershipMember,
   Organization,
+  OrganizationSetting,
+  OrganizationSettingUpdatePayload,
   PaginatedResponse,
   PermissionItem,
   RoleItem,
@@ -45,6 +47,19 @@ export function createBranch(payload: {
 }): Promise<Branch> {
   return apiRequest<Branch>("/organizations/current/branches", {
     method: "POST",
+    body: payload,
+  });
+}
+
+export function getOrganizationSettings(): Promise<OrganizationSetting> {
+  return apiRequest<OrganizationSetting>("/organizations/current/settings");
+}
+
+export function updateOrganizationSettings(
+  payload: OrganizationSettingUpdatePayload
+): Promise<OrganizationSetting> {
+  return apiRequest<OrganizationSetting>("/organizations/current/settings", {
+    method: "PATCH",
     body: payload,
   });
 }

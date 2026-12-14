@@ -32,6 +32,7 @@ import type {
   QuotationVersionActionPayload,
   SalesOrder,
   SalesOrderActionPayload,
+  SalesOrderConfirmPayload,
   SalesOrderCreatePayload,
   SalesOrderDetail,
   SalesOrderInvoiceHandoff,
@@ -44,12 +45,10 @@ import type {
   SalesProduct,
 } from "@/types/sales";
 
-function buildQueryString(
-  params: Record<string, string | number | boolean | undefined>
-): string {
+export function buildQueryString(params: object): string {
   const sp = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") continue;
+    if (value === undefined || value === null || value === "") continue;
     sp.set(key, String(value));
   }
   const str = sp.toString();
@@ -79,7 +78,7 @@ export function createIdempotencyKey(): string {
   return `idem-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function idempotencyHeaders(idempotencyKey?: string): Record<string, string> {
+export function idempotencyHeaders(idempotencyKey?: string): Record<string, string> {
   return {
     "Idempotency-Key": idempotencyKey?.trim() || createIdempotencyKey(),
   };
@@ -506,7 +505,7 @@ export function deleteSalesOrderLine(
 
 export function confirmSalesOrder(
   orderId: string,
-  payload: SalesOrderActionPayload,
+  payload: SalesOrderConfirmPayload,
   idempotencyKey?: string
 ): Promise<SalesOrderDetail> {
   return apiRequest<SalesOrderDetail>(`/sales/orders/${orderId}/confirm`, {

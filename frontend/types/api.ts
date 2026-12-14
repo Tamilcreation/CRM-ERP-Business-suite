@@ -87,6 +87,29 @@ export interface Branch {
   updated_at: string;
 }
 
+export interface OrganizationSetting {
+  id: string;
+  tenant_id: string;
+  default_currency: string;
+  timezone: string;
+  locale: string;
+  date_format: string;
+  feature_flags: Record<string, unknown>;
+  security_settings: Record<string, unknown>;
+  allow_negative_stock: boolean;
+  updated_at: string;
+}
+
+export interface OrganizationSettingUpdatePayload {
+  default_currency?: string;
+  timezone?: string;
+  locale?: string;
+  date_format?: string;
+  feature_flags?: Record<string, unknown>;
+  security_settings?: Record<string, unknown>;
+  allow_negative_stock?: boolean;
+}
+
 export interface AuthContextResponse {
   user: User;
   session_id: string;

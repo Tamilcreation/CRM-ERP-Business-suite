@@ -71,6 +71,7 @@ import type {
   QuotationUpdatePayload,
   QuotationVersionActionPayload,
   SalesOrderActionPayload,
+  SalesOrderConfirmPayload,
   SalesOrderCreatePayload,
   SalesOrderLineInput,
   SalesOrderLineUpdatePayload,
@@ -734,12 +735,15 @@ export function useConfirmSalesOrder(orderId: string) {
       payload,
       idempotencyKey,
     }: {
-      payload: SalesOrderActionPayload;
+      payload: SalesOrderConfirmPayload;
       idempotencyKey?: string;
     }) => confirmSalesOrder(orderId, payload, idempotencyKey),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ["sales", tenantId ?? "none", "orders"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["inventory", tenantId ?? "none"],
       });
     },
   });
@@ -754,6 +758,9 @@ export function useCancelSalesOrder(orderId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ["sales", tenantId ?? "none", "orders"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["inventory", tenantId ?? "none"],
       });
     },
   });
