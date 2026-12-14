@@ -173,6 +173,7 @@ async def create_warehouse(
         await session.flush()
     except IntegrityError as exc:
         raise ConflictError(f"Warehouse code '{payload.code}' already exists.") from exc
+    await session.refresh(wh)
 
     result = WarehouseRead.model_validate(wh)
     await record_audit_event(
@@ -256,10 +257,12 @@ async def update_warehouse(
 
     wh.version += 1
     wh.updated_by = principal.user_id
+    wh.updated_at = datetime.now(UTC)
     try:
         await session.flush()
     except IntegrityError as exc:
         raise ConflictError(f"Warehouse code '{wh.code}' already exists.") from exc
+    await session.refresh(wh)
 
     await record_audit_event(
         session,

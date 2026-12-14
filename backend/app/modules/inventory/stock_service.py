@@ -150,6 +150,7 @@ async def apply_stock_movement(
     ts = occurred_at or datetime.now(UTC)
     balance.on_hand_qty = new_on_hand
     balance.last_movement_at = ts
+    balance.updated_at = ts
     balance.version += 1
 
     ledger = InvStockLedger(
@@ -337,8 +338,10 @@ async def update_reorder_point(
     bal.reorder_point = (
         quantize_qty(payload.reorder_point) if payload.reorder_point is not None else None
     )
+    bal.updated_at = datetime.now(UTC)
     bal.version += 1
     await session.flush()
+    await session.refresh(bal)
 
     await record_audit_event(
         session,

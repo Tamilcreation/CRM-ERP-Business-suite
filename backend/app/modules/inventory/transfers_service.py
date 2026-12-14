@@ -302,6 +302,7 @@ async def create_transfer(
             )
         )
     await session.flush()
+    await session.refresh(trf)
 
     detail = await _load_transfer_detail(session, tenant_id=tenant_id, transfer=trf)
     await record_audit_event(
@@ -393,7 +394,9 @@ async def update_transfer(
 
     trf.version += 1
     trf.updated_by = principal.user_id
+    trf.updated_at = datetime.now(UTC)
     await session.flush()
+    await session.refresh(trf)
 
     detail = await _load_transfer_detail(session, tenant_id=tenant_id, transfer=trf)
     await record_audit_event(
@@ -502,9 +505,11 @@ async def dispatch_transfer(
 
     trf.status = TransferStatus.IN_TRANSIT.value
     trf.dispatched_at = now
+    trf.updated_at = now
     trf.version += 1
     trf.updated_by = principal.user_id
     await session.flush()
+    await session.refresh(trf)
 
     detail = await _load_transfer_detail(session, tenant_id=tenant_id, transfer=trf)
     await record_audit_event(
@@ -616,9 +621,11 @@ async def receive_transfer(
 
     trf.status = TransferStatus.RECEIVED.value
     trf.received_at = now
+    trf.updated_at = now
     trf.version += 1
     trf.updated_by = principal.user_id
     await session.flush()
+    await session.refresh(trf)
 
     detail = await _load_transfer_detail(session, tenant_id=tenant_id, transfer=trf)
     await record_audit_event(
@@ -713,9 +720,11 @@ async def cancel_transfer(
 
     trf.status = TransferStatus.CANCELLED.value
     trf.cancelled_at = now
+    trf.updated_at = now
     trf.version += 1
     trf.updated_by = principal.user_id
     await session.flush()
+    await session.refresh(trf)
 
     detail = await _load_transfer_detail(session, tenant_id=tenant_id, transfer=trf)
     await record_audit_event(

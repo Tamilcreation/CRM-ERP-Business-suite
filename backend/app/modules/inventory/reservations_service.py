@@ -426,9 +426,11 @@ async def manual_release_reservation(
     res.status = ReservationStatus.RELEASED.value
     res.released_reason = payload.reason
     res.released_at = now
+    res.updated_at = now
     res.version += 1
     res.updated_by = principal.user_id
     await session.flush()
+    await session.refresh(res)
 
     result = _to_reservation_read(res, order, wh, prod)
     await record_audit_event(

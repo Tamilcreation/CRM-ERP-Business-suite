@@ -244,3 +244,51 @@ async def test_3a_backfill_cli_validates_mutually_exclusive_modes() -> None:
         await run_backfill()
     with pytest.raises(BackfillError):
         await run_backfill(catalog_only=True, all_orgs=True)
+
+
+def test_every_inventory_route_required_permission_exists_in_catalog() -> None:
+    """Assert every Inventory 3A route and service permission requirement is in ALL_PERMISSIONS."""
+    import inspect
+    import re
+    from pathlib import Path
+
+    from app.modules.inventory.router import router as inventory_router
+    from app.modules.rbac.catalog import ALL_PERMISSIONS
+    from fastapi.routing import APIRoute
+
+    catalog_codes = {spec.code for spec in ALL_PERMISSIONS}
+
+    def _extract_dep_permissions(dep: object) -> set[str]:
+        found: set[str] = set()
+        call = getattr(dep, "call", None)
+        if call is not None:
+            cv = inspect.getclosurevars(call)
+            for vals in (cv.nonlocals, cv.globals):
+                for key, val in vals.items():
+                    if key == "permission_code" and isinstance(val, str):
+                        found.add(val)
+                    elif key == "permission_codes" and isinstance(
+                        val, (tuple, list, set, frozenset)
+                    ):
+                        found.update(str(item) for item in val)
+        for sub in getattr(dep, "dependencies", []):
+            found.update(_extract_dep_permissions(sub))
+        return found
+
+    inv_routes = [r for r in inventory_router.routes if isinstance(r, APIRoute)]
+    assert len(inv_routes) == 20
+
+    for route in inv_routes:
+        perms: set[str] = set()
+        for dep in route.dependant.dependencies:
+            perms.update(_extract_dep_permissions(dep))
+        assert perms, f"Route {route.methods} {route.path} missing permission check"
+        assert perms.issubset(catalog_codes), (
+            f"Route {route.path} references unknown permissions: {perms - catalog_codes}"
+        )
+
+    inv_dir = Path(__file__).resolve().parents[1] / "app" / "modules" / "inventory"
+    for py_file in inv_dir.glob("*.py"):
+        text_src = py_file.read_text(encoding="utf-8")
+        for code in re.findall(r'"(inventory:[a-z_]+:[a-z_]+)"', text_src):
+            assert code in catalog_codes, f"{py_file.name} references unknown permission {code}"
