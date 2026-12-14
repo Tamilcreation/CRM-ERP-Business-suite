@@ -63,6 +63,7 @@ class OrganizationSettingRead(BaseSchema):
     date_format: str
     feature_flags: dict[str, object]
     security_settings: dict[str, object]
+    allow_negative_stock: bool
     updated_at: datetime
 
 
@@ -75,6 +76,7 @@ class OrganizationSettingUpdate(BaseSchema):
     date_format: str | None = Field(default=None, min_length=4, max_length=32)
     feature_flags: dict[str, object] | None = None
     security_settings: dict[str, object] | None = None
+    allow_negative_stock: bool | None = None
 
 
 class BranchCreate(BaseSchema):

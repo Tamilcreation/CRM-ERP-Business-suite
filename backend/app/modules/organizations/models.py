@@ -97,6 +97,7 @@ class OrganizationSetting(
         nullable=False,
         default=dict,
     )
+    allow_negative_stock: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class Branch(

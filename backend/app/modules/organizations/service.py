@@ -135,6 +135,7 @@ async def create_organization_for_user(
         tenant_id=new_org_id,
         default_currency=payload.default_currency.upper(),
         timezone=payload.timezone,
+        allow_negative_stock=False,
         created_by=user_id,
         updated_by=user_id,
     )
@@ -177,6 +178,7 @@ async def create_organization_for_user(
     )
     from app.modules.crm.deals_service import seed_default_pipeline
     from app.modules.crm.service import seed_default_lead_sources
+    from app.modules.inventory.seeding import seed_default_warehouse
 
     await seed_default_lead_sources(
         session,
@@ -184,6 +186,11 @@ async def create_organization_for_user(
         actor_user_id=user_id,
     )
     await seed_default_pipeline(
+        session,
+        tenant_id=new_org_id,
+        actor_user_id=user_id,
+    )
+    await seed_default_warehouse(
         session,
         tenant_id=new_org_id,
         actor_user_id=user_id,
@@ -332,6 +339,9 @@ async def update_organization_settings(
     if payload.security_settings is not None:
         row.security_settings = payload.security_settings
         updated_fields.append("security_settings")
+    if payload.allow_negative_stock is not None:
+        row.allow_negative_stock = payload.allow_negative_stock
+        updated_fields.append("allow_negative_stock")
 
     row.updated_by = actor_user_id
     await session.flush()
