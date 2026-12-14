@@ -92,6 +92,7 @@ from app.modules.sales.schemas import (
     QuotationUpdate,
     QuotationVersionActionRequest,
     SalesOrderActionRequest,
+    SalesOrderConfirmRequest,
     SalesOrderCreate,
     SalesOrderDetailRead,
     SalesOrderInvoiceHandoffRead,
@@ -934,7 +935,7 @@ async def remove_order_line(
 )
 async def post_confirm_order(
     order_id: UUID,
-    payload: SalesOrderActionRequest,
+    payload: SalesOrderConfirmRequest,
     request: Request,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     principal: TenantPrincipalContext = Depends(require_permission("sales:orders:confirm")),
@@ -945,6 +946,7 @@ async def post_confirm_order(
         principal=principal,
         order_id=order_id,
         expected_version=payload.expected_version,
+        warehouse_id=payload.warehouse_id,
         idempotency_key=idempotency_key,
         request=request,
     )

@@ -754,6 +754,14 @@ async def test_quote_patch_account_contact_mismatch_idempotency_400_and_audit_re
             )
         ).status_code == 400
 
+        assert (
+            await admin_client.patch(
+                "/api/v1/organizations/current/settings",
+                json={"allow_negative_stock": True},
+                headers=_csrf(admin_client),
+            )
+        ).status_code == 200
+
         ord_conf = await admin_client.post(
             f"/api/v1/sales/orders/{ord_id}/confirm",
             json={"expected_version": ord_ver},

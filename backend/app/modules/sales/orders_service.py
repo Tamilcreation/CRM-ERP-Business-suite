@@ -1145,10 +1145,11 @@ async def confirm_order(
     principal: TenantPrincipalContext,
     order_id: UUID,
     expected_version: int,
+    warehouse_id: UUID | None = None,
     idempotency_key: str | None,
     request: Request | None = None,
 ) -> SalesOrderDetailRead:
-    """Confirm a draft order with mandatory Idempotency-Key and emit `sales.order.confirmed`."""
+    """Confirm a draft order, reserve `good` stock synchronously, and emit event."""
     if not idempotency_key or not idempotency_key.strip():
         raise BadRequestError("Idempotency-Key header is required.")
 
@@ -1161,7 +1162,11 @@ async def confirm_order(
         actor_user_id=principal.user_id,
         scope=f"sales.orders.confirm:{order_id}",
         raw_key=idempotency_key,
-        payload={"order_id": str(order_id), "expected_version": expected_version},
+        payload={
+            "order_id": str(order_id),
+            "expected_version": expected_version,
+            "warehouse_id": str(warehouse_id) if warehouse_id is not None else None,
+        },
     )
     if replay is not None:
         return SalesOrderDetailRead.model_validate(replay.body)
@@ -1172,16 +1177,18 @@ async def confirm_order(
     if order.status != SalesOrderStatus.DRAFT.value:
         raise ConflictError("Only draft sales orders can be confirmed.")
 
-    line_count = int(
+    order_lines = list(
         (
             await session.execute(
-                select(func.count())
-                .select_from(SalesOrderLine)
+                select(SalesOrderLine)
                 .where(SalesOrderLine.tenant_id == tenant_id, SalesOrderLine.order_id == order.id)
+                .order_by(SalesOrderLine.line_number.asc(), SalesOrderLine.id.asc())
             )
-        ).scalar_one()
+        )
+        .scalars()
+        .all()
     )
-    if line_count < 1:
+    if len(order_lines) < 1:
         raise ConflictError("Sales order must contain at least one line item before confirming.")
 
     now = datetime.now(UTC)
@@ -1193,6 +1200,20 @@ async def confirm_order(
     order.version += 1
     order.updated_by = principal.user_id
     await session.flush()
+
+    from app.modules.inventory.reservations_service import reserve_stock_for_confirmed_order
+
+    await reserve_stock_for_confirmed_order(
+        session,
+        tenant_id=tenant_id,
+        order_id=order.id,
+        order_number=order.order_number,
+        lines=[(ln.id, ln.product_id, ln.quantity) for ln in order_lines],
+        warehouse_id=warehouse_id,
+        actor_user_id=principal.user_id,
+        actor_membership_id=principal.membership_id,
+        request=request,
+    )
 
     await emit_sales_domain_event(
         "sales.order.confirmed",
@@ -1262,6 +1283,21 @@ async def cancel_order(
     order.version += 1
     order.updated_by = principal.user_id
     await session.flush()
+
+    if was_confirmed:
+        from app.modules.inventory.reservations_service import (
+            release_reservations_for_cancelled_order,
+        )
+
+        await release_reservations_for_cancelled_order(
+            session,
+            tenant_id=tenant_id,
+            order_id=order.id,
+            order_number=order.order_number,
+            actor_user_id=principal.user_id,
+            actor_membership_id=principal.membership_id,
+            request=request,
+        )
 
     await emit_sales_domain_event(
         "sales.order.cancelled",

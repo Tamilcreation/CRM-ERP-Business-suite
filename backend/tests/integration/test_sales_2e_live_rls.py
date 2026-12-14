@@ -202,6 +202,15 @@ async def test_live_2e_concurrent_sequences_deal_lines_and_lifecycle_transitions
             order_body = conv1.json() if conv1.status_code == 201 else conv2.json()
             order_id = order_body["id"]
 
+            # Allow negative stock for 2E order confirm concurrency test without opening balance
+            assert (
+                await c1.patch(
+                    "/api/v1/organizations/current/settings",
+                    json={"allow_negative_stock": True},
+                    headers=csrf(c1),
+                )
+            ).status_code == 200
+
             # 5. Concurrent /confirm -> [200, 409]
             cf1, cf2 = await asyncio.gather(
                 c1.post(

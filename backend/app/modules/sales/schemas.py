@@ -586,9 +586,16 @@ class SalesOrderUpdate(BaseSchema):
 
 
 class SalesOrderActionRequest(BaseSchema):
-    """Version-guarded lifecycle transition request (`/confirm`, `/cancel`, `/handoff-invoice`)."""
+    """Version-guarded lifecycle transition request (`/cancel`, `/handoff-invoice`)."""
 
     expected_version: int = Field(ge=1)
+
+
+class SalesOrderConfirmRequest(BaseSchema):
+    """Version-guarded confirmation request with optional target reservation warehouse."""
+
+    expected_version: int = Field(ge=1)
+    warehouse_id: UUID | None = None
 
 
 class SalesOrderLineRead(BaseSchema):

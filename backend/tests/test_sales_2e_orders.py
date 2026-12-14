@@ -293,6 +293,39 @@ async def test_orders_confirm_cancel_handoff_domain_events_and_phase3_hooks(
                 )
             ).status_code == 403
 
+            # With default allow_negative_stock=False, confirming zero-stock good line returns 409
+            short_confirm = await admin_client.post(
+                f"/api/v1/sales/orders/{ord_id}/confirm",
+                json={"expected_version": ord_ver},
+                headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+            )
+            assert short_confirm.status_code == 409
+            assert "BOX-1" in short_confirm.text
+
+            # Service-only order confirms cleanly even at zero stock
+            svc_only = await admin_client.post(
+                "/api/v1/sales/orders",
+                json={"account_id": acc_id, "lines": [{"product_id": svc_id, "quantity": "2"}]},
+                headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+            )
+            assert svc_only.status_code == 201
+            svc_conf = await admin_client.post(
+                f"/api/v1/sales/orders/{svc_only.json()['id']}/confirm",
+                json={"expected_version": svc_only.json()["version"]},
+                headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+            )
+            assert svc_conf.status_code == 200
+            confirmed_events.clear()
+
+            # Enable allow_negative_stock for remaining zero-stock Sales 2E order checks
+            assert (
+                await admin_client.patch(
+                    "/api/v1/organizations/current/settings",
+                    json={"allow_negative_stock": True},
+                    headers=_csrf(admin_client),
+                )
+            ).status_code == 200
+
             # Admin confirms order -> ready_for_reservation & ready_for_invoicing + domain event
             confirm_key = str(uuid4())
             confirmed = await admin_client.post(

@@ -140,6 +140,14 @@ async def test_member_deactivation_unassigns_mutable_sales_docs_and_bulk_reassig
             json={"account_id": acc_a_id, "lines": [{"product_id": prod_id, "quantity": "1"}]},
             headers={**_csrf(rep_a), "Idempotency-Key": str(uuid4())},
         )
+        assert (
+            await admin_client.patch(
+                "/api/v1/organizations/current/settings",
+                json={"allow_negative_stock": True},
+                headers=_csrf(admin_client),
+            )
+        ).status_code == 200
+
         ord_conf = await admin_client.post(
             f"/api/v1/sales/orders/{ord_conf_init.json()['id']}/confirm",
             json={"expected_version": ord_conf_init.json()["version"]},
