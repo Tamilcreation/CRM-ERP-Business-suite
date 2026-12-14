@@ -6,7 +6,11 @@ from app.common.schemas import HealthCheckComponent, HealthResponse
 from app.core.config import get_settings
 from app.core.database import check_database_connectivity, check_tenant_discovery_connectivity
 from app.core.redis import check_redis_connectivity
-from app.modules.rbac.service import check_report_permission_catalog, check_sales_permission_catalog
+from app.modules.rbac.service import (
+    check_inventory_permission_catalog,
+    check_report_permission_catalog,
+    check_sales_permission_catalog,
+)
 
 router = APIRouter(prefix="/health", tags=["Health"])
 
@@ -42,6 +46,9 @@ async def readiness_check(response: Response) -> HealthResponse:
     sales_catalog_ok, sales_catalog_detail = (
         await check_sales_permission_catalog() if db_ok else (False, "Database unavailable.")
     )
+    inventory_catalog_ok, inventory_catalog_detail = (
+        await check_inventory_permission_catalog() if db_ok else (False, "Database unavailable.")
+    )
     discovery_ok, discovery_configured, discovery_reachable, discovery_detail = (
         await check_tenant_discovery_connectivity()
     )
@@ -50,6 +57,7 @@ async def readiness_check(response: Response) -> HealthResponse:
         and redis_ok
         and catalog_ok
         and sales_catalog_ok
+        and inventory_catalog_ok
         and (discovery_ok or settings.DEBUG)
     )
     if not all_ready:
@@ -76,6 +84,10 @@ async def readiness_check(response: Response) -> HealthResponse:
             "sales_permissions": HealthCheckComponent(
                 status="ok" if sales_catalog_ok else "unavailable",
                 detail=sales_catalog_detail,
+            ),
+            "inventory_permissions": HealthCheckComponent(
+                status="ok" if inventory_catalog_ok else "unavailable",
+                detail=inventory_catalog_detail,
             ),
             "tenant_discovery": HealthCheckComponent(
                 status="ok" if discovery_ok else "unavailable",

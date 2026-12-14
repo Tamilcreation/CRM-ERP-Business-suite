@@ -492,10 +492,100 @@ SALES_2E_PERMISSIONS: tuple[PermissionSpec, ...] = (
 )
 SALES_2E_PERMISSION_CODES = frozenset(spec.code for spec in SALES_2E_PERMISSIONS)
 
+INVENTORY_3A_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "inventory:warehouses:read",
+        "inventory",
+        "warehouses",
+        "read",
+        "View inventory warehouses.",
+    ),
+    PermissionSpec(
+        "inventory:warehouses:manage",
+        "inventory",
+        "warehouses",
+        "manage",
+        "Create, update, and soft-delete inventory warehouses.",
+    ),
+    PermissionSpec(
+        "inventory:stock:read",
+        "inventory",
+        "stock",
+        "read",
+        "View stock balances, low-stock alerts, and immutable stock ledger entries.",
+    ),
+    PermissionSpec(
+        "inventory:stock:adjust",
+        "inventory",
+        "stock",
+        "adjust",
+        "Post stock adjustments, opening balances, and reorder points.",
+    ),
+    PermissionSpec(
+        "inventory:stock:export",
+        "inventory",
+        "stock",
+        "export",
+        "Export stock balances and stock ledger entries as CSV.",
+    ),
+    PermissionSpec(
+        "inventory:transfers:read",
+        "inventory",
+        "transfers",
+        "read",
+        "View inter-warehouse stock transfers.",
+    ),
+    PermissionSpec(
+        "inventory:transfers:create",
+        "inventory",
+        "transfers",
+        "create",
+        "Create and edit draft inter-warehouse stock transfers.",
+    ),
+    PermissionSpec(
+        "inventory:transfers:dispatch",
+        "inventory",
+        "transfers",
+        "dispatch",
+        "Dispatch draft stock transfers into transit.",
+    ),
+    PermissionSpec(
+        "inventory:transfers:receive",
+        "inventory",
+        "transfers",
+        "receive",
+        "Receive in-transit stock transfers into destination warehouses.",
+    ),
+    PermissionSpec(
+        "inventory:transfers:cancel",
+        "inventory",
+        "transfers",
+        "cancel",
+        "Cancel draft or in-transit stock transfers.",
+    ),
+    PermissionSpec(
+        "inventory:reservations:read",
+        "inventory",
+        "reservations",
+        "read",
+        "View sales order stock reservations.",
+    ),
+    PermissionSpec(
+        "inventory:reservations:manage",
+        "inventory",
+        "reservations",
+        "manage",
+        "Manually release active sales order stock reservations.",
+    ),
+)
+INVENTORY_3A_PERMISSION_CODES = frozenset(spec.code for spec in INVENTORY_3A_PERMISSIONS)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
-ALL_PERMISSIONS = PRE_REPORT_PERMISSIONS + CRM_2D_PERMISSIONS + SALES_2E_PERMISSIONS
+ALL_PERMISSIONS = (
+    PRE_REPORT_PERMISSIONS + CRM_2D_PERMISSIONS + SALES_2E_PERMISSIONS + INVENTORY_3A_PERMISSIONS
+)
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
 
@@ -558,6 +648,7 @@ SALES_MANAGER_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + 
     "crm:notes:update",
     "crm:notes:delete",
     *tuple(spec.code for spec in SALES_2E_PERMISSIONS),
+    *tuple(spec.code for spec in INVENTORY_3A_PERMISSIONS),
 )
 
 SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -595,6 +686,9 @@ SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "sales:orders:read",
     "sales:orders:create",
     "sales:orders:update",
+    "inventory:warehouses:read",
+    "inventory:stock:read",
+    "inventory:reservations:read",
 )
 
 READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -617,4 +711,8 @@ READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "sales:quotations:read_all",
     "sales:orders:read",
     "sales:orders:read_all",
+    "inventory:warehouses:read",
+    "inventory:stock:read",
+    "inventory:transfers:read",
+    "inventory:reservations:read",
 )

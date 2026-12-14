@@ -135,6 +135,7 @@ jobs:
             -f ../scripts/provision-tenant-discovery.sql
           python -m app.scripts.backfill_crm_2d --catalog-only
           python -m app.scripts.backfill_sales_2e --catalog-only
+          python -m app.scripts.backfill_inventory_3a --catalog-only
 
       - name: Start Celery worker
         working-directory: backend
