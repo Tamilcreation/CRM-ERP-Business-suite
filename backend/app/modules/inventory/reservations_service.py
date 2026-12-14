@@ -4,10 +4,11 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from fastapi import Request
-from sqlalchemy import and_, func, select
+from sqlalchemy import Select, and_, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
@@ -27,7 +28,63 @@ from app.modules.inventory.models import (
 from app.modules.inventory.schemas import StockReservationRead, StockReservationReleaseRequest
 from app.modules.inventory.stock_service import ensure_and_lock_stock_balances
 from app.modules.inventory.warehouses_service import get_warehouse
+from app.modules.sales.common import apply_sales_document_visibility_filter
 from app.modules.sales.models import ProductType, SalesOrder, SalesProduct
+
+
+def _apply_order_reservation_visibility(
+    stmt: Select[Any],
+    principal: TenantPrincipalContext,
+) -> Select[Any]:
+    """Filter reservation queries to Sales Orders visible to the caller."""
+    if (
+        "sales:orders:read" not in principal.permissions
+        and "sales:orders:read_all" not in principal.permissions
+    ):
+        return stmt.where(literal(False))
+    return apply_sales_document_visibility_filter(
+        stmt,
+        SalesOrder,
+        principal,
+        read_all_permission="sales:orders:read_all",
+    )
+
+
+def _reservation_base_query(
+    *,
+    tenant_id: UUID,
+    principal: TenantPrincipalContext,
+) -> Select[tuple[InvStockReservation, SalesOrder, InvWarehouse, SalesProduct]]:
+    stmt = (
+        select(InvStockReservation, SalesOrder, InvWarehouse, SalesProduct)
+        .join(
+            SalesOrder,
+            and_(
+                SalesOrder.tenant_id == InvStockReservation.tenant_id,
+                SalesOrder.id == InvStockReservation.order_id,
+                SalesOrder.deleted_at.is_(None),
+            ),
+        )
+        .join(
+            InvWarehouse,
+            and_(
+                InvWarehouse.tenant_id == InvStockReservation.tenant_id,
+                InvWarehouse.id == InvStockReservation.warehouse_id,
+            ),
+        )
+        .join(
+            SalesProduct,
+            and_(
+                SalesProduct.tenant_id == InvStockReservation.tenant_id,
+                SalesProduct.id == InvStockReservation.product_id,
+            ),
+        )
+        .where(
+            InvStockReservation.tenant_id == tenant_id,
+            InvStockReservation.deleted_at.is_(None),
+        )
+    )
+    return _apply_order_reservation_visibility(stmt, principal)
 
 
 async def _resolve_target_warehouse(
@@ -295,7 +352,7 @@ def _to_reservation_read(
 async def list_reservations(
     session: AsyncSession,
     *,
-    tenant_id: UUID,
+    principal: TenantPrincipalContext,
     limit: int = 50,
     offset: int = 0,
     order_id: UUID | None = None,
@@ -303,34 +360,10 @@ async def list_reservations(
     product_id: UUID | None = None,
     status: str | None = None,
 ) -> tuple[list[StockReservationRead], int]:
-    """List paginated stock reservations."""
-    base = (
-        select(InvStockReservation, SalesOrder, InvWarehouse, SalesProduct)
-        .join(
-            SalesOrder,
-            and_(
-                SalesOrder.tenant_id == InvStockReservation.tenant_id,
-                SalesOrder.id == InvStockReservation.order_id,
-            ),
-        )
-        .join(
-            InvWarehouse,
-            and_(
-                InvWarehouse.tenant_id == InvStockReservation.tenant_id,
-                InvWarehouse.id == InvStockReservation.warehouse_id,
-            ),
-        )
-        .join(
-            SalesProduct,
-            and_(
-                SalesProduct.tenant_id == InvStockReservation.tenant_id,
-                SalesProduct.id == InvStockReservation.product_id,
-            ),
-        )
-        .where(
-            InvStockReservation.tenant_id == tenant_id,
-            InvStockReservation.deleted_at.is_(None),
-        )
+    """List paginated stock reservations scoped to caller-visible sales orders."""
+    base = _reservation_base_query(
+        tenant_id=principal.active_organization_id,
+        principal=principal,
     )
     if order_id is not None:
         base = base.where(InvStockReservation.order_id == order_id)
@@ -356,6 +389,24 @@ async def list_reservations(
     ], total
 
 
+async def get_reservation_detail(
+    session: AsyncSession,
+    *,
+    principal: TenantPrincipalContext,
+    reservation_id: UUID,
+) -> StockReservationRead:
+    """Fetch a single reservation or raise 404 if missing or linked order is hidden."""
+    stmt = _reservation_base_query(
+        tenant_id=principal.active_organization_id,
+        principal=principal,
+    ).where(InvStockReservation.id == reservation_id)
+    row = (await session.execute(stmt)).first()
+    if row is None:
+        raise NotFoundError("Stock reservation not found.")
+    res, order, wh, prod = row
+    return _to_reservation_read(res, order, wh, prod)
+
+
 async def manual_release_reservation(
     session: AsyncSession,
     *,
@@ -370,6 +421,9 @@ async def manual_release_reservation(
         raise BadRequestError("Idempotency-Key header is required.")
 
     tenant_id = principal.active_organization_id
+    # Enforce sales order visibility before touching idempotency or row locks
+    await get_reservation_detail(session, principal=principal, reservation_id=reservation_id)
+
     idem_id, replay = await begin_idempotency(
         session,
         tenant_id=tenant_id,

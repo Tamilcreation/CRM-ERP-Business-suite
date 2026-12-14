@@ -276,7 +276,7 @@ def test_every_inventory_route_required_permission_exists_in_catalog() -> None:
         return found
 
     inv_routes = [r for r in inventory_router.routes if isinstance(r, APIRoute)]
-    assert len(inv_routes) == 20
+    assert len(inv_routes) == 21
 
     for route in inv_routes:
         perms: set[str] = set()

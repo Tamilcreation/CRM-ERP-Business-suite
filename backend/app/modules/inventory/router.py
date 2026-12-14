@@ -12,6 +12,7 @@ from app.core.security import require_csrf_protection
 from app.modules.authentication.dependencies import TenantPrincipalContext, require_permission
 from app.modules.inventory.models import ReservationStatus, StockMovementType, TransferStatus
 from app.modules.inventory.reservations_service import (
+    get_reservation_detail,
     list_reservations,
     manual_release_reservation,
 )
@@ -510,7 +511,7 @@ async def get_reservations(
 ) -> PaginatedResponse[StockReservationRead]:
     items, total = await list_reservations(
         db,
-        tenant_id=principal.active_organization_id,
+        principal=principal,
         limit=limit,
         offset=offset,
         order_id=order_id,
@@ -521,6 +522,19 @@ async def get_reservations(
     return PaginatedResponse(
         items=items,
         meta=PaginatedMeta(total=total, limit=limit, offset=offset),
+    )
+
+
+@router.get("/reservations/{reservation_id}", response_model=StockReservationRead)
+async def get_reservation_by_id(
+    reservation_id: UUID,
+    principal: TenantPrincipalContext = Depends(require_permission("inventory:reservations:read")),
+    db: AsyncSession = Depends(get_db_session),
+) -> StockReservationRead:
+    return await get_reservation_detail(
+        db,
+        principal=principal,
+        reservation_id=reservation_id,
     )
 
 

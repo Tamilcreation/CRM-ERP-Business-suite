@@ -1002,3 +1002,138 @@ def test_inventory_3a_generated_strings_fit_column_lengths() -> None:
         SalesOrderLine.__table__.c.sku_snapshot.type.length
         == SalesProduct.__table__.c.sku.type.length
     )
+
+
+@pytest.mark.asyncio
+async def test_inventory_3a_reservation_visibility_follows_sales_orders(
+    crm_client, crm_offline_redis
+) -> None:
+    """Rep 1 sees only reservations for own visible orders; stock reveals zero order details."""
+    admin_client, factory, org_id = await _setup_org(crm_client, "res-vis")
+    reset_local_rate_limits()
+
+    async with AsyncClient(
+        transport=admin_client._transport, base_url="http://testserver"
+    ) as rep1_client, AsyncClient(
+        transport=admin_client._transport, base_url="http://testserver"
+    ) as rep2_client:
+        await _invite_and_join_role(
+            admin_client,
+            rep1_client,
+            factory,
+            org_id=org_id,
+            email="rep1-vis@example.com",
+            full_name="Rep One",
+            role_slug="sales_rep",
+        )
+        await _invite_and_join_role(
+            admin_client,
+            rep2_client,
+            factory,
+            org_id=org_id,
+            email="rep2-vis@example.com",
+            full_name="Rep Two",
+            role_slug="sales_rep",
+        )
+
+        main_wh_id = (await admin_client.get("/api/v1/inventory/warehouses")).json()["items"][0][
+            "id"
+        ]
+        prod = await admin_client.post(
+            "/api/v1/sales/products",
+            json={
+                "sku": "VIS-1",
+                "name": "Visible Item",
+                "product_type": "good",
+                "default_unit_price": "10.0000",
+                "currency": "USD",
+            },
+            headers=_csrf(admin_client),
+        )
+        prod_id = prod.json()["id"]
+        await admin_client.post(
+            "/api/v1/inventory/adjustments",
+            json={
+                "warehouse_id": main_wh_id,
+                "product_id": prod_id,
+                "movement_type": "opening_balance",
+                "quantity": "10.0000",
+                "reason": "Seed",
+            },
+            headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+        )
+
+        acc1 = await rep1_client.post(
+            "/api/v1/crm/accounts", json={"name": "Rep1 Account"}, headers=_csrf(rep1_client)
+        )
+        acc2 = await rep2_client.post(
+            "/api/v1/crm/accounts", json={"name": "Rep2 Account"}, headers=_csrf(rep2_client)
+        )
+        ord1 = await rep1_client.post(
+            "/api/v1/sales/orders",
+            json={
+                "account_id": acc1.json()["id"],
+                "lines": [{"product_id": prod_id, "quantity": "2.0000"}],
+            },
+            headers={**_csrf(rep1_client), "Idempotency-Key": str(uuid4())},
+        )
+        ord2 = await rep2_client.post(
+            "/api/v1/sales/orders",
+            json={
+                "account_id": acc2.json()["id"],
+                "lines": [{"product_id": prod_id, "quantity": "3.0000"}],
+            },
+            headers={**_csrf(rep2_client), "Idempotency-Key": str(uuid4())},
+        )
+        conf1 = await admin_client.post(
+            f"/api/v1/sales/orders/{ord1.json()['id']}/confirm",
+            json={"expected_version": ord1.json()["version"]},
+            headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+        )
+        conf2 = await admin_client.post(
+            f"/api/v1/sales/orders/{ord2.json()['id']}/confirm",
+            json={"expected_version": ord2.json()["version"]},
+            headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+        )
+        assert conf1.status_code == 200 and conf2.status_code == 200
+        ord1_id = conf1.json()["id"]
+        ord2_id = conf2.json()["id"]
+        ord1_num = conf1.json()["order_number"]
+        ord2_num = conf2.json()["order_number"]
+
+        all_res = (await admin_client.get("/api/v1/inventory/reservations")).json()["items"]
+        res1_id = next(r["id"] for r in all_res if r["order_id"] == ord1_id)
+        res2_id = next(r["id"] for r in all_res if r["order_id"] == ord2_id)
+
+        # Rep 1 list sees only own order's reservation (total=1)
+        rep1_list = await rep1_client.get("/api/v1/inventory/reservations")
+        assert rep1_list.status_code == 200
+        assert rep1_list.json()["meta"]["total"] == 1
+        assert [r["id"] for r in rep1_list.json()["items"]] == [res1_id]
+
+        # Filtering by Rep 2's hidden order_id yields 0 rows and total=0
+        rep1_filtered = await rep1_client.get(
+            "/api/v1/inventory/reservations", params={"order_id": ord2_id}
+        )
+        assert rep1_filtered.status_code == 200
+        assert rep1_filtered.json()["meta"]["total"] == 0
+        assert rep1_filtered.json()["items"] == []
+
+        # Fetching own reservation succeeds (200); fetching Rep 2's hidden reservation -> 404
+        assert (
+            await rep1_client.get(f"/api/v1/inventory/reservations/{res1_id}")
+        ).status_code == 200
+        assert (
+            await rep1_client.get(f"/api/v1/inventory/reservations/{res2_id}")
+        ).status_code == 404
+
+        # Stock endpoint reveals aggregate quantities only — zero reservation/order details
+        rep1_stock = await rep1_client.get("/api/v1/inventory/stock")
+        assert rep1_stock.status_code == 200
+        stock_item = rep1_stock.json()["items"][0]
+        assert stock_item["on_hand_qty"] == "10.0000"
+        assert stock_item["reserved_qty"] == "5.0000"
+        assert stock_item["available_qty"] == "5.0000"
+        stock_text = rep1_stock.text
+        for secret in (res1_id, res2_id, ord1_id, ord2_id, ord1_num, ord2_num):
+            assert secret not in stock_text
