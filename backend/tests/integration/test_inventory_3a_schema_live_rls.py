@@ -187,29 +187,39 @@ async def test_inventory_3a_ledger_append_only_enforced_by_privileges_and_trigge
     migrator_engine = create_async_engine(get_settings().migration_database_url)
     try:
         async with migrator_engine.connect() as conn:
-            await conn.execute(
-                text("SELECT set_config('app.current_tenant_id', :tid, true)"),
-                {"tid": str(tenant_id)},
-            )
-            with pytest.raises(ProgrammingError) as mig_upd:
+            async with conn.begin():
                 await conn.execute(
-                    text("UPDATE inv_stock_ledger SET quantity_delta = 99 WHERE id = :lid"),
+                    text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                    {"tid": str(tenant_id)},
+                )
+                visible_count = await conn.scalar(
+                    text("SELECT count(*) FROM inv_stock_ledger WHERE id = :lid"),
                     {"lid": ledger_id},
                 )
-            assert isinstance(mig_upd.value.orig, InsufficientPrivilege)
-            await conn.rollback()
+                assert visible_count == 1
+                with pytest.raises(ProgrammingError) as mig_upd:
+                    await conn.execute(
+                        text("UPDATE inv_stock_ledger SET quantity_delta = 99 WHERE id = :lid"),
+                        {"lid": ledger_id},
+                    )
+                assert isinstance(mig_upd.value.orig, InsufficientPrivilege)
 
-            await conn.execute(
-                text("SELECT set_config('app.current_tenant_id', :tid, true)"),
-                {"tid": str(tenant_id)},
-            )
-            with pytest.raises(ProgrammingError) as mig_del:
+            async with conn.begin():
                 await conn.execute(
-                    text("DELETE FROM inv_stock_ledger WHERE id = :lid"),
+                    text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                    {"tid": str(tenant_id)},
+                )
+                visible_count = await conn.scalar(
+                    text("SELECT count(*) FROM inv_stock_ledger WHERE id = :lid"),
                     {"lid": ledger_id},
                 )
-            assert isinstance(mig_del.value.orig, InsufficientPrivilege)
-            await conn.rollback()
+                assert visible_count == 1
+                with pytest.raises(ProgrammingError) as mig_del:
+                    await conn.execute(
+                        text("DELETE FROM inv_stock_ledger WHERE id = :lid"),
+                        {"lid": ledger_id},
+                    )
+                assert isinstance(mig_del.value.orig, InsufficientPrivilege)
     finally:
         await migrator_engine.dispose()
 
@@ -256,18 +266,24 @@ async def test_inventory_3a_composite_fks_checks_and_unique_indexes(crm_2c_live_
             currency="USD",
         )
         db.add(line_a)
+        await db.flush()
+        wh_a_id = wh_a.id
+        prod_a_id = prod_a.id
+        order_a_id = order_a.id
+        line_a_id = line_a.id
 
     # Cross-tenant composite FK rejection under tenant_b
     async with factory.begin() as db:
         await set_tenant_context(db, tenant_b)
         wh_b = await db.scalar(select(InvWarehouse).where(InvWarehouse.is_default.is_(True)))
         assert wh_b is not None
+        wh_b_id = wh_b.id
         with pytest.raises(IntegrityError) as fk_exc:
             db.add(
                 InvStockBalance(
                     tenant_id=tenant_b,
-                    warehouse_id=wh_b.id,
-                    product_id=prod_a.id,
+                    warehouse_id=wh_b_id,
+                    product_id=prod_a_id,
                 )
             )
             await db.flush()
@@ -296,8 +312,8 @@ async def test_inventory_3a_composite_fks_checks_and_unique_indexes(crm_2c_live_
                 InvStockTransfer(
                     tenant_id=tenant_a,
                     transfer_number=f"TRF-2026-{suffix[:6]}",
-                    source_warehouse_id=wh_a.id,
-                    destination_warehouse_id=wh_a.id,
+                    source_warehouse_id=wh_a_id,
+                    destination_warehouse_id=wh_a_id,
                 )
             )
             await db.flush()
@@ -309,10 +325,10 @@ async def test_inventory_3a_composite_fks_checks_and_unique_indexes(crm_2c_live_
         db.add(
             InvStockReservation(
                 tenant_id=tenant_a,
-                order_id=order_a.id,
-                order_line_id=line_a.id,
-                warehouse_id=wh_a.id,
-                product_id=prod_a.id,
+                order_id=order_a_id,
+                order_line_id=line_a_id,
+                warehouse_id=wh_a_id,
+                product_id=prod_a_id,
                 reserved_qty=Decimal("2.0000"),
             )
         )
@@ -321,10 +337,10 @@ async def test_inventory_3a_composite_fks_checks_and_unique_indexes(crm_2c_live_
             db.add(
                 InvStockReservation(
                     tenant_id=tenant_a,
-                    order_id=order_a.id,
-                    order_line_id=line_a.id,
-                    warehouse_id=wh_a.id,
-                    product_id=prod_a.id,
+                    order_id=order_a_id,
+                    order_line_id=line_a_id,
+                    warehouse_id=wh_a_id,
+                    product_id=prod_a_id,
                     reserved_qty=Decimal("1.0000"),
                 )
             )
@@ -340,7 +356,7 @@ async def test_inventory_3a_composite_fks_checks_and_unique_indexes(crm_2c_live_
         trf_b = InvStockTransfer(
             tenant_id=tenant_b,
             transfer_number=f"TRF-2026-B{suffix[:5]}",
-            source_warehouse_id=wh_b.id,
+            source_warehouse_id=wh_b_id,
             destination_warehouse_id=wh_b2.id,
         )
         db.add(trf_b)
@@ -350,7 +366,7 @@ async def test_inventory_3a_composite_fks_checks_and_unique_indexes(crm_2c_live_
                 InvStockTransferLine(
                     tenant_id=tenant_b,
                     transfer_id=trf_b.id,
-                    product_id=prod_a.id,
+                    product_id=prod_a_id,
                     line_number=1,
                     quantity=Decimal("1.0000"),
                 )
