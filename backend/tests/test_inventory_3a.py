@@ -11,6 +11,13 @@ from app.modules.authentication.rate_limit import reset_local_rate_limits
 from app.modules.inventory.models import InvSequenceDocType, InvStockBalance
 from app.modules.inventory.numbering import allocate_inventory_document_number
 from app.modules.organizations.models import OrganizationSetting
+from app.modules.sales.models import (
+    FulfillmentStatus,
+    InvoicingStatus,
+    SalesOrder,
+    SalesOrderLine,
+    SalesOrderStatus,
+)
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -679,3 +686,168 @@ async def test_inventory_3a_numbering_year_rollover_and_manual_reservation_relea
             )
         ).scalar_one()
         assert bal.reserved_qty == Decimal("0.0000")
+
+
+@pytest.mark.asyncio
+async def test_inventory_3a_cancel_pre_3a_confirmed_order_without_reservations(
+    crm_client, crm_offline_redis
+) -> None:
+    """Cancelling an order confirmed pre-3A (no reservations) succeeds cleanly."""
+    from datetime import UTC, datetime
+
+    admin_client, factory, org_id = await _setup_org(crm_client, "pre3a-cancel")
+    main_wh_id = (await admin_client.get("/api/v1/inventory/warehouses")).json()["items"][0]["id"]
+
+    acc = await admin_client.post(
+        "/api/v1/crm/accounts", json={"name": "Pre-3A Customer"}, headers=_csrf(admin_client)
+    )
+    acc_id = UUID(acc.json()["id"])
+
+    prod_with_bal = await admin_client.post(
+        "/api/v1/sales/products",
+        json={
+            "sku": "PRE3A-1",
+            "name": "Pre-3A With Balance",
+            "product_type": "good",
+            "default_unit_price": "10.0000",
+            "currency": "USD",
+        },
+        headers=_csrf(admin_client),
+    )
+    prod_no_bal = await admin_client.post(
+        "/api/v1/sales/products",
+        json={
+            "sku": "PRE3A-2",
+            "name": "Pre-3A Without Balance",
+            "product_type": "good",
+            "default_unit_price": "15.0000",
+            "currency": "USD",
+        },
+        headers=_csrf(admin_client),
+    )
+    p1_id = UUID(prod_with_bal.json()["id"])
+    p2_id = UUID(prod_no_bal.json()["id"])
+
+    # Seed balance row (on_hand=5, reserved=0) only for p1
+    await admin_client.post(
+        "/api/v1/inventory/adjustments",
+        json={
+            "warehouse_id": main_wh_id,
+            "product_id": str(p1_id),
+            "movement_type": "opening_balance",
+            "quantity": "5.0000",
+            "reason": "Seed p1",
+        },
+        headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+    )
+
+    # Insert two orders confirmed directly in DB with zero InvStockReservation rows (pre-3A state)
+    o1_id = uuid4()
+    o2_id = uuid4()
+    async with factory.begin() as db:
+        now = datetime.now(UTC)
+        db.add_all(
+            [
+                SalesOrder(
+                    id=o1_id,
+                    tenant_id=UUID(org_id),
+                    order_number="SO-2026-990001",
+                    account_id=acc_id,
+                    status=SalesOrderStatus.CONFIRMED.value,
+                    invoicing_status=InvoicingStatus.READY_FOR_INVOICING.value,
+                    fulfillment_status=FulfillmentStatus.READY_FOR_RESERVATION.value,
+                    currency="USD",
+                    subtotal_amount=Decimal("20.00"),
+                    discount_total=Decimal("0.00"),
+                    grand_total=Decimal("20.00"),
+                    confirmed_at=now,
+                    version=2,
+                ),
+                SalesOrder(
+                    id=o2_id,
+                    tenant_id=UUID(org_id),
+                    order_number="SO-2026-990002",
+                    account_id=acc_id,
+                    status=SalesOrderStatus.CONFIRMED.value,
+                    invoicing_status=InvoicingStatus.READY_FOR_INVOICING.value,
+                    fulfillment_status=FulfillmentStatus.READY_FOR_RESERVATION.value,
+                    currency="USD",
+                    subtotal_amount=Decimal("15.00"),
+                    discount_total=Decimal("0.00"),
+                    grand_total=Decimal("15.00"),
+                    confirmed_at=now,
+                    version=2,
+                ),
+            ]
+        )
+        await db.flush()
+        db.add_all(
+            [
+                SalesOrderLine(
+                    tenant_id=UUID(org_id),
+                    order_id=o1_id,
+                    product_id=p1_id,
+                    line_number=1,
+                    sku_snapshot="PRE3A-1",
+                    name_snapshot="Pre-3A With Balance",
+                    unit_of_measure="unit",
+                    quantity=Decimal("2.0000"),
+                    unit_price=Decimal("10.0000"),
+                    line_total=Decimal("20.00"),
+                    currency="USD",
+                ),
+                SalesOrderLine(
+                    tenant_id=UUID(org_id),
+                    order_id=o2_id,
+                    product_id=p2_id,
+                    line_number=1,
+                    sku_snapshot="PRE3A-2",
+                    name_snapshot="Pre-3A Without Balance",
+                    unit_of_measure="unit",
+                    quantity=Decimal("1.0000"),
+                    unit_price=Decimal("15.0000"),
+                    line_total=Decimal("15.00"),
+                    currency="USD",
+                ),
+            ]
+        )
+
+    c1 = await admin_client.post(
+        f"/api/v1/sales/orders/{o1_id}/cancel",
+        json={"expected_version": 2},
+        headers=_csrf(admin_client),
+    )
+    assert c1.status_code == 200, c1.text
+    assert c1.json()["status"] == "cancelled"
+    assert c1.json()["fulfillment_status"] == "cancelled"
+
+    c2 = await admin_client.post(
+        f"/api/v1/sales/orders/{o2_id}/cancel",
+        json={"expected_version": 2},
+        headers=_csrf(admin_client),
+    )
+    assert c2.status_code == 200, c2.text
+    assert c2.json()["status"] == "cancelled"
+
+    async with factory() as db:
+        b1 = (
+            await db.execute(
+                select(InvStockBalance).where(
+                    InvStockBalance.tenant_id == UUID(org_id),
+                    InvStockBalance.warehouse_id == UUID(main_wh_id),
+                    InvStockBalance.product_id == p1_id,
+                )
+            )
+        ).scalar_one()
+        assert b1.reserved_qty == Decimal("0.0000")
+        assert b1.on_hand_qty == Decimal("5.0000")
+        b2 = (
+            await db.execute(
+                select(InvStockBalance).where(
+                    InvStockBalance.tenant_id == UUID(org_id),
+                    InvStockBalance.warehouse_id == UUID(main_wh_id),
+                    InvStockBalance.product_id == p2_id,
+                )
+            )
+        ).scalar_one_or_none()
+        assert b2 is None
