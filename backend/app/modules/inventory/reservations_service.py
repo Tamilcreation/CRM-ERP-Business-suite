@@ -374,7 +374,7 @@ async def manual_release_reservation(
         session,
         tenant_id=tenant_id,
         actor_user_id=principal.user_id,
-        scope=f"inventory.reservations.release:{reservation_id}",
+        scope=f"inv.res.release:{reservation_id}",
         raw_key=idempotency_key,
         payload=payload.model_dump(mode="json"),
     )

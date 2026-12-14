@@ -431,7 +431,7 @@ async def dispatch_transfer(
         session,
         tenant_id=tenant_id,
         actor_user_id=principal.user_id,
-        scope=f"inventory.transfers.dispatch:{transfer_id}",
+        scope=f"inv.trf.dispatch:{transfer_id}",
         raw_key=idempotency_key,
         payload={"transfer_id": str(transfer_id), "expected_version": expected_version},
     )
@@ -550,7 +550,7 @@ async def receive_transfer(
         session,
         tenant_id=tenant_id,
         actor_user_id=principal.user_id,
-        scope=f"inventory.transfers.receive:{transfer_id}",
+        scope=f"inv.trf.receive:{transfer_id}",
         raw_key=idempotency_key,
         payload={"transfer_id": str(transfer_id), "expected_version": expected_version},
     )
