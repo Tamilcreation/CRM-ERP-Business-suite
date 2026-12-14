@@ -1,8 +1,8 @@
 # Phase 3 — Supply Chain & Core Financials Implementation Plan
 
-> **Status:** Planning Only (Zero application code, migrations, or RLS policies modified in this step).
+> **Status:** Phase 3A Approved (Decisions 1–7 locked in §3; ready for 3A backend implementation).
 >
-> **Baseline:** `683ad81` on `main`, with [all CI jobs green](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49302250388) and Alembic head `20261213_0014_sales_core`.
+> **Baseline:** `ef02a4a` on `main`, with [all CI jobs green](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49305770046) and Alembic head `20261213_0014_sales_core`.
 >
 > **Dependencies:** [Project Status](../PROJECT_STATUS.md), [Module Roadmap](../requirements/module-roadmap.md), [Phase 2E Plan](../sales/phase2e-plan.md), [Phase 2 Plan](../crm/phase2-plan.md), [Phase 2B Plan](../crm/phase2b-plan.md), and [Tenant-Safe Schema Pattern](../tenant-safe-schema-pattern.md).
 
@@ -25,7 +25,7 @@ Phase 3 (*Supply Chain & Core Financials*) is decomposed into **four** verticall
 
 1. **Why 3A First (Direct Sales 2E Fulfillment Handoff):** Per [Phase 2E Plan §9](../sales/phase2e-plan.md#9-phase-3-handoffs-inventory-reservation--finance-invoicing), Sales 2E already transitions confirmed orders to `fulfillment_status = 'ready_for_reservation'`, emits `sales.order.confirmed` / `sales.order.cancelled` (`(tenant_id, order_id, order_number, was_confirmed)`), and exposes `get_confirmed_order_fulfillment_lines(session, tenant_id, order_id)`. Without 3A, confirmed sales orders cannot reserve physical stock or prevent overselling. Shipping 3A first immediately activates both Sales 2E fulfillment hooks.
 2. **Why 3B Second (Inbound Stock Supply for 3A):** Procurement GRNs (`proc_goods_receipts`) must receive physical goods into 3A `inv_warehouses` and append `receipt` entries with `unit_cost` into 3A `inv_stock_ledger`. Low-stock alerts surfaced by 3A also feed 3B purchase requisitions.
-3. **Why 3C Third (GL Foundation Before Sub-Ledgers):** AR invoices, AP bills, and payments (3D) must post balanced debit/credit lines to valid `fin_accounts` inside open `fin_fiscal_periods` using configured `fin_tax_rates`. Building the immutable double-entry GL engine in 3C first prevents ad-hoc sub-ledger accounting.
+3. **Why 3C Third (GL Foundation Before Sub-Ledgers):** AR invoices, AP bills, and payments (3D) must post balanced debit/credit lines to valid `fin_accounts` inside open `fin_fiscal_periods` using configured `fin_tax_rates`. Building the immutable double-entry GL engine in 3C first prevents ad-hoc sub-ledger accounting. *(Pre-3C prerequisite: 3C tax design requires a finalized decision on GST (`CGST`/`SGST`/`IGST`) and default currency rules before 3C implementation begins.)*
 4. **Why 3D Fourth (Converges Sales 2E + 3B + 3C):** AR invoicing consumes Sales 2E's `POST /sales/orders/{id}/handoff-invoice` (`invoicing_status = 'handed_off'`) and calls `record_order_invoiced(session, tenant_id, order_id, external_invoice_ref)` inside one ACID transaction. AP billing performs 3-way matching against 3B's POs and GRNs, and both AR/AP post directly to 3C's General Ledger.
 
 ---
@@ -61,6 +61,7 @@ Phase 3 (*Supply Chain & Core Financials*) is decomposed into **four** verticall
 
 #### A. `organization_settings` Extension
 - `ALTER TABLE organization_settings ADD COLUMN allow_negative_stock BOOLEAN NOT NULL DEFAULT false;` (dropped cleanly in `downgrade`).
+- Exposed via `GET /api/v1/organizations/current/settings` and `PATCH /api/v1/organizations/current/settings` (`organizations:settings:update`) so an Organization Admin can toggle `allow_negative_stock = false` once opening stock balances are loaded.
 
 #### B. `inv_number_sequences`
 | Column | Type & Nullability | Default / Rule | Notes |
@@ -222,7 +223,8 @@ Aligned with [Phase 2E Plan §2.1](../sales/phase2e-plan.md#21-numeric-bounds-li
    - Accepts optional `warehouse_id: UUID | None` (defaults to the tenant's active `is_default = true` warehouse; returns `409 Conflict` if no active default warehouse exists).
    - Calls `get_confirmed_order_fulfillment_lines(session, tenant_id, order_id)` inside the same transaction.
    - Filters to `product_type == 'good'` lines (skipping `'service'` lines).
-   - Aggregates required quantities per `(warehouse_id, product_id)`, locks `inv_stock_balances` in ascending `(warehouse_id, product_id)` order (`FOR UPDATE`), and checks `(on_hand_qty - reserved_qty) >= required_qty` unless `allow_negative_stock == True` (`409 Conflict` with SKU and shortfall on failure, rolling back order confirmation cleanly).
+   - Aggregates required quantities per `(warehouse_id, product_id)`, locks `inv_stock_balances` in ascending `(warehouse_id, product_id)` order (`FOR UPDATE`), and checks `(on_hand_qty - reserved_qty) >= required_qty` unless `allow_negative_stock == True`.
+   - **Non-Disclosing Shortfall `409 Conflict`:** When `allow_negative_stock == False` and stock is insufficient, rolls back order confirmation cleanly and returns `409 Conflict` listing **only** the short products and quantities (`product_id`, `sku`, `warehouse_code`, `required_qty`, `available_qty`, `shortfall_qty`) — **never** exposing other users' reservations, sales order numbers, customer accounts, or owners.
    - Increments `inv_stock_balances.reserved_qty` (`version += 1`) and inserts `inv_stock_reservations` (`status = 'active'`).
 2. **Order Cancellation (`POST /api/v1/sales/orders/{id}/cancel`):**
    - When `was_confirmed == True`, locks active `inv_stock_reservations` for `order_id` (`ORDER BY id ASC FOR UPDATE`), locks matching `inv_stock_balances` in `(warehouse_id, product_id)` order (`FOR UPDATE`), decrements `reserved_qty`, and sets reservation `status = 'released'`, `released_reason = 'sales_order_cancelled'`, `released_at = now()`.
@@ -343,8 +345,11 @@ Reuses `AppShell`, `PageHeader`, `Breadcrumbs`, `FilterToolbar`, `DataTable`, `P
 
 Mirroring `backend/app/scripts/backfill_sales_2e.py`:
 1. **`python -m app.scripts.backfill_inventory_3a --catalog-only`:** Upserts `INVENTORY_3A_PERMISSIONS` into global `permissions` via `migration_database_url` and feeds `inventory_permissions_present(session)` in `/health/ready`.
-2. **`python -m app.scripts.backfill_inventory_3a --all-orgs` / `--tenant-id <UUID>`:** Discovers active non-deleted orgs via `discover_active_organizations`, enters one transaction per org with `set_tenant_context(session, tid)`, locks the org row `FOR UPDATE`, syncs `INVENTORY_3A_PERMISSIONS` onto canonical system roles (preserving custom roles), and runs idempotent `seed_default_warehouse(session, tenant_id=tid)` (`code="MAIN"`, `name="Main Warehouse"`, `is_default=True`).
-3. **New Organizations:** `create_organization_for_user` calls `seed_default_warehouse(...)` on org creation.
+2. **`python -m app.scripts.backfill_inventory_3a --all-orgs` / `--tenant-id <UUID>`:** Discovers active non-deleted orgs via `discover_active_organizations`, enters one transaction per org with `set_tenant_context(session, tid)`, locks the org row `FOR UPDATE`, syncs `INVENTORY_3A_PERMISSIONS` onto canonical system roles (preserving custom roles), and for pre-3A organizations (those with no `inv_warehouses` rows yet):
+   - Sets `organization_settings.allow_negative_stock = true` so existing Sales Order confirmations continue working with zero stock until opening stock is loaded (idempotent: subsequent backfill runs leave `allow_negative_stock` untouched once `inv_warehouses` exists, so admin opt-out via `PATCH /api/v1/organizations/current/settings` is never overwritten).
+   - Runs idempotent `seed_default_warehouse(session, tenant_id=tid)` (`code="MAIN"`, `name="Main Warehouse"`, `is_default=True`).
+3. **New Organizations:** `create_organization_for_user` sets `allow_negative_stock=False` (default) and calls `seed_default_warehouse(...)` on org creation.
+4. **Admin Cutover After Loading Opening Stock:** Once an existing organization loads its opening balances (`POST /api/v1/inventory/adjustments` with `movement_type="opening_balance"`), an admin disables negative stock via `PATCH /api/v1/organizations/current/settings` with `{"allow_negative_stock": false}`.
 
 ---
 
@@ -352,28 +357,23 @@ Mirroring `backend/app/scripts/backfill_sales_2e.py`:
 
 | Layer | Mandatory Acceptance Coverage |
 | :--- | :--- |
-| **Backend Unit & API (SQLite/FastAPI)** | `NUMERIC(18, 4)` quantity & `unit_cost` bounds returning `422` (never `500`); service-product rejection (`422`) on stock/transfer/adjust; `allow_negative_stock=false` blocking outbound/reservation shortfall (`409`) vs `true` permitting negative `on_hand_qty`; transfer lifecycle (`draft` → `in_transit` → `received`, `in_transit` → `cancelled` compensating ledger entry, `409` on `received` cancel); `ADJ`/`TRF` UTC numbering `000001`; `Idempotency-Key` `400`/replay/`422`/`409`; `expected_version` `409`; Sales 2E order confirm reserving `good` lines (skipping `service` lines) & order cancel releasing reservations; CSV formula-injection escaping (`=`, `+`, `-`, `@`, `\t`, `\r`), 5,000-row cap, Redis `429`; `INVENTORY_3A_PERMISSIONS` RBAC matrix; `AUDIT-01` metadata sanitization |
-| **Live PostgreSQL (`app_runtime`, `FORCE RLS`)** | Migration `0015` `upgrade -> downgrade -> upgrade` (`db_migrator`); fail-closed `FORCE RLS` (no-context `0` rows); cross-tenant composite FKs (`ForeignKeyViolation`) on warehouses, balances, ledger, reservations, transfers; `inv_stock_ledger` `UPDATE`/`DELETE` blocked for `app_runtime` (privilege + trigger); concurrent `POST /sales/orders/{id}/confirm` across two orders competing for last unit of stock (exactly 1 succeeds `200`, 1 fails `409`, zero negative `available_qty`); concurrent transfer `dispatch` vs `adjustment_out` deadlock-free `(warehouse_id, product_id)` lock ordering; `backfill_inventory_3a.py --catalog-only` & `--all-orgs` idempotency |
+| **Backend Unit & API (SQLite/FastAPI)** | `NUMERIC(18, 4)` quantity & `unit_cost` bounds returning `422` (never `500`); service-product rejection (`422`) on stock/transfer/adjust; `allow_negative_stock=false` blocking outbound/reservation shortfall (`409` listing short SKUs/quantities with zero other-user reservation disclosure) vs `true` permitting negative `on_hand_qty` (including confirming an order in a backfilled org with zero stock); admin disabling `allow_negative_stock` via `PATCH /organizations/current/settings`; transfer lifecycle (`draft` → `in_transit` → `received`, `in_transit` → `cancelled` compensating ledger entry, `409` on `received` cancel); `ADJ`/`TRF` UTC numbering `000001`; `Idempotency-Key` `400`/replay/`422`/`409`; `expected_version` `409`; Sales 2E order confirm reserving `good` lines (skipping `service` lines) & order cancel releasing reservations; CSV formula-injection escaping (`=`, `+`, `-`, `@`, `\t`, `\r`), 5,000-row cap, Redis `429`; `INVENTORY_3A_PERMISSIONS` RBAC matrix; `AUDIT-01` metadata sanitization |
+| **Live PostgreSQL (`app_runtime`, `FORCE RLS`)** | Migration `0015` `upgrade -> downgrade -> upgrade` (`db_migrator`); fail-closed `FORCE RLS` (no-context `0` rows); cross-tenant composite FKs (`ForeignKeyViolation`) on warehouses, balances, ledger, reservations, transfers; `inv_stock_ledger` `UPDATE`/`DELETE` blocked for `app_runtime` (privilege + trigger); concurrent `POST /sales/orders/{id}/confirm` across two orders competing for last unit of stock (exactly 1 succeeds `200`, 1 fails `409`, zero negative `available_qty`); confirming an order in a backfilled org with zero stock (`allow_negative_stock=true`) succeeds; concurrent transfer `dispatch` vs `adjustment_out` deadlock-free `(warehouse_id, product_id)` lock ordering; `backfill_inventory_3a.py --catalog-only` & `--all-orgs` idempotency (preserving subsequent admin `allow_negative_stock=false` change) |
 | **Frontend (Jest / RTL & Chromium QA)** | Permission-gated `/inventory/*` routes and buttons (Admin, Manager, Sales Rep read-only stock/reservations, Read-Only without export); `Idempotency-Key` headers on adjust/transfer/dispatch/receive/release; `409` version conflict reload prompt; org-switch cache clear; responsive Light & Dark Chromium QA (`1920`, `1440`, `1280`, `390 px`) |
 
 ---
 
-## 3. Decisions Needed Before Implementing 3A
+## 3. Approved Decisions & Pre-3C Requirements
 
-1. **Sales Order Reservation Timing & Warehouse Selection `[BLOCKS 3A]`:** Should confirming a Sales Order (`POST /sales/orders/{id}/confirm`) reserve stock **synchronously inside the confirm transaction** (using an optional `warehouse_id` or the org's `is_default = true` warehouse, failing confirm with `409` on shortfall), or should confirmation succeed without reserving and require a separate manual reservation step?
-   - **Recommended Default:** Synchronous reservation inside `/confirm` against `warehouse_id` (or org default warehouse), failing with `409` on shortfall when `allow_negative_stock = false`.
-2. **Default `allow_negative_stock` Policy `[BLOCKS 3A]`:** Should `organization_settings.allow_negative_stock` default to `false` (strict no-oversell) or `true` for existing and newly created organizations?
-   - **Recommended Default:** `false` (strict no-oversell; admins can opt in per org).
-3. **Service-Type Products (`product_type = 'service'`) `[BLOCKS 3A]`:** Should `service` products be completely excluded from `inv_stock_balances`, `inv_stock_ledger`, `inv_stock_transfers`, and `inv_stock_reservations`?
-   - **Recommended Default:** Yes—exclude `'service'` products (`422` on direct inventory calls, skipped during Sales Order reservation).
-4. **Default Warehouse Backfill (`MAIN`) `[BLOCKS 3A]`:** Should `backfill_inventory_3a.py` and new-org bootstrap automatically seed a default warehouse (`code="MAIN"`, `name="Main Warehouse"`, `is_default=true`) so Sales 2E order confirmations work immediately without manual setup?
-   - **Recommended Default:** Yes—auto-seed `MAIN` idempotently.
-5. **Stock Transfer Lifecycle (`in_transit` vs. Instant) `[BLOCKS 3A]`:** Should inter-warehouse transfers use a two-step `draft` → `in_transit` (`dispatch`) → `received` (`receive`) flow, or a single-step instant transfer?
-   - **Recommended Default:** Two-step `dispatch` / `receive` (with `cancel` restoring source stock if cancelled while `in_transit`).
-6. **Inventory Costing Method for 3B–3D `[NON-BLOCKING FOR 3A]`:** Should 3B/3C/3D use Weighted Average Cost (`WAC`) per `(warehouse_id, product_id)` or FIFO/LIFO cost layers?
-   - **Recommended Default:** Weighted Average Cost (`WAC`) for Phase 3; 3A stores `unit_cost` on inbound ledger rows so WAC can be computed cleanly later.
-7. **Default Chart of Accounts Template in 3C `[NON-BLOCKING FOR 3A]`:** Should 3C seed a standard minimal COA template on org bootstrap/backfill or start empty?
-   - **Recommended Default:** Seed a standard minimal COA template.
+All Phase 3A blocking decisions (1–5) and costing/COA directions (6–7) are **DECIDED**:
+
+1. **Sales Order Reservation Timing & Warehouse Selection — DECIDED (Approved):** Confirming a Sales Order (`POST /sales/orders/{id}/confirm`) reserves stock **synchronously inside the confirm transaction** using an optional `warehouse_id` (else the org's active `is_default = true` warehouse), returning `409 Conflict` on shortfall when `allow_negative_stock = false`. The `409` response lists the short products and quantities only—never anything about other users' reservations.
+2. **Default `allow_negative_stock` Policy — DECIDED (Approved with Amendment):** New organizations default to `allow_negative_stock = false`. **Existing** organizations are backfilled by `backfill_inventory_3a.py` to `allow_negative_stock = true` (when pre-3A) so existing Sales Order confirmations continue working at zero stock; admins toggle it off via `PATCH /api/v1/organizations/current/settings` once opening stock is loaded.
+3. **Service-Type Products (`product_type = 'service'`) — DECIDED (Approved):** Excluded everywhere in inventory (`422` on direct inventory operations; skipped during Sales Order reservation).
+4. **Default Warehouse Backfill (`MAIN`) — DECIDED (Approved):** Auto-seed `MAIN` (`"Main Warehouse"`, `is_default = true`) idempotently in `backfill_inventory_3a.py` and new-org bootstrap (`create_organization_for_user`).
+5. **Stock Transfer Lifecycle — DECIDED (Approved):** Two-step `draft` → `in_transit` (`dispatch`) → `received` (`receive`); cancelling while `in_transit` restores source stock via compensating `adjustment_in` ledger rows.
+6. **Inventory Costing Method for 3B–3D — DECIDED (Approved):** Weighted Average Cost (`WAC`) per `(warehouse_id, product_id)`.
+7. **Default Chart of Accounts Template & Tax Design in 3C — DECIDED (Approved for Now / Pre-3C Gate):** Default COA template approved for 3C; **before 3C implementation starts, a tax design decision is required on GST (`CGST` / `SGST` / `IGST`) and default currency handling.**
 
 ---
 
