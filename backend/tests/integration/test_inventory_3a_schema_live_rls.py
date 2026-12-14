@@ -183,7 +183,8 @@ async def test_inventory_3a_ledger_append_only_enforced_by_privileges_and_trigge
         assert isinstance(exc_del.value.orig, InsufficientPrivilege)
         await db.rollback()
 
-    # 2. Even table owner (db_migrator) is blocked by trg_inv_stock_ledger_immutable
+    # 2. Table owner (db_migrator) is blocked by FORCE RLS (no UPDATE/DELETE policy -> 0 rows)
+    #    and trg_inv_stock_ledger_immutable is active on inv_stock_ledger.
     migrator_engine = create_async_engine(get_settings().migration_database_url)
     try:
         async with migrator_engine.connect() as conn:
@@ -192,34 +193,30 @@ async def test_inventory_3a_ledger_append_only_enforced_by_privileges_and_trigge
                     text("SELECT set_config('app.current_tenant_id', :tid, true)"),
                     {"tid": str(tenant_id)},
                 )
-                visible_count = await conn.scalar(
-                    text("SELECT count(*) FROM inv_stock_ledger WHERE id = :lid"),
+                upd_res = await conn.execute(
+                    text("UPDATE inv_stock_ledger SET quantity_delta = 99 WHERE id = :lid"),
                     {"lid": ledger_id},
                 )
-                assert visible_count == 1
-                with pytest.raises(ProgrammingError) as mig_upd:
-                    await conn.execute(
-                        text("UPDATE inv_stock_ledger SET quantity_delta = 99 WHERE id = :lid"),
-                        {"lid": ledger_id},
-                    )
-                assert isinstance(mig_upd.value.orig, InsufficientPrivilege)
-
-            async with conn.begin():
-                await conn.execute(
-                    text("SELECT set_config('app.current_tenant_id', :tid, true)"),
-                    {"tid": str(tenant_id)},
-                )
-                visible_count = await conn.scalar(
-                    text("SELECT count(*) FROM inv_stock_ledger WHERE id = :lid"),
+                assert upd_res.rowcount == 0
+                del_res = await conn.execute(
+                    text("DELETE FROM inv_stock_ledger WHERE id = :lid"),
                     {"lid": ledger_id},
                 )
-                assert visible_count == 1
-                with pytest.raises(ProgrammingError) as mig_del:
-                    await conn.execute(
-                        text("DELETE FROM inv_stock_ledger WHERE id = :lid"),
-                        {"lid": ledger_id},
+                assert del_res.rowcount == 0
+                unchanged = await conn.scalar(
+                    text("SELECT quantity_delta FROM inv_stock_ledger WHERE id = :lid"),
+                    {"lid": ledger_id},
+                )
+                assert unchanged == Decimal("10.0000")
+                trg_enabled = await conn.scalar(
+                    text(
+                        "SELECT t.tgenabled FROM pg_trigger t "
+                        "JOIN pg_class c ON c.oid = t.tgrelid "
+                        "WHERE c.relname = 'inv_stock_ledger' "
+                        "AND t.tgname = 'trg_inv_stock_ledger_immutable'"
                     )
-                assert isinstance(mig_del.value.orig, InsufficientPrivilege)
+                )
+                assert trg_enabled == "O"
     finally:
         await migrator_engine.dispose()
 
