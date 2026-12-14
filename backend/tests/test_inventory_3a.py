@@ -851,3 +851,154 @@ async def test_inventory_3a_cancel_pre_3a_confirmed_order_without_reservations(
             )
         ).scalar_one_or_none()
         assert b2 is None
+
+
+def test_inventory_3a_generated_strings_fit_column_lengths() -> None:
+    """Fail if any generated string or Pydantic max_length exceeds its DB VARCHAR/CHECK limit."""
+    import ast
+    from pathlib import Path
+
+    from app.core.idempotency import IdempotencyKey
+    from app.modules.inventory.models import (
+        InvNumberSequence,
+        InvStockLedger,
+        InvStockReservation,
+        InvStockTransfer,
+        InvWarehouse,
+        ReservationStatus,
+        StockMovementType,
+        StockReferenceType,
+        TransferStatus,
+    )
+    from app.modules.inventory.numbering import _DOC_PREFIXES
+    from app.modules.inventory.schemas import (
+        StockAdjustmentCreate,
+        StockReservationReleaseRequest,
+        StockTransferCreate,
+        StockTransferUpdate,
+        WarehouseCreate,
+        WarehouseUpdate,
+    )
+    from app.modules.sales.models import SalesOrderLine, SalesProduct
+
+    sample_uuid = str(uuid4())
+
+    def _eval_string_expr(node: ast.AST) -> str:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            parts: list[str] = []
+            for part in node.values:
+                if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                    parts.append(part.value)
+                elif isinstance(part, ast.FormattedValue):
+                    parts.append(sample_uuid)
+                else:
+                    raise AssertionError(f"Unsupported f-string node: {ast.dump(part)}")
+            return "".join(parts)
+        raise AssertionError(f"Non-literal string expression in inventory code: {ast.dump(node)}")
+
+    def _max_len_from_field(model_cls: type, field_name: str) -> int:
+        field = model_cls.model_fields[field_name]
+        for meta in field.metadata:
+            max_len = getattr(meta, "max_length", None)
+            if isinstance(max_len, int):
+                return max_len
+        raise AssertionError(f"Missing max_length on {model_cls.__name__}.{field_name}")
+
+    scope_limit = IdempotencyKey.__table__.c.scope.type.length
+    action_limit = AuditLog.__table__.c.action.type.length
+    res_type_limit = AuditLog.__table__.c.resource_type.type.length
+    reason_limit = InvStockLedger.__table__.c.reason.type.length
+    rel_reason_limit = InvStockReservation.__table__.c.released_reason.type.length
+    assert scope_limit == 64
+    assert action_limit == 100
+    assert res_type_limit == 64
+    assert reason_limit == 255
+    assert rel_reason_limit == 255
+
+    inv_dir = Path(__file__).resolve().parents[1] / "app" / "modules" / "inventory"
+    seen_scopes: list[str] = []
+    seen_actions: list[str] = []
+    for py_file in inv_dir.glob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=py_file.name)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if node.func.id == "begin_idempotency":
+                    for kw in node.keywords:
+                        if kw.arg == "scope":
+                            val = _eval_string_expr(kw.value)
+                            seen_scopes.append(val)
+                            assert len(val) <= scope_limit, (
+                                f"{py_file.name}: scope {val!r} ({len(val)}) > {scope_limit}"
+                            )
+                elif node.func.id == "record_audit_event":
+                    for kw in node.keywords:
+                        if kw.arg == "action":
+                            val = _eval_string_expr(kw.value)
+                            seen_actions.append(val)
+                            assert len(val) <= action_limit, (
+                                f"{py_file.name}: action {val!r} ({len(val)}) > {action_limit}"
+                            )
+                        elif kw.arg == "resource_type":
+                            val = _eval_string_expr(kw.value)
+                            assert len(val) <= res_type_limit, (
+                                f"{py_file.name}: resource_type {val!r} ({len(val)}) "
+                                f"> {res_type_limit}"
+                            )
+                for kw in node.keywords:
+                    if kw.arg == "reason" and isinstance(kw.value, (ast.Constant, ast.JoinedStr)):
+                        val = _eval_string_expr(kw.value)
+                        assert len(val) <= reason_limit, (
+                            f"{py_file.name}: reason {val!r} ({len(val)}) > {reason_limit}"
+                        )
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Attribute) and target.attr == "released_reason":
+                        if isinstance(node.value, (ast.Constant, ast.JoinedStr)):
+                            val = _eval_string_expr(node.value)
+                            assert len(val) <= rel_reason_limit
+
+    assert len(seen_scopes) >= 6
+    assert len(seen_actions) >= 10
+
+    # Sequence doc_types, prefixes, and rendered numbers (even at 9-digit rollover)
+    doc_type_limit = InvNumberSequence.__table__.c.doc_type.type.length
+    prefix_limit = InvNumberSequence.__table__.c.prefix.type.length
+    ref_num_limit = InvStockLedger.__table__.c.reference_number.type.length
+    trf_num_limit = InvStockTransfer.__table__.c.transfer_number.type.length
+    for doc_type, prefix in _DOC_PREFIXES.items():
+        assert len(doc_type.value) <= doc_type_limit
+        assert len(prefix) <= prefix_limit
+        for seq_no in (1, 999999, 999999999):
+            rendered = f"{prefix}-9999-{seq_no:06d}"
+            assert len(rendered) <= ref_num_limit
+            assert len(rendered) <= trf_num_limit
+
+    # Enums vs column lengths
+    for member in StockMovementType:
+        assert len(member.value) <= InvStockLedger.__table__.c.movement_type.type.length
+    for member in StockReferenceType:
+        assert len(member.value) <= InvStockLedger.__table__.c.reference_type.type.length
+    for member in ReservationStatus:
+        assert len(member.value) <= InvStockReservation.__table__.c.status.type.length
+    for member in TransferStatus:
+        assert len(member.value) <= InvStockTransfer.__table__.c.status.type.length
+
+    # Seeded defaults (seeding.py) and Pydantic max_length bounds vs column lengths
+    wh_code_limit = InvWarehouse.__table__.c.code.type.length
+    wh_name_limit = InvWarehouse.__table__.c.name.type.length
+    assert len("MAIN") <= wh_code_limit
+    assert len("Main Warehouse") <= wh_name_limit
+    assert _max_len_from_field(WarehouseCreate, "code") <= wh_code_limit
+    assert _max_len_from_field(WarehouseUpdate, "code") <= wh_code_limit
+    assert _max_len_from_field(WarehouseCreate, "name") <= wh_name_limit
+    assert _max_len_from_field(WarehouseUpdate, "name") <= wh_name_limit
+    assert _max_len_from_field(StockAdjustmentCreate, "reason") <= reason_limit
+    assert _max_len_from_field(StockReservationReleaseRequest, "reason") <= rel_reason_limit
+    assert _max_len_from_field(StockTransferCreate, "notes") <= 10000
+    assert _max_len_from_field(StockTransferUpdate, "notes") <= 10000
+    assert (
+        SalesOrderLine.__table__.c.sku_snapshot.type.length
+        == SalesProduct.__table__.c.sku.type.length
+    )
