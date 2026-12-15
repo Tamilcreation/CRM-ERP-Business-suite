@@ -1,8 +1,8 @@
 # Phase 3 — Sub-Phase 3B Implementation Plan: Procurement
 
-> **Status:** Planning Draft (Docs only — no application code, migrations, or RLS policies modified; awaiting review and resolution of Open Decisions §11.2 before 3B backend implementation begins).
+> **Status:** Planning Draft — Revised after review of `0792230` (Approved Open Decisions #1–#8 incorporated with WAC, transfer cost, GRN reversal, lock-order, migration `0016`, and real-payload contract corrections; no application code, migrations, or RLS policies modified; awaiting final sign-off before 3B backend implementation).
 >
-> **Baseline:** `f1f31eb` on `main`, with all three CI jobs green ([CI run 49582158712](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49582158712)) and Alembic head `20261214_0015` ([`20261214_0015_inventory_core.py`](../../backend/migrations/versions/20261214_0015_inventory_core.py)).
+> **Baseline:** `0792230` on `main`, with all three CI jobs green ([CI run 49594420068](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49594420068)) and Alembic head `20261214_0015` ([`20261214_0015_inventory_core.py`](../../backend/migrations/versions/20261214_0015_inventory_core.py)).
 >
 > **Dependencies:** [Phase 3 Plan](phase3-plan.md), [Phase 2E Plan](../sales/phase2e-plan.md), [Project Status](../PROJECT_STATUS.md), [Module Roadmap](../requirements/module-roadmap.md), [Tenant-Safe Schema Pattern](../tenant-safe-schema-pattern.md), and [Design System](../design/design-system.md).
 
@@ -17,7 +17,7 @@ Sub-Phase 3B delivers the **Procurement** domain (`backend/app/modules/procureme
 1. **Suppliers (`proc_suppliers`):** Tenant-wide vendor master records (`code`, `name`, `legal_name`, email/phone/website, primary contact fields, structured `address` JSONB, `payment_terms_days`, `payment_terms_label`, ISO 4217 `currency`, `is_active`, nullable 3C tax placeholders, deletion guards).
 2. **Purchase Requisitions (`proc_requisitions`, `proc_requisition_lines`, `PR-YYYY-NNNNNN`):** Internal purchase requests referencing active `good` or `service` items from `sales_products` (up to `200` lines), optional target receiving `warehouse_id` (`inv_warehouses`), `needed_by_date`, single ISO 4217 `currency`, single-step `submit` → `approve` | `reject` lifecycle with Segregation of Duties (SoD), and `convert-to-po` conversion into a draft PO.
 3. **Purchase Orders (`proc_purchase_orders`, `proc_purchase_order_lines`, `PO-YYYY-NNNNNN`):** Commercial supplier commitments (`draft` → `approved` → `sent` → `partially_received` → `received` | `closed` | `cancelled`), exact decimal net pricing (`unit_cost` `NUMERIC(18, 4)`, `discount_pct` `NUMERIC(5, 2)`, totals `NUMERIC(18, 2)` via `ROUND_HALF_UP`), per-line `over_receipt_tolerance_pct`, single currency per PO, target `warehouse_id`, optional `requisition_id` link, and SoD approval guard.
-4. **Goods Receipt Notes & Reversals (`proc_goods_receipts`, `proc_goods_receipt_lines`, `GRN-YYYY-NNNNNN`; `proc_goods_receipt_reversals`, `proc_goods_receipt_reversal_lines`, `RTS-YYYY-NNNNNN`):** Physical receiving of `good` PO lines into 3A `inv_warehouses` (`draft` → `posted`), partial and multi-GRN receiving against `approved` / `sent` / `partially_received` POs, over-receipt tolerance enforcement, atomic inbound `inv_stock_ledger` (`movement_type = 'receipt'`) posting with PO-line `unit_cost` + Weighted Average Cost (`wac_unit_cost`) updates on `inv_stock_balances`, and immutable Return-to-Supplier reversals (`RTS-YYYY-NNNNNN`) for posted GRNs.
+4. **Goods Receipt Notes & Reversals (`proc_goods_receipts`, `proc_goods_receipt_lines`, `GRN-YYYY-NNNNNN`; `proc_goods_receipt_reversals`, `proc_goods_receipt_reversal_lines`, `RTS-YYYY-NNNNNN`):** Physical receiving of `good` PO lines into 3A `inv_warehouses` (`draft` → `posted`), partial and multi-GRN receiving against `approved` / `sent` / `partially_received` POs, over-receipt tolerance enforcement, atomic inbound `inv_stock_ledger` (`movement_type = 'receipt'`) posting with PO-line `unit_cost` + Weighted Average Cost (`wac_unit_cost` / `wac_status`) updates on `inv_stock_balances`, dispatch-time transfer cost preservation on `inv_stock_transfer_lines`, and immutable Return-to-Supplier reversals (`RTS-YYYY-NNNNNN`) for posted GRNs.
 5. **Per-Tenant Document Numbering (`proc_number_sequences`):** Race-safe per-tenant, per-UTC-calendar-year numbering starting at `1` (`PR-YYYY-000001`, `PO-YYYY-000001`, `GRN-YYYY-000001`, `RTS-YYYY-000001`).
 6. **Organization Procurement Policy (`organization_settings`):** `allow_self_approval_procurement` (boolean, default `false` — enforces SoD) and `default_over_receipt_tolerance_pct` (`NUMERIC(5, 2)`, default `0.00`).
 7. **CSV Exports & Sanitized Audits:** Formula-escaped CSV exports (5,000-row cap, Redis rate-limit) for Suppliers, Purchase Orders, and Goods Receipts, plus `AUDIT-01` metadata-only audit events.
@@ -40,7 +40,7 @@ Sub-Phase 3B delivers the **Procurement** domain (`backend/app/modules/procureme
 > **Non-Negotiable Constraints:**
 > - Never edit existing migrations (`0001`–`0015`) or existing RLS policies. All 3B schema changes ship in **one new Alembic migration** (`20261215_0016_procurement_core`, `down_revision = "20261214_0015"`), executed strictly as `db_migrator`.
 > - Every new tenant-scoped table conforms strictly to [Tenant-Safe Schema Pattern](../tenant-safe-schema-pattern.md): `tenant_id UUID NOT NULL` FK → `organizations(id) ON DELETE CASCADE`, `UNIQUE (tenant_id, id)` target constraints, composite `(tenant_id, <fk>)` foreign keys, `ENABLE` + `FORCE ROW LEVEL SECURITY` (`tenant_id = current_app_tenant_id()`), and explicit `app_runtime` grants (`SELECT, INSERT, UPDATE, DELETE` on mutable tables; `SELECT, INSERT` + immutability trigger on `proc_goods_receipt_reversals` and `proc_goods_receipt_reversal_lines`).
-> - Preflight checks in `upgrade()` verify unique `(tenant_id, id)` on referenced parents (`organizations`, `organization_memberships`, `inv_warehouses`, `sales_products`) and confirm no 3B columns/tables exist yet.
+> - Note on `db_migrator` (`NOBYPASSRLS`) and `FORCE ROW LEVEL SECURITY`: because `db_migrator` cannot `SELECT` tenant rows without a tenant context, row-scoped Python `SELECT`s are not used for cross-tenant checks in DDL; PostgreSQL's native `ADD CONSTRAINT UNIQUE / FOREIGN KEY / CHECK` DDL validates every row across all tenants atomically inside the migration transaction.
 
 ### 2.1 Numeric Bounds, Line Caps & Exact Money Arithmetic
 
@@ -58,7 +58,7 @@ Aligned with [Phase 2E Plan §2.1](../sales/phase2e-plan.md#21-numeric-bounds-li
   5. Enforced by DB `CHECK (grand_total = subtotal_amount - discount_total AND discount_total <= subtotal_amount)` on `proc_purchase_orders`.
 - **ISO 4217 Currency (`CHAR(3)`):** Validated via `validate_iso_currency` (`CHECK (char_length(currency) = 3 AND currency = upper(currency))`).
 
-### 2.2 Extensions to Existing Tables (In Migration `0016`)
+### 2.2 Extensions to Existing Tables, FK Prerequisites & Safe Downgrade (In Migration `0016`)
 
 1. **`organization_settings`:**
    - `allow_self_approval_procurement BOOLEAN NOT NULL DEFAULT false`
@@ -66,12 +66,22 @@ Aligned with [Phase 2E Plan §2.1](../sales/phase2e-plan.md#21-numeric-bounds-li
 2. **`inv_stock_balances` (3A WAC Support):**
    - `wac_unit_cost NUMERIC(18, 4) NULL` (`CHECK (wac_unit_cost IS NULL OR (wac_unit_cost >= 0 AND wac_unit_cost <= 9999999.9999))`)
    - `cost_currency VARCHAR(3) NULL` (`CHECK (cost_currency IS NULL OR (char_length(cost_currency) = 3 AND cost_currency = upper(cost_currency)))`)
-   - `CHECK (wac_unit_cost IS NULL OR cost_currency IS NOT NULL)`
-3. **`inv_stock_ledger` (3A Constraint Extension & Composite FK Target):**
-   - `UNIQUE (tenant_id, id)` (`uq_inv_stock_ledger_tenant_id_id`) so `proc_goods_receipt_lines` and `proc_goods_receipt_reversal_lines` can reference `inv_stock_ledger(tenant_id, id)` via composite FK.
-   - Replace `ck_inv_stock_ledger_movement_type_valid` to add `'receipt'` and `'return_to_supplier'`.
-   - Replace `ck_inv_stock_ledger_reference_type_valid` to add `'goods_receipt'` and `'grn_reversal'`.
-   - *(All additions and constraint replacements reverse cleanly to the exact 3A definitions in `downgrade()`.)*
+   - `wac_status VARCHAR(16) NOT NULL DEFAULT 'uninitialized'` (`CHECK (wac_status IN ('uninitialized', 'valid', 'incomplete'))`)
+   - `CHECK ((wac_status = 'valid' AND wac_unit_cost IS NOT NULL AND cost_currency IS NOT NULL) OR (wac_status IN ('uninitialized', 'incomplete') AND wac_unit_cost IS NULL AND cost_currency IS NULL))`
+3. **`inv_stock_transfer_lines` (Dispatch-Time Transfer Cost Snapshot):**
+   - `unit_cost NUMERIC(18, 4) NULL` (`CHECK (unit_cost IS NULL OR (unit_cost >= 0 AND unit_cost <= 9999999.9999))`)
+   - `currency VARCHAR(3) NULL` (`CHECK (currency IS NULL OR (char_length(currency) = 3 AND currency = upper(currency)))`)
+   - `CHECK (unit_cost IS NULL OR currency IS NOT NULL)`
+4. **`inv_stock_ledger` (Constraint Extension & Composite FK Target):**
+   - **Composite FK Prerequisite Fix:** Migration `0015` created `inv_stock_ledger` with `PRIMARY KEY (id)` only (no `UNIQUE (tenant_id, id)`). Migration `0016` adds `uq_inv_stock_ledger_tenant_id_id` (`UNIQUE (tenant_id, id)`) before creating `proc_goods_receipt_lines` and `proc_goods_receipt_reversal_lines`.
+   - **Verified Existing Composite FK Targets:** `organizations(id)` (`0002`), `organization_memberships(tenant_id, id)` (`uq_org_memberships_tenant_id_id` in `0008`), `inv_warehouses(tenant_id, id)` (`uq_inv_warehouses_tenant_id_id` in `0015`), and `sales_products(tenant_id, id)` (`uq_sales_products_tenant_id_id` in `0014`).
+   - Replace `movement_type_valid` `CHECK` to add `'receipt'` and `'return_to_supplier'`.
+   - Replace `reference_type_valid` `CHECK` to add `'goods_receipt'` and `'grn_reversal'`.
+5. **Safe Transactional `downgrade()` Behavior With Existing Receipt Ledger Data:**
+   - Because `inv_stock_ledger` is append-only (`trg_inv_stock_ledger_immutable` blocks `UPDATE`/`DELETE`), restoring the strict 3A `CHECK` constraints (`movement_type IN ('opening_balance', ...)` and `reference_type IN ('adjustment', ...)`) natively validates all rows across all tenants regardless of `FORCE RLS`.
+   - **Ordering inside `downgrade()`:** Restore the strict 3A `movement_type_valid` and `reference_type_valid` `CHECK` constraints on `inv_stock_ledger` **FIRST**, before dropping any `proc_*` tables, policies, or columns.
+   - If zero `'receipt'`, `'return_to_supplier'`, `'goods_receipt'`, or `'grn_reversal'` ledger rows exist (such as CI's `upgrade -> downgrade -> upgrade` test), the constraint restoration and full table/column cleanup succeed cleanly.
+   - If any procurement ledger rows exist, PostgreSQL's `ADD CONSTRAINT ... CHECK` fails immediately with `CheckViolation` inside the single DDL transaction, **atomically aborting the entire `downgrade()`** before any `proc_*` table or data is dropped (never silently deleting immutable ledger rows and never leaving a half-downgraded schema).
 
 ### 2.3 New Procurement Tables (`proc_*`)
 
@@ -107,7 +117,7 @@ Constraints: `UNIQUE (tenant_id, doc_type, seq_year)`.
 | `payment_terms_label` | `VARCHAR(64) NULL` | `NULL` | e.g. `Net 30`, `Due on Receipt` |
 | `currency` | `CHAR(3) NOT NULL` | Org `default_currency` default | `CHECK (char_length(currency) = 3 AND currency = upper(currency))` |
 | `tax_id` | `VARCHAR(64) NULL` | `NULL` | **Nullable 3C tax placeholder** (GSTIN/VAT/EIN; unvalidated until 3C GST gate) |
-| `tax_registration_type` | `VARCHAR(32) NULL` | `NULL` | **Nullable 3C tax placeholder** (e.g. regular/composition/foreign; no enum CHECK until 3C) |
+| `tax_registration_type` | `VARCHAR(32) NULL` | `NULL` | **Nullable 3C tax placeholder** (no enum CHECK until 3C) |
 | `country_code` | `CHAR(2) NULL` | `NULL` | **Nullable 3C tax placeholder** (`CHECK (country_code IS NULL OR (char_length(country_code) = 2 AND country_code = upper(country_code)))`) |
 | `state_code` | `VARCHAR(16) NULL` | `NULL` | **Nullable 3C tax placeholder** (place-of-supply for CGST/SGST vs IGST) |
 | `notes` | `TEXT NULL` | `NULL` | `CHECK (notes IS NULL OR char_length(notes) <= 10000)` |
@@ -136,25 +146,26 @@ Constraints & Indexes:
     - `(status IN ('approved', 'sent', 'partially_received', 'received') AND approved_at IS NOT NULL AND approved_by_membership_id IS NOT NULL) OR (status IN ('draft', 'cancelled', 'closed'))`
   - Partial unique indexes (`WHERE deleted_at IS NULL`):
     - `(tenant_id, po_number)`
-    - `(tenant_id, requisition_id) WHERE requisition_id IS NOT NULL AND status <> 'cancelled' AND deleted_at IS NULL` (cancelling a draft/unreceived PO frees the approved PR for re-conversion, matching Sales 2E `sales_orders.quotation_id`).
+    - `(tenant_id, requisition_id) WHERE requisition_id IS NOT NULL AND status <> 'cancelled' AND deleted_at IS NULL`
 - **`proc_purchase_order_lines`:** `id`, `tenant_id`, `purchase_order_id UUID NOT NULL` (composite FK → `proc_purchase_orders` `ON DELETE CASCADE`), `requisition_line_id UUID NULL` (composite FK → `proc_requisition_lines` `ON DELETE RESTRICT`), `product_id UUID NOT NULL` (composite FK → `sales_products` `ON DELETE RESTRICT`), `line_number INTEGER NOT NULL` (`1..200`), `sku_snapshot VARCHAR(64) NOT NULL`, `name_snapshot VARCHAR(160) NOT NULL`, `product_type_snapshot VARCHAR(24) NOT NULL` (`CHECK (product_type_snapshot IN ('good', 'service'))`), `unit_of_measure VARCHAR(24) NOT NULL`, `quantity NUMERIC(18, 4) NOT NULL` (`> 0 AND <= 1000000`), `received_qty NUMERIC(18, 4) NOT NULL DEFAULT 0` (`>= 0`), `over_receipt_tolerance_pct NUMERIC(5, 2) NOT NULL DEFAULT 0` (`0..100`), `unit_cost NUMERIC(18, 4) NOT NULL` (`>= 0 AND <= 9999999.9999`), `discount_pct NUMERIC(5, 2) NOT NULL DEFAULT 0` (`0..100`), `line_total NUMERIC(18, 2) NOT NULL` (`>= 0`), `currency CHAR(3) NOT NULL`.
   - Checks:
     - `CHECK (received_qty >= 0 AND received_qty <= round(quantity * (1 + over_receipt_tolerance_pct / 100.0), 4))`
-    - `CHECK (product_type_snapshot = 'good' OR received_qty = 0)` (DB-level guard ensuring `'service'` lines never accumulate `received_qty`)
-  - Constraints: `UNIQUE (tenant_id, id)`, `UNIQUE (tenant_id, purchase_order_id, line_number)`.
+    - `CHECK (product_type_snapshot = 'good' OR received_qty = 0)`
+  - Constraints: `UNIQUE (tenant_id, id)`, `UNIQUE (tenant_id, purchase_order_id, line_number)`. Multiple PO lines may share `product_id` (differentiated by `line_number`).
 
 #### E. `proc_goods_receipts` & `proc_goods_receipt_lines` (`GRN-YYYY-NNNNNN`)
 - **`proc_goods_receipts`:** `id`, `tenant_id`, `grn_number VARCHAR(32) NOT NULL`, `purchase_order_id UUID NOT NULL` (composite FK → `proc_purchase_orders` `ON DELETE RESTRICT`), `supplier_id UUID NOT NULL` (composite FK → `proc_suppliers` `ON DELETE RESTRICT`), `warehouse_id UUID NOT NULL` (composite FK → `inv_warehouses` `ON DELETE RESTRICT`), `receiver_membership_id UUID NOT NULL` (composite FK → `organization_memberships` `ON DELETE RESTRICT`), `status VARCHAR(24) NOT NULL DEFAULT 'draft'` (`CHECK (status IN ('draft', 'posted'))`), `supplier_delivery_ref VARCHAR(64) NULL`, `received_date DATE NOT NULL`, `posted_at TIMESTAMPTZ NULL`, `posted_by_membership_id UUID NULL` (composite FK → `organization_memberships` `ON DELETE RESTRICT`), `notes TEXT NULL` (`<= 10000`), `version INTEGER NOT NULL DEFAULT 1` (`>= 1`), `TimestampMixin`, `AuditUserMixin`, `SoftDeleteMixin`.
   - Checks: `(status = 'posted' AND posted_at IS NOT NULL AND posted_by_membership_id IS NOT NULL) OR (status = 'draft')`.
   - Partial unique index `(tenant_id, grn_number) WHERE deleted_at IS NULL`; index `(tenant_id, purchase_order_id, status) WHERE deleted_at IS NULL`.
 - **`proc_goods_receipt_lines`:** `id`, `tenant_id`, `goods_receipt_id UUID NOT NULL` (composite FK → `proc_goods_receipts` `ON DELETE CASCADE`), `po_line_id UUID NOT NULL` (composite FK → `proc_purchase_order_lines` `ON DELETE RESTRICT`), `product_id UUID NOT NULL` (composite FK → `sales_products` `ON DELETE RESTRICT`), `line_number INTEGER NOT NULL` (`1..200`), `sku_snapshot VARCHAR(64) NOT NULL`, `name_snapshot VARCHAR(160) NOT NULL`, `unit_of_measure VARCHAR(24) NOT NULL`, `quantity_received NUMERIC(18, 4) NOT NULL` (`> 0 AND <= 1000000`), `returned_qty NUMERIC(18, 4) NOT NULL DEFAULT 0` (`CHECK (returned_qty >= 0 AND returned_qty <= quantity_received)`), `unit_cost NUMERIC(18, 4) NOT NULL` (`>= 0 AND <= 9999999.9999`), `currency CHAR(3) NOT NULL`, `ledger_entry_id UUID NULL` (composite FK → `inv_stock_ledger(tenant_id, id)` `ON DELETE RESTRICT`).
-  - Constraints: `UNIQUE (tenant_id, id)`, `UNIQUE (tenant_id, goods_receipt_id, line_number)`, `UNIQUE (tenant_id, goods_receipt_id, po_line_id)`.
+  - Constraints: `UNIQUE (tenant_id, id)`, `UNIQUE (tenant_id, goods_receipt_id, line_number)`, `UNIQUE (tenant_id, goods_receipt_id, po_line_id)` (prevents duplicate `po_line_id` within a single GRN).
 
 #### F. `proc_goods_receipt_reversals` & `proc_goods_receipt_reversal_lines` (`RTS-YYYY-NNNNNN`, Append-Only)
 - **`proc_goods_receipt_reversals`:** `id`, `tenant_id`, `reversal_number VARCHAR(32) NOT NULL`, `goods_receipt_id UUID NOT NULL` (composite FK → `proc_goods_receipts` `ON DELETE RESTRICT`), `purchase_order_id UUID NOT NULL` (composite FK → `proc_purchase_orders` `ON DELETE RESTRICT`), `warehouse_id UUID NOT NULL` (composite FK → `inv_warehouses` `ON DELETE RESTRICT`), `actor_membership_id UUID NOT NULL` (composite FK → `organization_memberships` `ON DELETE RESTRICT`), `reason VARCHAR(255) NOT NULL`, `posted_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `created_by UUID NULL`.
   - DB-enforced immutability: `GRANT SELECT, INSERT ON proc_goods_receipt_reversals TO app_runtime` (no `UPDATE` or `DELETE`) + trigger rejecting `UPDATE`/`DELETE`.
   - Unique: `UNIQUE (tenant_id, id)`, `UNIQUE (tenant_id, reversal_number)`.
-- **`proc_goods_receipt_reversal_lines`:** `id`, `tenant_id`, `reversal_id UUID NOT NULL` (composite FK → `proc_goods_receipt_reversals` `ON DELETE CASCADE`), `grn_line_id UUID NOT NULL` (composite FK → `proc_goods_receipt_lines` `ON DELETE RESTRICT`), `po_line_id UUID NOT NULL` (composite FK → `proc_purchase_order_lines` `ON DELETE RESTRICT`), `product_id UUID NOT NULL` (composite FK → `sales_products` `ON DELETE RESTRICT`), `line_number INTEGER NOT NULL` (`1..200`), `quantity_returned NUMERIC(18, 4) NOT NULL` (`> 0 AND <= 1000000`), `unit_cost NUMERIC(18, 4) NOT NULL`, `currency CHAR(3) NOT NULL`, `ledger_entry_id UUID NOT NULL` (composite FK → `inv_stock_ledger(tenant_id, id)` `ON DELETE RESTRICT`).
+- **`proc_goods_receipt_reversal_lines`:** `id`, `tenant_id`, `reversal_id UUID NOT NULL` (composite FK → `proc_goods_receipt_reversals` `ON DELETE CASCADE`), `grn_line_id UUID NOT NULL` (composite FK → `proc_goods_receipt_lines` `ON DELETE RESTRICT`), `po_line_id UUID NOT NULL` (composite FK → `proc_purchase_order_lines` `ON DELETE RESTRICT`), `product_id UUID NOT NULL` (composite FK → `sales_products` `ON DELETE RESTRICT`), `line_number INTEGER NOT NULL` (`1..200`), `quantity_returned NUMERIC(18, 4) NOT NULL` (`> 0 AND <= 1000000`), `commercial_unit_cost NUMERIC(18, 4) NOT NULL` (`>= 0 AND <= 9999999.9999`), `currency CHAR(3) NOT NULL` (historical PO/GRN commercial currency), `valuation_unit_cost NUMERIC(18, 4) NULL` (`>= 0 AND <= 9999999.9999`), `valuation_currency CHAR(3) NULL` (inventory WAC currency backed out of `inv_stock_balances`, or `NULL` when uncosted/`incomplete`), `ledger_entry_id UUID NOT NULL` (composite FK → `inv_stock_ledger(tenant_id, id)` `ON DELETE RESTRICT`).
+  - Checks: `CHECK (valuation_unit_cost IS NULL OR valuation_currency IS NOT NULL)`.
   - DB-enforced immutability: `GRANT SELECT, INSERT ... TO app_runtime` + trigger rejecting `UPDATE`/`DELETE`.
 
 #### G. Entity Relationship Diagram (3B)
@@ -197,11 +208,11 @@ States: `draft`, `submitted`, `approved`, `rejected`, `converted`.
 | :--- | :--- | :--- | :--- |
 | *(new)* | `POST /requisitions` | `draft` | `>= 1` line (`<= 200`); active `sales_products`; active `inv_warehouses` (if set); allocates `PR-YYYY-NNNNNN`. |
 | `draft` | `PATCH /requisitions/{id}` | `draft` | Requires `expected_version`; edits header/lines. Non-draft → `409 Conflict`. |
-| `draft` | `DELETE /requisitions/{id}` | *(soft-deleted)* | Draft or rejected only (`409` if `submitted`, `approved`, or `converted`). |
-| `draft` | `POST /requisitions/{id}/submit` | `submitted` | Requires `expected_version`, `>= 1` line, sets `submitted_at`. |
-| `submitted` | `POST /requisitions/{id}/approve` | `approved` | Requires `expected_version`, `procurement:requisitions:approve`; **SoD check:** `requester_membership_id != principal.membership_id` unless `allow_self_approval_procurement == True` (`403` otherwise). |
-| `submitted` | `POST /requisitions/{id}/reject` | `rejected` | Requires `expected_version` + non-empty `rejection_reason` (`<= 500`); terminal (no further edits/convert). |
-| `approved` | `POST /requisitions/{id}/convert-to-po` | `converted` | Requires `Idempotency-Key` + `expected_version`; creates `draft` `PO-YYYY-NNNNNN` copying PR lines (`unit_cost` from `estimated_unit_cost` or payload override); sets `converted_at`. If that PO is later `cancelled` before receiving, the partial unique index frees the PR? *Decision:* PR stays `converted` once converted (a user may create a fresh PR if needed) OR remains `converted` and PO itself is re-creatable directly. Keeping PR `converted` as terminal avoids ambiguous double-conversion audit trails. |
+| `draft` \| `rejected` | `DELETE /requisitions/{id}` | *(soft-deleted)* | Draft or rejected only (`409` if `submitted`, `approved`, or `converted`). |
+| `draft` | `POST /requisitions/{id}/submit` | `submitted` | Requires `Idempotency-Key` + `expected_version`, `>= 1` line, sets `submitted_at`. |
+| `submitted` | `POST /requisitions/{id}/approve` | `approved` | Requires `Idempotency-Key` + `expected_version`, `procurement:requisitions:approve`; **SoD check:** `requester_membership_id != principal.membership_id` unless `allow_self_approval_procurement == True` (`403` otherwise). |
+| `submitted` | `POST /requisitions/{id}/reject` | `rejected` | Requires `Idempotency-Key` + `expected_version` + non-empty `rejection_reason` (`<= 500`); terminal. |
+| `approved` | `POST /requisitions/{id}/convert-to-po` | `converted` | Requires `Idempotency-Key` + `expected_version`; creates `draft` `PO-YYYY-NNNNNN` copying PR lines (`unit_cost` from `estimated_unit_cost` or payload override); sets `converted_at`. |
 
 ### 3.2 Purchase Order (`PO`) Lifecycle
 
@@ -211,93 +222,97 @@ States: `draft`, `approved`, `sent`, `partially_received`, `received`, `cancelle
 | :--- | :--- | :--- | :--- |
 | *(new)* | `POST /orders` | `draft` | Requires `Idempotency-Key`, active `supplier_id`, active `warehouse_id`, `>= 1` active product line (`<= 200`); allocates `PO-YYYY-NNNNNN`; inherits supplier `payment_terms_days` / `currency` if omitted. |
 | `draft` | `PATCH /orders/{id}` | `draft` | Requires `expected_version`; edits header/lines (`409` once non-draft). |
-| `draft` | `DELETE /orders/{id}` | *(soft-deleted)* | `draft` or `cancelled` (with 0 GRNs) only (`409` otherwise). |
+| `draft` \| `cancelled` | `DELETE /orders/{id}` | *(soft-deleted)* | `draft` or `cancelled` (with 0 GRNs) only (`409` otherwise). |
 | `draft` | `POST /orders/{id}/approve` | `approved` | Requires `Idempotency-Key` + `expected_version`; **SoD check:** `creator_membership_id != principal.membership_id` unless `allow_self_approval_procurement == True` (`403` otherwise); locks commercial terms, prices, currency, warehouse, and lines. |
 | `approved` | `POST /orders/{id}/send` | `sent` | Requires `Idempotency-Key` + `expected_version`; sets `sent_at` (internal mark-as-sent). |
 | `approved` \| `sent` \| `partially_received` | *(on GRN `post`)* | `partially_received` \| `received` | Transitions to `received` when **every `good` line** has `received_qty >= quantity` (and PO contains at least one `good` line); otherwise `partially_received`. |
 | `draft` \| `approved` \| `sent` | `POST /orders/{id}/cancel` | `cancelled` | Requires `Idempotency-Key` + `expected_version` + `cancellation_reason`. **Blocked (`409 Conflict`)** if any non-deleted `draft` or `posted` GRN exists or any line has `received_qty > 0`. |
-| `approved` \| `sent` \| `partially_received` | `POST /orders/{id}/close` | `closed` | Requires `Idempotency-Key` + `expected_version` + `closed_reason`. **Blocked (`409 Conflict`)** if any `draft` (unposted) GRN exists for this PO. Closes out any unreceived remainder (`quantity - received_qty` is forfeited and cannot be received via new GRNs). Already-posted GRNs and their stock ledger entries remain intact. Also the explicit completion transition for **service-only POs**. |
+| `approved` \| `sent` \| `partially_received` | `POST /orders/{id}/close` | `closed` | Requires `Idempotency-Key` + `expected_version` + `closed_reason`. **Blocked (`409 Conflict`)** if any `draft` (unposted) GRN exists for this PO. Forfeits any unreceived remainder while keeping already-posted GRNs and stock ledger entries intact. Also the explicit completion transition for **service-only POs**. |
 
-### 3.3 Goods Receipt Note (`GRN`) Lifecycle & Receiving Rules (Requirements `b`, `d`, `e`)
+### 3.3 Goods Receipt Note (`GRN`) Lifecycle & Receiving Invariants (Requirements `b`, `d`, `e`)
 
 States: `draft`, `posted`.
 
-1. **PO Reference Requirement (Requirement `b`):** Every GRN **must** reference an existing PO whose status is **`approved`, `sent`, or `partially_received`** (`409 Conflict` if PO is `draft`, `received`, `closed`, or `cancelled`). `draft` GRNs inherit `supplier_id` and `warehouse_id` from the PO header so inventory always lands in the ordered warehouse.
-2. **Service-Type Products on POs (Requirement `d`):**
-   - `product_type == 'service'` lines **may** appear on PRs and POs (alongside `good` lines or on service-only POs), and are included in PO `subtotal_amount` / `grand_total`.
+1. **PO Reference Requirement:** Every GRN **must** reference an existing PO whose status is **`approved`, `sent`, or `partially_received`** (`409 Conflict` if `draft`, `received`, `closed`, or `cancelled`). `draft` GRNs inherit `supplier_id` and `warehouse_id` from the PO header.
+2. **Service-Type Products on POs:**
+   - `product_type == 'service'` lines **may** appear on PRs and POs and count toward PO `subtotal_amount` / `grand_total`.
    - Service lines are **never receivable into inventory**: `POST /receipts` and `PATCH /receipts/{id}` reject any `po_line_id` whose `product_type_snapshot == 'service'` with `422 Unprocessable Entity` (`"Service product '{sku}' cannot be received into inventory."`).
-   - PO status transitions (`partially_received` → `received`) evaluate **only `good` lines**. When all `good` lines have `received_qty >= quantity`, the PO moves to `received` even if `service` lines exist on the PO. A **service-only PO** (zero `good` lines) cannot have GRNs created (`422`) and transitions `approved` | `sent` → `closed` via `POST /orders/{id}/close`.
-3. **Partial Receipts & Over-Receipt Tolerance (Requirement `b`):**
-   - Multiple GRNs may be created and posted against the same PO (`partially_received` remains open for further GRNs).
-   - Each PO line stores `over_receipt_tolerance_pct` (`NUMERIC(5, 2)`, default copied from `organization_settings.default_over_receipt_tolerance_pct`, initially `0.00`).
-   - Maximum receivable quantity for a PO line:
-     `max_receivable = (po_line.quantity * (Decimal("1") + po_line.over_receipt_tolerance_pct / Decimal("100"))).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)`
-   - On both GRN create/update (advisory) and GRN `post` (authoritative under `proc_purchase_orders FOR UPDATE`): `po_line.received_qty + grn_line.quantity_received <= max_receivable`. Exceeding `max_receivable` rejects with `409 Conflict` naming SKU, `received_qty`, `requested_qty`, and `max_receivable`.
-4. **Posted GRN Immutability & Close/Cancel After Partial Receipt (Requirement `b`, `e`):**
-   - Once `POST /receipts/{id}/post` commits (`status = 'posted'`), the GRN header and lines are **strictly immutable** (`409 Conflict` on any `PATCH` or `DELETE`).
-   - Cancelling a PO after partial receipt is **blocked (`409`)**; the operator must use `POST /orders/{id}/close`, which forfeits unreceived quantities while leaving all posted GRNs, stock balances, and ledger entries untouched.
+   - PO receipt status (`partially_received` → `received`) evaluates **only `good` lines**. A **service-only PO** (zero `good` lines) cannot have GRNs created (`422`) and completes explicitly via `POST /orders/{id}/close`.
+3. **Cumulative Receipt, Tolerance & Duplicate-Line Invariants:**
+   - **No duplicate `po_line_id` in one GRN:** Enforced in Pydantic (`422`) and DB (`UNIQUE (tenant_id, goods_receipt_id, po_line_id)`). Multiple lines on the *same PO* may reference the same `product_id` (each `po_line_id` maps 1:1 to at most one GRN line per GRN).
+   - **Tolerance Bound:** For each `good` PO line `L`:
+     $$\text{max\_receivable}(L) = \text{round}_{4}\!\left(L.\text{quantity} \times \left(1 + \frac{L.\text{over\_receipt\_tolerance\_pct}}{100}\right)\right)$$
+     using `ROUND_HALF_UP`. At all times, $0 \le L.\text{received\_qty} \le \text{max\_receivable}(L)$, where $L.\text{received\_qty} = \sum(\text{posted } \text{quantity\_received}) - \sum(\text{posted } \text{returned\_qty})$.
+   - **Authoritative & Advisory Check:** Both draft GRN save (advisory) and `POST /receipts/{id}/post` (authoritative under `proc_purchase_orders FOR UPDATE`) reject `L.received_qty + grn_line.quantity_received > max_receivable(L)` with **`409 Conflict`** naming SKU, `received_qty`, `requested_qty`, and `max_receivable`.
+   - **Receipt Eligibility After Reaching Ordered Quantity:** Once every `good` line on a PO has `received_qty >= quantity`, the PO transitions to **`received`** and **no new GRNs may be created or posted** (`409 Conflict`: `"Purchase order is already fully received."`). Over-receipt within tolerance is valid **only on a delivery made while the PO is still `approved` / `sent` / `partially_received`** (e.g., receiving `103` on a `100`-unit line with `5%` tolerance when prior `received_qty < 100`). If a subsequent GRN reversal reduces a line below `quantity`, the PO steps back to `partially_received` and becomes eligible again.
+4. **Posted GRN Immutability vs. `returned_qty` / `version` Tracking:**
+   - Once `POST /receipts/{id}/post` commits (`status = 'posted'`), **all core GRN commercial and physical receipt fields are permanently immutable**: header (`purchase_order_id`, `supplier_id`, `warehouse_id`, `receiver_membership_id`, `supplier_delivery_ref`, `received_date`, `notes`, `posted_at`, `posted_by_membership_id`) and every line (`po_line_id`, `product_id`, `quantity_received`, `unit_cost`, `currency`, `ledger_entry_id`) can **never** be edited or deleted (`409` on `PATCH` / `DELETE`).
+   - Only `POST /procurement/receipts/{id}/reverse` may increment `proc_goods_receipt_lines.returned_qty` (cumulative returned quantity bounded `0 <= returned_qty <= quantity_received`) and increment `proc_goods_receipts.version += 1` (serving strictly as the optimistic concurrency lock token against concurrent reversals of the same GRN).
 
 ---
 
 ## 4. Stock Integration, Costing (WAC), Currency & GRN Reversal
 
-### 4.1 Inbound Stock Posting (`POST /procurement/receipts/{id}/post`)
+### 4.1 Safe WAC Initialization for Existing 3A Stock
 
-Inside a single ACID transaction obeying §6 lock order:
-1. Verifies PO status is `approved`, `sent`, or `partially_received` and GRN status is `draft` with `>= 1` line (`409` otherwise).
-2. Verifies target `inv_warehouses.is_active == True` (`409` if archived) and all `sales_products` are `product_type == 'good'` (`422` if not; `require_active=False` so deactivating a SKU mid-PO does not strand in-flight goods already ordered).
-3. Locks `inv_stock_balances` (`ensure_and_lock_stock_balances(..., pairs=[(wh.id, prod.id) ...])`) in ascending `(warehouse_id, product_id)` order.
-4. For each GRN line:
-   - Computes effective net receipt unit cost from the PO line (Requirement `c`):
-     - `effective_unit_cost = (po_line.line_total / po_line.quantity).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)` when `po_line.discount_pct > 0`, else `po_line.unit_cost`.
-     - *(Note: Because GRN `unit_cost` is always derived directly from the PO line, there is **zero** PO-vs-GRN price variance in 3B; vendor invoice price variances against PO/GRN are handled in Sub-Phase 3D AP Bills.)*
-   - Checks currency compatibility (§4.2) and updates `inv_stock_balances.wac_unit_cost` + `cost_currency`.
-   - Calls 3A `apply_stock_movement(...)` with `movement_type = StockMovementType.RECEIPT`, `quantity_delta = +grn_line.quantity_received`, `unit_cost = effective_unit_cost`, `currency = po.currency`, `reference_type = StockReferenceType.GOODS_RECEIPT`, `reference_id = grn.id`, `reference_number = grn.grn_number`, `reason = "Goods receipt posted"`.
-   - Stores `grn_line.ledger_entry_id = ledger.id` and increments `po_line.received_qty += grn_line.quantity_received`.
-5. Updates PO status (`received` if all `good` lines have `received_qty >= quantity`, else `partially_received`), increments `po.version += 1`, `grn.status = 'posted'`, `grn.posted_at = now`, `grn.posted_by_membership_id = principal.membership_id`, `grn.version += 1`.
+Pre-3B `inv_stock_balances` rows may contain stock added with `unit_cost = NULL` (allowed in 3A on `opening_balance`, `adjustment_in`, and `transfer_in`). Unknown historical cost must **never** be treated as `0.0000`, and a new receipt must **never** silently assign its `unit_cost` to pre-existing uncosted stock:
 
-### 4.2 Weighted Average Cost (WAC) & Currency Mismatch Rules (Requirement `c`)
+- `inv_stock_balances` adds `wac_unit_cost NUMERIC(18, 4) NULL`, `cost_currency VARCHAR(3) NULL`, and `wac_status VARCHAR(16) NOT NULL DEFAULT 'uninitialized'` (`'uninitialized' | 'valid' | 'incomplete'`).
+- **Backfill Initialization (`backfill_procurement_3b.py` per-org with `set_tenant_context`):** For any existing `inv_stock_balances` row still at `wac_status = 'uninitialized'` with non-zero stock or movements, replay its `inv_stock_ledger` chronologically (`occurred_at ASC, id ASC`):
+  - If `on_hand_qty <= 0`: keep `wac_status = 'uninitialized'`, `wac_unit_cost = NULL`, `cost_currency = NULL`.
+  - If `on_hand_qty > 0` and **every** inbound row since the last `balance_after <= 0` carried a non-null `unit_cost` in the same currency (and zero uncosted `opening_balance` / `adjustment_in` / `transfer_in` rows occurred in that positive run): compute the exact moving WAC across that run and set `wac_status = 'valid'`, `wac_unit_cost`, `cost_currency`.
+  - Otherwise (any inbound row in the active positive run has `unit_cost IS NULL`, or mixed currencies occurred in pre-3B ledger history): set `wac_status = 'incomplete'`, `wac_unit_cost = NULL`, `cost_currency = NULL`.
+- **Conservative Runtime Guard (Pre-Backfill Safety):** If `apply_stock_movement` encounters an unbackfilled row with `old_on_hand > 0` and `wac_status == 'uninitialized'`, it treats the row conservatively as `'incomplete'` (`wac_unit_cost = NULL`) so existing uncosted stock is never silently valued using a new receipt's cost.
+- **Recovery from `'incomplete'`:** An `'incomplete'` balance continues accepting physical receipts and issues (recording each movement's exact `unit_cost` on `inv_stock_ledger`), while keeping `wac_status = 'incomplete'` and `wac_unit_cost = NULL` until `on_hand_qty` drains to `<= 0` and a fresh costed inbound layer resets it to `'valid'` (or future 3C valuation tools establish an explicit opening cost layer).
 
-Per [Phase 3 Plan §3 Decision 6](phase3-plan.md#3-approved-decisions--pre-3c-requirements) (WAC per `(warehouse_id, product_id)`) and §4.2 (zero FX conversion tables in Phase 3):
+### 4.2 Unified WAC Rules & Single-Authority Mutation (`apply_stock_movement`)
 
-1. **PO Currency vs. Product Currency (`sales_products.currency`):** Allowed to differ (mirrors Sales 2E `sales_price_books`, where `sales_products.currency` only governs Sales `default_unit_price`).
-2. **PO Currency vs. Organization `default_currency` & Existing Warehouse WAC (`inv_stock_balances.cost_currency`):**
-   - **No silent FX conversion:** `inv_stock_ledger` always records exact `unit_cost` + `currency = po.currency`.
-   - **Empty or Zero/Negative Stock Reset (`old_on_hand <= 0` or `balance.cost_currency IS NULL`):** Sets `balance.cost_currency = po.currency` and `balance.wac_unit_cost = effective_unit_cost`.
-   - **Matching Currency (`old_on_hand > 0` and `po.currency == balance.cost_currency`):**
-     $$\text{new\_wac} = \text{round}_{4}\!\left(\frac{(\text{old\_on\_hand} \times \text{old\_wac}) + (\text{qty\_in} \times \text{effective\_unit\_cost})}{\text{old\_on\_hand} + \text{qty\_in}}\right)$$
-     using `ROUND_HALF_UP` to `0.0001`.
-   - **Currency Mismatch (`old_on_hand > 0` and `balance.cost_currency IS NOT NULL` and `po.currency != balance.cost_currency`):** Rejects `POST /receipts/{id}/post` with **`409 Conflict`** (`"Cannot blend PO currency {po.currency} into existing {balance.cost_currency} stock valuation for SKU '{sku}' in warehouse '{wh.code}' without FX conversion."`). *(See Open Decision #3 on whether to additionally restrict PO currency to `organization_settings.default_currency` at PO creation.)*
-3. **Existing 3A `adjustment_in` / `opening_balance` / `transfer` Interactions:**
-   - Extend 3A `apply_stock_movement` so `opening_balance` and `adjustment_in` (when `unit_cost` is supplied) use the same WAC update helper and currency check, keeping 3A + 3B WAC consistent!
-   - When `transfer_out` moves stock out of a source warehouse that has `wac_unit_cost`, `transfer_out` / `transfer_in` carry `source_balance.wac_unit_cost` and `source_balance.cost_currency` onto the transfer ledger entries and blend into the destination warehouse's WAC cleanly (same currency guard applies if destination already holds positive stock in a different currency).
+To **prevent double WAC application**, `inv_stock_balances.wac_unit_cost`, `cost_currency`, and `wac_status` are mutated **exclusively inside 3A's `apply_stock_movement`** (`backend/app/modules/inventory/stock_service.py`) — `procurement/receipts_service.py` never writes WAC fields directly:
 
-### 4.3 GRN Reversal / Return-to-Supplier (`POST /procurement/receipts/{id}/reverse`, Requirement `e`)
+| Movement Category | Pre-Condition (`old_on_hand`, `wac_status`) | Post-Condition (`new_on_hand`, `wac_unit_cost`, `cost_currency`, `wac_status`) |
+| :--- | :--- | :--- |
+| **Inbound Costed** (`receipt`, `opening_balance` / `adjustment_in` with `unit_cost != None`, `transfer_in` with `unit_cost != None`) | `old_on_hand <= 0` (empty or negative stock) | If `new_on_hand > 0`: `wac_unit_cost = unit_cost`, `cost_currency = currency`, `wac_status = 'valid'`. If `new_on_hand <= 0` (partial cover of negative stock): `wac_unit_cost = NULL`, `cost_currency = NULL`, `wac_status = 'uninitialized'`. |
+| **Inbound Costed** | `old_on_hand > 0` & `wac_status == 'valid'` | If `currency != cost_currency` → **`409 Conflict`** (no silent FX blending). Else `new_wac = ((old_on_hand * old_wac) + (qty_in * unit_cost)) / new_on_hand` (`ROUND_HALF_UP` to 4 decimals); `wac_status = 'valid'`. |
+| **Inbound Costed** | `old_on_hand > 0` & `wac_status == 'incomplete'` (or unbackfilled) | Ledger records `unit_cost` & `currency`; balance keeps `wac_status = 'incomplete'`, `wac_unit_cost = NULL`, `cost_currency = NULL` (never assumes old stock = `0` and never overwrites old stock cost). |
+| **Inbound Uncosted** (`opening_balance` / `adjustment_in` / `transfer_in` with `unit_cost == None`) | Any | If `new_on_hand > 0`: `wac_status = 'incomplete'`, `wac_unit_cost = NULL`, `cost_currency = NULL`. If `new_on_hand <= 0`: `'uninitialized'`. |
+| **Standard Outbound** (`adjustment_out`, `transfer_out`, `reservation_fulfill`) | Any | Unit WAC is unchanged while `new_on_hand > 0` (`valid` stays `valid` with `old_wac`; `incomplete` stays `incomplete`). If `new_on_hand <= 0`: resets to `wac_status = 'uninitialized'`, `wac_unit_cost = NULL`, `cost_currency = NULL`. |
+| **Return to Supplier** (`return_to_supplier`) | Any | Outbound inventory valuation backs out at **current inventory WAC** (`valuation_unit_cost = old_wac` when `wac_status == 'valid'`, else `NULL`). While `new_on_hand > 0`, `wac_unit_cost` stays exact (`old_wac` or `incomplete`); if `new_on_hand <= 0`, resets to `'uninitialized'`. |
 
-Posted GRNs are **never** edited or deleted. Corrections or physical returns to the supplier execute via `POST /procurement/receipts/{id}/reverse` (requiring `Idempotency-Key`, `expected_version`, `reason`, and `lines: [{grn_line_id, quantity_returned}]` — full or partial up to `grn_line.quantity_received - grn_line.returned_qty`):
+- **Dispatch-Time Transfer Cost & Currency Preservation:**
+  - `inv_stock_transfer_lines` stores nullable `unit_cost` and `currency`.
+  - On `dispatch_transfer`: snapshot `src_balance.wac_unit_cost` and `src_balance.cost_currency` (when `wac_status == 'valid'`, else `None`) onto `inv_stock_transfer_lines` and pass them to `apply_stock_movement(..., TRANSFER_OUT)`.
+  - On `receive_transfer`: pass the **snapshotted** `ln.unit_cost` and `ln.currency` to `apply_stock_movement(..., TRANSFER_IN)` (even if source WAC changed while `in_transit`).
+  - On `cancel_transfer` (while `in_transit`): pass the **snapshotted** `ln.unit_cost` and `ln.currency` to `apply_stock_movement(..., ADJUSTMENT_IN)` to restore source stock and cost basis faithfully.
 
-1. **Immutable Return Document (`RTS-YYYY-NNNNNN`):** Inserts one `proc_goods_receipt_reversals` + `proc_goods_receipt_reversal_lines` record and appends outbound `inv_stock_ledger` entries (`movement_type = 'return_to_supplier'`, `quantity_delta = -quantity_returned`, `unit_cost = grn_line.unit_cost`, `currency = grn_line.currency`, `reference_type = 'grn_reversal'`, `reference_id = reversal.id`, `reference_number = reversal.reversal_number`).
-2. **Interaction with Already Sold / Reserved Stock & `allow_negative_stock`:**
-   - Reuses 3A `apply_stock_movement(..., allow_negative_stock=allow_negative)` on the locked `inv_stock_balances` row.
-   - **When `allow_negative_stock == False`:** If `on_hand_qty - quantity_returned < reserved_qty` (i.e. stock has already been committed to a confirmed Sales Order, transferred out, or adjusted out), `apply_stock_movement` rejects with **`409 Conflict`** naming the SKU, warehouse code, available quantity, and requested return quantity. The operator must first release reservations or adjust/replenish stock before returning to the supplier.
-   - **When `allow_negative_stock == True`:** Reversal is permitted even if stock was consumed/sold, driving `on_hand_qty` negative and preserving full ledger traceability.
-3. **Effect on PO Line & PO Status:**
-   - Decrements `grn_line.returned_qty += quantity_returned` and `po_line.received_qty -= quantity_returned`.
-   - If the PO is **not** `closed` (i.e. `received` or `partially_received`): recalculates PO status (`received` → `partially_received`, or → `sent` if `sent_at` is set and all lines now have `received_qty == 0`, else `approved`). If the PO is already `closed`, stock and `returned_qty` still update while the PO stays `closed` (prevents silently reopening a closed order).
-4. **Effect on WAC:**
-   - If `new_on_hand <= 0`: resets `balance.wac_unit_cost = None` and `balance.cost_currency = None` (next positive receipt establishes fresh WAC).
-   - If `new_on_hand > 0` and `balance.wac_unit_cost is not None` and `balance.cost_currency == grn_line.currency`:
-     `remaining_value = (old_on_hand * old_wac) - (quantity_returned * grn_line.unit_cost)`
-     - If `remaining_value >= 0`: `new_wac = (remaining_value / new_on_hand).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)` (capped at `MAX_INV_UNIT_COST`).
-     - If `remaining_value < 0` (possible if intervening receipts lowered average cost below the returned batch): keeps `balance.wac_unit_cost = old_wac` unchanged so WAC never turns negative.
+### 4.3 Inbound GRN Posting & Cost / Currency Rules (Requirement `c`)
+
+1. `POST /procurement/receipts/{id}/post` computes effective net receipt cost from the PO line:
+   - `effective_unit_cost = (po_line.line_total / po_line.quantity).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)` when `po_line.discount_pct > 0`, else `po_line.unit_cost`.
+   - Zero PO-vs-GRN price variance exists in 3B; vendor invoice variances are handled in 3D AP Bills.
+2. **Currency Rule:** `po.currency` may differ from `sales_products.currency` (sales default price only) and `organization_settings.default_currency`, **except** when receiving into a warehouse/product with `on_hand_qty > 0` and `wac_status == 'valid'` in a different `cost_currency`, which rejects with **`409 Conflict`** (no silent FX conversion).
+3. Calls `apply_stock_movement(..., movement_type=StockMovementType.RECEIPT, quantity_delta=+grn_line.quantity_received, unit_cost=effective_unit_cost, currency=po.currency, reference_type=StockReferenceType.GOODS_RECEIPT, reference_id=grn.id, reference_number=grn.grn_number)`, stores `grn_line.ledger_entry_id = ledger.id`, increments `po_line.received_qty`, and transitions the PO to `received` (if all `good` lines have `received_qty >= quantity`) or `partially_received`.
+
+### 4.4 GRN Reversal / Return-to-Supplier Valuation & Stock Rules (Requirement `e`)
+
+`POST /procurement/receipts/{id}/reverse` (requiring `Idempotency-Key`, `expected_version` matching `grn.version`, `reason`, and `lines: [{grn_line_id, quantity_returned}]` up to `quantity_received - returned_qty`):
+
+1. **Separate Commercial vs. Inventory Valuation (No Silent Fallback or Capping):**
+   - `proc_goods_receipt_reversal_lines.commercial_unit_cost` + `currency` always preserve the **exact historical PO/GRN commercial unit cost** (`grn_line.unit_cost`, `grn_line.currency`) for supplier credit reconciliation and 3D AP debit memos.
+   - `proc_goods_receipt_reversal_lines.valuation_unit_cost` + `valuation_currency` capture the **actual inventory valuation cost removed from `inv_stock_balances`** (`balance.wac_unit_cost` + `balance.cost_currency` if `balance.wac_status == 'valid'`, or `NULL` if `'incomplete'` / `'uninitialized'`).
+   - `inv_stock_ledger` (`movement_type = 'return_to_supplier'`, `reference_type = 'grn_reversal'`, `reference_id = reversal.id`, `reference_number = reversal.reversal_number`) records `unit_cost = valuation_unit_cost` and `currency = valuation_currency`. Because inventory backs out at current WAC (and `rts_line` preserves `commercial_unit_cost` separately), WAC never drifts, never needs negative-residual fallbacks, and never requires cost capping. Any commercial-vs-valuation variance (`(commercial_unit_cost - valuation_unit_cost) * quantity_returned`) is cleanly derivable in 3C/3D without corrupting stock valuation.
+2. **Already Sold / Reserved Stock & `allow_negative_stock`:**
+   - Executed via `apply_stock_movement(..., allow_negative_stock=allow_negative)`.
+   - When `allow_negative_stock == False`: if `on_hand_qty - quantity_returned < reserved_qty`, fails with **`409 Conflict`** naming SKU, warehouse code, `available_qty`, and requested return quantity.
+   - When `allow_negative_stock == True`: return succeeds, driving `on_hand_qty` negative (`wac_status -> 'uninitialized'`).
+3. **PO Line & Status Update:** Increments `grn_line.returned_qty`, increments `grn.version += 1`, decrements `po_line.received_qty`; if PO is not `closed`, recalculates PO status (`received` → `partially_received` / `sent` / `approved`); if PO is `closed`, PO remains `closed`.
 
 ---
 
 ## 5. Permissions, Segregation of Duties, Visibility & Backfill
 
-### 5.1 `PROCUREMENT_3B_PERMISSIONS` (23 Permissions) & Role Mappings (Requirement `a`)
+### 5.1 `PROCUREMENT_3B_PERMISSIONS` (25 Permissions) & Role Mappings (Requirement `a`)
 
-Added to `backend/app/modules/rbac/catalog.py`:
+Added to [`backend/app/modules/rbac/catalog.py`](../../backend/app/modules/rbac/catalog.py):
 
 | Permission Code | Purpose | Org Admin | Sales Mgr | Sales Rep | Read-Only | Member |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -327,61 +342,65 @@ Added to `backend/app/modules/rbac/catalog.py`:
 | `procurement:receipts:reverse` | Reverse posted GRN (`RTS-YYYY-NNNNNN`) | Yes | Yes | — | — | — |
 | `procurement:receipts:export` | Export GRNs CSV | Yes | Yes | — | — | — |
 
-*(Total: **25 permissions**. `Sales Rep` receives `procurement:requisitions:read`, `create`, `update`, and `submit` for their own requisitions only—without `read_all`, `approve`, `reject`, `convert`, `suppliers:*`, `orders:*`, or `receipts:*`; `suggested_supplier_id` is omitted or gated behind `procurement:suppliers:read`. Granting `Organization Admin` and `Sales Manager` full 3B permissions enables immediate two-person SoD out of the box—for example, Sales Manager creates a PR/PO and Org Admin approves, or vice versa—while Admins can create specialized custom roles such as `Procurement Buyer` or `Warehouse Receiver` in `/settings/roles`.)*
+*(Total: **25 permissions**. `Sales Rep` receives `procurement:requisitions:read`, `create`, `update`, and `submit` for their own requisitions only; `suggested_supplier_id` is omitted or gated behind `procurement:suppliers:read`. Granting `Organization Admin` and `Sales Manager` full 3B permissions enables immediate two-person SoD out of the box, while Admins can create specialized custom roles such as `Procurement Buyer` or `Warehouse Receiver` in `/settings/roles`.)*
 
 ### 5.2 Segregation of Duties (SoD) Rule (Requirement `a`)
 
-- **PR Approval (`POST /procurement/requisitions/{id}/approve`):** Requires `procurement:requisitions:approve`. Checks `organization_settings.allow_self_approval_procurement` (`FOR SHARE`). If `False` (default) and `pr.requester_membership_id == principal.membership_id`, returns **`403 Forbidden`** (`code="segregation_of_duties_violation"`, `"Requester cannot approve their own purchase requisition while self-approval is disabled."`).
-- **PO Approval (`POST /procurement/orders/{id}/approve`):** Requires `procurement:orders:approve`. Checks `organization_settings.allow_self_approval_procurement` (`FOR SHARE`). If `False` (default) and `po.creator_membership_id == principal.membership_id`, returns **`403 Forbidden`** (`code="segregation_of_duties_violation"`, `"Creator cannot approve their own purchase order while self-approval is disabled."`).
-- **Org Admin Override Setting:** Exposed via `GET` / `PATCH /api/v1/organizations/current/settings` (`organizations:settings:update`, audited via `organization.settings.updated`) for single-operator organizations or testing.
+- **PR Approval (`POST /procurement/requisitions/{id}/approve`):** Requires `procurement:requisitions:approve`. Checks `organization_settings.allow_self_approval_procurement` (`FOR SHARE`). If `False` (default) and `pr.requester_membership_id == principal.membership_id`, returns **`403 Forbidden`** (`code="segregation_of_duties_violation"`).
+- **PO Approval (`POST /procurement/orders/{id}/approve`):** Requires `procurement:orders:approve`. Checks `organization_settings.allow_self_approval_procurement` (`FOR SHARE`). If `False` (default) and `po.creator_membership_id == principal.membership_id`, returns **`403 Forbidden`** (`code="segregation_of_duties_violation"`).
+- **Org Admin Policy Controls:** `allow_self_approval_procurement` and `default_over_receipt_tolerance_pct` are exposed via `GET`/`PATCH /api/v1/organizations/current/settings` (`organizations:settings:update`, audited via `organization.settings.updated`).
 
 ### 5.3 Visibility, Ownership & Deletion Guards (Requirement `f`)
 
-1. **Suppliers (`proc_suppliers`):** **Tenant-wide** master data (no `owner_membership_id`; any principal with `procurement:suppliers:read` sees all active/inactive non-deleted suppliers in the tenant).
-   - **Supplier Soft-Delete Guard (`DELETE /procurement/suppliers/{id}` → `409 Conflict`):** Blocked if any non-deleted `proc_requisition_lines` (`suggested_supplier_id`) on an open PR (`draft`, `submitted`, `approved`), any non-deleted `proc_purchase_orders` in open state (`draft`, `approved`, `sent`, `partially_received`), or any `draft` `proc_goods_receipts` references the supplier. Once all linked POs are `received`, `closed`, or `cancelled` and no `draft` GRNs exist, soft-delete succeeds while preserving historical joins on closed/received records.
-2. **Purchase Requisitions (`proc_requisitions`):**
-   - With `procurement:requisitions:read_all`: sees all non-deleted tenant PRs.
-   - Without `procurement:requisitions:read_all`: sees **only** `requester_membership_id == principal.membership_id`. Hidden PRs return identical `404 Not Found`.
-3. **Purchase Orders (`proc_purchase_orders`):**
-   - With `procurement:orders:read_all`: sees all non-deleted tenant POs.
-   - Without `procurement:orders:read_all`: sees **only** `creator_membership_id == principal.membership_id`. Hidden POs return identical `404 Not Found`.
-4. **Goods Receipts & Reversals (`proc_goods_receipts`, `proc_goods_receipt_reversals`):**
-   - Visibility inherits from the parent `proc_purchase_orders` (`apply_procurement_po_visibility_filter`): callers without `procurement:orders:read_all` only see GRNs/reversals whose parent PO has `creator_membership_id == principal.membership_id` (and callers without `procurement:orders:read` and `procurement:orders:read_all` see none / `404`). Accessing a GRN whose parent PO is hidden returns identical `404 Not Found`.
-5. **Member Deactivation:** Unlike CRM leads/deals, `requester_membership_id` and `creator_membership_id` remain immutable historical/SoD attributes on PRs/POs (never nulled on deactivation, preventing SoD bypasses). Managers/Admins with `read_all` can approve, close, or cancel orphaned open PRs/POs created by deactivated members.
+1. **Suppliers (`proc_suppliers`):** **Tenant-wide** directory (visible to any principal holding `procurement:suppliers:read`). Soft-delete (`DELETE /procurement/suppliers/{id}`) returns **`409 Conflict`** if referenced by open PRs (`draft`, `submitted`, `approved`), open POs (`draft`, `approved`, `sent`, `partially_received`), or `draft` GRNs.
+2. **Purchase Requisitions & Purchase Orders:** `read_all` sees all non-deleted tenant rows; `:read` only sees `requester_membership_id == principal.membership_id` (PR) or `creator_membership_id == principal.membership_id` (PO). Hidden records return identical `404 Not Found`.
+3. **Goods Receipts & Reversals:** Inherit parent `proc_purchase_orders` visibility; hidden parent PO → identical `404 Not Found`.
+4. **Member Deactivation:** `requester_membership_id` and `creator_membership_id` remain immutable historical/SoD attributes on PRs/POs (never nulled on deactivation); managers/admins with `read_all` manage open records left by deactivated members.
 
 ### 5.4 Backfill (`backfill_procurement_3b.py`) & Readiness Check (Requirement `i`)
 
-Mirroring [`backfill_inventory_3a.py`](../../backend/app/scripts/backfill_inventory_3a.py):
-1. **`python -m app.scripts.backfill_procurement_3b --catalog-only`:** Upserts `PROCUREMENT_3B_PERMISSIONS` into global `permissions` via `migration_database_url` and feeds `procurement_permissions_present(session)` in `GET /api/v1/health/ready` (`503` if missing).
-2. **`python -m app.scripts.backfill_procurement_3b --all-orgs` / `--tenant-id <UUID>`:** Discovers active non-deleted orgs via `discover_active_organizations`, enters one transaction per org with `set_tenant_context(session, tid)`, locks the `organizations` row `FOR UPDATE`, and syncs `PROCUREMENT_3B_PERMISSIONS` onto canonical system roles (`organization_admin`, `sales_manager`, `sales_rep`, `read_only`) while leaving custom roles untouched.
-3. **Existing Organizations Guarantee (Requirement `i`):** The 3B backfill seeds **only** permissions and canonical role grants. It **never** creates sample suppliers, **never** changes `allow_negative_stock`, **never** modifies existing `inv_stock_balances` or `inv_stock_ledger` rows, and **never** touches existing CRM or Sales orders. `allow_self_approval_procurement` defaults to `false` for both existing and newly created organizations (`0.00` for `default_over_receipt_tolerance_pct`).
+- **`--catalog-only`:** Upserts all 25 `PROCUREMENT_3B_PERMISSIONS` into `permissions` and feeds `procurement_permissions_present(session)` in `GET /api/v1/health/ready` (`503` if missing).
+- **`--all-orgs` / `--tenant-id <UUID>`:** Discovers active non-deleted orgs via `discover_active_organizations`, acquires `set_tenant_context` + `organizations FOR UPDATE`, syncs `PROCUREMENT_3B_PERMISSIONS` onto canonical system roles (preserving custom roles), and runs idempotent WAC initialization (§4.1) on any `inv_stock_balances` still at `wac_status = 'uninitialized'`.
+- **Existing Orgs Guarantee:** Backfill **never** seeds sample suppliers, **never** modifies `allow_negative_stock`, **never** alters stock quantities or existing Sales/CRM orders, and leaves `allow_self_approval_procurement = false` (`default_over_receipt_tolerance_pct = 0.00`).
 
 ---
 
-## 6. Concurrency, Lock Order, `expected_version` & `Idempotency-Key`
+## 6. Concurrency, Verified Global Lock Order, `expected_version` & `Idempotency-Key`
 
-### 6.1 Unified Global Lock Order (Extending 3A §2.6)
+### 6.1 Verified Global Lock Order (Reconciled Against Actual 2E & 3A Code)
 
-Strict rule: **RBAC/Visibility Pre-checks (`SELECT` only) → `begin_idempotency` → Locks in Ascending Order (zero lock upgrades) → `proc_number_sequences` Last**:
+**Verified Existing Code Lock Orders (Inspected Directly):**
+- `sales/orders_service.py` (`confirm_order`): `idempotency_keys` → `sales_orders (FOR UPDATE)` → `sales_products (FOR SHARE, ORDER BY id ASC)` → `organization_settings (FOR SHARE)` → `inv_warehouses (FOR SHARE)` → `inv_stock_balances (ORDER BY warehouse_id, product_id FOR UPDATE)`.
+- `sales/orders_service.py` (`cancel_order`): `sales_orders (FOR UPDATE)` → `inv_stock_reservations (ORDER BY id ASC FOR UPDATE)` → `inv_stock_balances (ORDER BY warehouse_id, product_id FOR UPDATE)`.
+- `inventory/stock_service.py` (`create_stock_adjustment`): `idempotency_keys` → `organization_settings (FOR SHARE)` → `inv_warehouses (FOR SHARE)` → `sales_products (FOR SHARE)` → `inv_stock_balances (FOR UPDATE)` → `inv_number_sequences`.
+- `inventory/transfers_service.py` (`dispatch` / `receive` / `cancel`): `idempotency_keys` → `organization_settings (FOR SHARE)` → `inv_stock_transfers (FOR UPDATE)` → `inv_warehouses (FOR SHARE, ORDER BY id ASC)` → `sales_products (FOR SHARE, ORDER BY id ASC)` → `inv_stock_balances (ORDER BY warehouse_id, product_id FOR UPDATE)`.
+- `inventory/reservations_service.py` (`manual_release_reservation`): `idempotency_keys` → `inv_stock_reservations (FOR UPDATE)` → `inv_warehouses (FOR SHARE)` → `sales_products (FOR SHARE)` → `inv_stock_balances (FOR UPDATE)`.
+- `inventory/warehouses_service.py` (`delete_warehouse`): `inv_warehouses (FOR UPDATE)` → **plain MVCC `SELECT count()`** guards (zero row locks on `inv_stock_*` or `proc_*`).
+- `sales/catalog_service.py` (`delete_product`): `sales_products (FOR UPDATE)` → **plain MVCC `SELECT count()`** guards (zero row locks on `sales_*` lines or `proc_*`).
 
-1. `organization_settings (FOR SHARE)`
-2. `proc_suppliers (FOR SHARE)` *(or `FOR UPDATE` on supplier update/delete)*
-3. `proc_requisitions (FOR UPDATE)` *(and `proc_requisition_lines`)*
-4. `proc_purchase_orders (FOR UPDATE)` *(and `proc_purchase_order_lines` `ORDER BY id ASC`)*
-5. `proc_goods_receipts (FOR UPDATE)` *(and `proc_goods_receipt_lines` `ORDER BY id ASC`)*
-6. `inv_warehouses (FOR SHARE, ORDER BY id ASC)`
-7. `sales_products (FOR SHARE, ORDER BY id ASC)`
-8. `inv_stock_balances (ORDER BY warehouse_id ASC, product_id ASC FOR UPDATE)`
-9. `inv_stock_ledger (INSERT)` + `proc_goods_receipt_reversals (INSERT)`
-10. `proc_number_sequences` (`PR-`, `PO-`, `GRN-`, `RTS-YYYY-NNNNNN`) allocated **last**, immediately before `INSERT`.
+**Acyclicity Proof for Extended 3B Lock Order:**
+- `organization_settings (FOR SHARE)` vs. `sales_products (FOR SHARE)` in `confirm_order`: both are compatible `FOR SHARE` locks, and exclusive writers (`update_organization_settings`, `update_product`, `delete_product`) never acquire the other table.
+- `delete_warehouse` (`inv_warehouses FOR UPDATE`) and `delete_product` (`sales_products FOR UPDATE`) acquire **zero locks after their target row** (their 3B dependency checks use plain MVCC `SELECT count()` queries, matching their existing 2E/3A guards), so 3B locking `proc_*` before `inv_warehouses (FOR SHARE)` / `sales_products (FOR SHARE)` creates **zero deadlock cycles**.
+
+**Mandatory 3B Execution Order (Zero Lock Upgrades):**
+1. RBAC & visibility pre-checks (`SELECT` only — `403`/`404` before locks or `idempotency_keys`)
+2. `begin_idempotency(...)`
+3. `organization_settings (FOR SHARE)`
+4. `proc_suppliers (FOR SHARE` or `FOR UPDATE)`
+5. `proc_requisitions (FOR UPDATE)` *(+ `proc_requisition_lines`)*
+6. `proc_purchase_orders (FOR UPDATE)` *(+ `proc_purchase_order_lines` `ORDER BY id ASC`)*
+7. `proc_goods_receipts (FOR UPDATE)` *(+ `proc_goods_receipt_lines` `ORDER BY id ASC`)*
+8. `inv_warehouses (FOR SHARE, ORDER BY id ASC)`
+9. `sales_products (FOR SHARE, ORDER BY id ASC)`
+10. `inv_stock_balances (ORDER BY warehouse_id ASC, product_id ASC FOR UPDATE)`
+11. `inv_stock_ledger` / `proc_goods_receipt_reversals` (`INSERT`)
+12. `proc_number_sequences` (`PR-`, `PO-`, `GRN-`, `RTS-YYYY-NNNNNN`) allocated **last**, immediately before `INSERT`.
 
 ### 6.2 `Idempotency-Key` Scope Strings (`<= 64` chars) & `expected_version` Matrix (Requirement `h`)
 
-All `scope` strings are strictly `<= 64` characters to fit `idempotency_keys.scope VARCHAR(64)` (max UUID length is 36 chars, so prefix + `:` + 36 = `<= 55` chars):
-
 | Endpoint | `Idempotency-Key` | Exact Scope String (Max Len) | `expected_version` |
 | :--- | :--- | :--- | :--- |
-| `POST /procurement/suppliers` | Optional | `"proc.sup.create"` (`15`) | N/A |
+| `POST /procurement/suppliers` | **Required** (`400`) | `"proc.sup.create"` (`15`) | N/A |
 | `PATCH /procurement/suppliers/{id}` | N/A | — | **Required** |
 | `POST /procurement/requisitions` | **Required** (`400`) | `"proc.pr.create"` (`14`) | N/A |
 | `PATCH /procurement/requisitions/{id}` | N/A | — | **Required** |
@@ -400,14 +419,15 @@ All `scope` strings are strictly `<= 64` characters to fit `idempotency_keys.sco
 | `POST /procurement/receipts/{id}/post` | **Required** (`400`) | `f"proc.grn.post:{grn_id}"` (`50`) | **Required** |
 | `POST /procurement/receipts/{id}/reverse` | **Required** (`400`) | `f"proc.grn.rev:{grn_id}"` (`49`) | **Required** |
 
-### 6.3 Concurrent Double-Receive & Over-Receipt Safety
+### 6.3 Concurrent Double-Receive, Over-Receipt & Reversal Safety
 
-- **Double-Post on Same GRN:** Two concurrent `POST /procurement/receipts/{id}/post` calls with different `Idempotency-Key`s acquire `proc_purchase_orders FOR UPDATE` then `proc_goods_receipts FOR UPDATE`. The first posts (`status = 'posted'`, `version += 1`) and increments `inv_stock_balances.on_hand_qty`; the second sees `status != 'draft'` / `version != expected_version` and fails cleanly with **`409 Conflict`** (zero duplicate ledger entries). Same `Idempotency-Key` returns stored replay (`200`).
-- **Concurrent Multi-GRN Over-Receipt Race:** Two different draft GRNs referencing the same PO line race on `proc_purchase_orders FOR UPDATE`. The first increments `po_line.received_qty`; the second observes the committed `received_qty` and rejects with **`409 Conflict`** if `received_qty + qty > max_receivable`.
+- **Double-Post on Same GRN:** Concurrent `POST /receipts/{id}/post` calls lock `proc_purchase_orders FOR UPDATE` then `proc_goods_receipts FOR UPDATE`. The first posts (`status = 'posted'`, `version += 1`); the second sees `status != 'draft'` / `version != expected_version` and returns **`409 Conflict`** (same `Idempotency-Key` returns stored `200` replay).
+- **Concurrent Multi-GRN Over-Receipt Race:** Two draft GRNs racing on the same PO line serialize on `proc_purchase_orders FOR UPDATE`; the second sees updated `received_qty` and rejects with **`409 Conflict`** if `max_receivable` would be exceeded.
+- **Concurrent Reversal Race:** Two concurrent `POST /receipts/{id}/reverse` calls serialize on `proc_purchase_orders FOR UPDATE` + `proc_goods_receipts FOR UPDATE`; `grn.version` ensures the stale call fails with **`409 Conflict`**.
 
 ---
 
-## 7. API Design, String-Length Unit Test, CSV Exports & Audit Events
+## 7. API Design, String-Length Unit Test, CSV Exports & Audit
 
 All request schemas enforce `ConfigDict(extra="forbid")`, strip optional text, apply `_reject_explicit_null` on non-nullable PATCH fields, clear explicit `null`s via `model_fields_set`, paginate via `PaginatedResponse[T]` (`limit` 1..100, `offset >= 0`), and cap `q` at `200` chars with `escape_like_pattern`.
 
@@ -417,7 +437,7 @@ All request schemas enforce `ConfigDict(extra="forbid")`, strip optional text, a
 | :--- | :--- | :--- | :--- |
 | `GET` | `/procurement/suppliers` | `procurement:suppliers:read` | Paginated (`is_active`, `currency`, `q`) |
 | `GET` | `/procurement/suppliers/export` | `procurement:suppliers:export` | Formula-escaped CSV, 5,000-row cap, Redis `429`, audit |
-| `POST` | `/procurement/suppliers` | `procurement:suppliers:manage` | Optional `Idempotency-Key`; unique lower `code` (`409`) |
+| `POST` | `/procurement/suppliers` | `procurement:suppliers:manage` | **Requires `Idempotency-Key`** (`400`); unique lower `code` (`409`) |
 | `GET` | `/procurement/suppliers/{supplier_id}` | `procurement:suppliers:read` | `404` if missing/deleted |
 | `PATCH` | `/procurement/suppliers/{supplier_id}` | `procurement:suppliers:manage` | Requires `expected_version` |
 | `DELETE` | `/procurement/suppliers/{supplier_id}` | `procurement:suppliers:manage` | Soft-delete (`409` if open PRs, open POs, or draft GRNs) |
@@ -451,12 +471,12 @@ All request schemas enforce `ConfigDict(extra="forbid")`, strip optional text, a
 
 ### 7.2 String-Length Unit Test Coverage (Requirement `h`)
 
-Following [`test_inventory_3a_generated_strings_fit_column_lengths`](../../backend/tests/test_inventory_3a.py#L856), add `test_procurement_3b_generated_strings_fit_column_lengths` asserting via AST + SQLAlchemy metadata that:
-- Every `begin_idempotency(..., scope=...)` call in `app/modules/procurement/*.py` fits `IdempotencyKey.scope` (`VARCHAR(64)`).
-- Every `record_audit_event(..., action=..., resource_type=...)` call fits `AuditLog.action` (`VARCHAR(100)`) and `AuditLog.resource_type` (`VARCHAR(64)`).
-- Every `InvStockLedger` `movement_type` (`<= 32`), `reference_type` (`<= 32`), `reference_number` (`<= 32`), and `reason` (`<= 255`) generated by 3B fits DB column lengths.
-- Every `ProcNumberSequence` `doc_type` (`<= 24`), `prefix` (`<= 16`), and rendered document number (`PR-`, `PO-`, `GRN-`, `RTS-9999-999999999` `<= 32`) fits `pr_number`, `po_number`, `grn_number`, `reversal_number` (`VARCHAR(32)`).
-- Every Pydantic `max_length` across Supplier, PR, PO, GRN, and Reversal schemas matches or is `<=` the DB column length (`code <= 32`, `name <= 160`, `legal_name <= 200`, `email/contact_email <= 320`, `phone/contact_phone <= 40`, `website <= 255`, `contact_name <= 120`, `payment_terms_label <= 64`, `tax_id <= 64`, `tax_registration_type <= 32`, `country_code <= 2`, `state_code <= 16`, `supplier_delivery_ref <= 64`, `rejection_reason <= 500`, `closed_reason/cancellation_reason/reversal.reason <= 255`, `notes/justification <= 10000`, `sku_snapshot <= 64`, `name_snapshot <= 160`, `unit_of_measure <= 24`).
+Following [`test_inventory_3a_generated_strings_fit_column_lengths`](../../backend/tests/test_inventory_3a.py#L856), add `test_procurement_3b_generated_strings_fit_column_lengths` verifying via AST + SQLAlchemy metadata:
+- All `begin_idempotency(..., scope=...)` strings in `app/modules/procurement/*.py` `<= 64` chars (`IdempotencyKey.scope`).
+- All `record_audit_event(..., action=..., resource_type=...)` strings `<= 100` (`action`) and `<= 64` (`resource_type`).
+- All `InvStockLedger` `movement_type` (`<= 32`), `reference_type` (`<= 32`), `reference_number` (`<= 32`), `reason` (`<= 255`), and `wac_status` (`<= 16`) strings fit DB columns.
+- All `ProcNumberSequence` `doc_type` (`<= 24`), `prefix` (`<= 16`), and rendered document numbers (`PR-`, `PO-`, `GRN-`, `RTS-9999-999999999` `<= 32`) fit `VARCHAR(32)`.
+- Every Pydantic `max_length` across Supplier, PR, PO, GRN, and Reversal schemas fits its DB column (`code <= 32`, `name <= 160`, `legal_name <= 200`, `email/contact_email <= 320`, `phone/contact_phone <= 40`, `website <= 255`, `contact_name <= 120`, `payment_terms_label <= 64`, `tax_id <= 64`, `tax_registration_type <= 32`, `country_code <= 2`, `state_code <= 16`, `supplier_delivery_ref <= 64`, `rejection_reason <= 500`, `closed_reason/cancellation_reason/reversal.reason <= 255`, `notes/justification <= 10000`, `sku_snapshot <= 64`, `name_snapshot <= 160`, `unit_of_measure <= 24`).
 
 ### 7.3 Sanitized Audit Events (`AUDIT-01`)
 
@@ -479,24 +499,24 @@ Reuses `AppShell`, `PageHeader`, `Breadcrumbs`, `FilterToolbar`, `SearchField`, 
   - `"Requisitions"` (`/procurement/requisitions`, `/procurement/requisitions/[id]`, `procurement:requisitions:read` | `read_all`)
   - `"Purchase Orders"` (`/procurement/orders`, `/procurement/orders/[id]`, `procurement:orders:read` | `read_all`)
   - `"Goods Receipts"` (`/procurement/receipts`, `/procurement/receipts/[id]`, `procurement:receipts:read`)
-- **Settings Integration (`/settings/organizations`):** Admin-only `"Procurement Policy"` card exposing `allow_self_approval_procurement` (with explicit SoD warning banner matching `allow_negative_stock`) and `default_over_receipt_tolerance_pct`.
-- **States & Gating:** Every list/detail page implements explicit `Skeleton` loading states, `EmptyState` guidance, `ErrorState` with `Retry`, `ConfirmDialog` for destructive/irreversible transitions (delete draft, reject, cancel, close, post GRN, reverse GRN), and `Toast` notifications. A dedicated `ProcurementRouteGuard` mirrors `InventoryRouteGuard` / `SalesRouteGuard`, hiding unauthorized sidebar items and denying direct URL entry, while action buttons (`New Supplier`, `Approve`, `Convert to PO`, `Post GRN`, `Reverse GRN`, `Export CSV`) bind directly to the §5.1 permissions.
-- **Per-Currency Display & SoD UX:** Monetary values display `{currency} {amount}` in `tabular-nums` (never summed across currencies); PR/PO detail disables `"Approve"` with a clear inline SoD notice when `requester_membership_id === currentMembershipId` (or `creator_membership_id === currentMembershipId`) and `allow_self_approval_procurement === false`; every create/submit/approve/reject/convert/send/cancel/close/post/reverse sends `Idempotency-Key` via `useIdempotencyIntent` and handles `409` via reload recovery banners.
-- **Every Display Name Included in Backend DTOs:** List and detail DTOs explicitly declare display fields needed by UI (`supplier_code`, `supplier_name`, `warehouse_code`, `warehouse_name`, `requester_name`, `creator_name`, `approver_name`, `receiver_name`, `sku`, `product_name`, `product_type`, `po_number`, `grn_number`) so the frontend never guesses undocumented properties.
+- **Settings Integration (`/settings/organizations`):** Admin-only `"Procurement Policy"` card exposing `allow_self_approval_procurement` (with explicit SoD warning banner) and `default_over_receipt_tolerance_pct`.
+- **States & Gating:** Explicit `Skeleton` loading states, `EmptyState` guidance, `ErrorState` with `Retry`, `ConfirmDialog` for destructive/irreversible actions, `Toast` notifications, and `ProcurementRouteGuard` hiding unauthorized routes/actions.
+- **Per-Currency Display & SoD UX:** Monetary values display `{currency} {amount}` in `tabular-nums` (never summed across currencies); PR/PO detail disables `"Approve"` with an inline SoD notice when `requester_membership_id === currentMembershipId` / `creator_membership_id === currentMembershipId` and `allow_self_approval_procurement === false`; every Idempotency-Key endpoint uses `useIdempotencyIntent` and handles `409` via reload recovery.
+- **Every Display Name Included in Backend DTOs:** List and detail DTOs explicitly declare `supplier_code`, `supplier_name`, `warehouse_code`, `warehouse_name`, `requester_name`, `creator_name`, `approver_name`, `receiver_name`, `sku`, `product_name`, `product_type`, `po_number`, and `grn_number`.
 
-### 8.2 API Contract Tests (Requirement `g`)
+### 8.2 API Contract & Real-Payload Tests (Requirement `g` & Review Item 9)
 
-To prevent schema-vs-TypeScript drift such as the 3A QA defect (`warehouse.address` string vs object and missing `source_warehouse_name` / `destination_warehouse_name` on `StockTransferRead`), 3B enforces an automated **OpenAPI ↔ TypeScript Contract Gate** in CI:
+To guarantee frontend types and runtime payloads never drift from backend responses:
 
-1. **Deterministic OpenAPI Artifact (`backend/tests/test_openapi_contract.py`):**
-   - Runs in the `backend` CI job (pure FastAPI `create_app().openapi()` — zero DB/Redis required).
-   - Verifies a checked-in `docs/api/openapi.json` snapshot matches `create_app().openapi()` byte-for-byte, failing CI immediately if any backend schema changes without regenerating the contract snapshot.
-2. **TypeScript AST ↔ OpenAPI Contract Test (`frontend/tests/procurement-contract.test.ts`):**
-   - Runs inside `npm test` in the `frontend` CI job using `typescript`'s built-in compiler API (`ts.createProgram`, zero new npm dependencies).
-   - Parses `docs/api/openapi.json` and `frontend/types/procurement.ts` + `frontend/services/procurement.ts` (and extends to `inventory.ts` / `sales.ts`):
-     - Asserts every endpoint path + HTTP method called in `services/procurement.ts` exists in `openapi.json`.
-     - Asserts every TypeScript request/response interface field matches the OpenAPI `components.schemas` property set, required/optional modifier, nullability (`| null`), array item type, and **nested object/array fields** (e.g., `Supplier.address: Record<string, unknown> | null`, `PurchaseOrderDetail.lines[]`, `GoodsReceiptDetail.reversals[]`, `PaginatedResponse<T>`).
-     - Fails if the frontend declares any field (including optional display names) that does not exist in the backend OpenAPI schema, or types a structured JSONB field as a `string`.
+1. **Deterministic OpenAPI Snapshot (`backend/tests/test_openapi_contract.py`):**
+   - Runs in the `backend` CI job (`create_app().openapi()` — zero DB/Redis required) and fails if `docs/api/openapi.json` is out of date.
+2. **Real API Response Payload Tests (`backend/tests/test_procurement_3b_contracts.py`):**
+   - Executes real FastAPI endpoints (`AsyncClient` against live service + SQLAlchemy) for every 3B resource (`Supplier`, `PurchaseRequisition`, `PurchaseOrder`, `GoodsReceipt`, `GoodsReceiptReversal`, `PaginatedResponse`, `409` / `422` errors, and `OrganizationSetting`), validates **every actual JSON response payload** against the OpenAPI response schema (nested `address` object, decimal strings, nullable timestamps, `lines[]`, `reversals[]`, display names), and exports/verifies golden fixture payloads consumed by the frontend test suite.
+3. **TypeScript AST ↔ OpenAPI & Real-Payload Contract Test (`frontend/tests/procurement-contract.test.ts`):**
+   - Runs inside `npm test` in the `frontend` CI job using `typescript`'s built-in compiler API (`ts.createProgram`, zero new npm dependencies):
+     - Verifies every endpoint path + HTTP method in `services/procurement.ts` exists in `docs/api/openapi.json`.
+     - Verifies every TypeScript request/response interface in `types/procurement.ts` (and `inventory.ts`/`sales.ts`) matches OpenAPI `components.schemas` (field names, optionality, `| null`, nested objects/arrays, display names).
+     - Validates the backend-generated **real API response payloads** against the TypeScript interfaces at runtime so mocked Jest tests can never mask real serialization mismatches (such as `address` dict vs string or missing display fields).
 
 ---
 
@@ -504,9 +524,9 @@ To prevent schema-vs-TypeScript drift such as the 3A QA defect (`warehouse.addre
 
 | Layer | Mandatory Acceptance Coverage |
 | :--- | :--- |
-| **Backend Unit & API (SQLite/FastAPI)** | `NUMERIC(18, 4)` / `NUMERIC(18, 2)` bounds & `ROUND_HALF_UP` totals (`422`, never `500`); `ConfigDict(extra="forbid")`; `test_procurement_3b_generated_strings_fit_column_lengths` (all scopes `<= 64`, actions `<= 100`, doc numbers `<= 32`, schemas `<=` DB columns); SoD enforcement (`403` when `requester == approver` or `creator == approver` with `allow_self_approval_procurement=false` vs allowed when `true`); PR (`draft → submitted → approved/rejected → converted`), PO (`draft → approved → sent → partially_received → received \| closed \| cancelled`), GRN (`draft → posted`) transitions; service-type product allowed on PR/PO, `422` on GRN, excluded from PO receipt completion, service-only PO close flow; over-receipt tolerance boundary (`<= max_receivable` succeeds, `+0.0001` fails `409`); PO cancel blocked `409` after partial receipt & PO close forfeiting remainder while keeping posted GRNs intact; WAC calculation across multiple receipts, currency mismatch `409` against positive stock, and GRN reversal (`RTS-YYYY-NNNNNN`) with `allow_negative_stock=false` (blocked `409` when sold/reserved) vs `true`; supplier delete guard (`409` on open PR/PO/draft GRN); CSV formula escaping, 5,000-row cap, Redis `429`; `PROCUREMENT_3B_PERMISSIONS` RBAC matrix; `AUDIT-01` sanitization; `test_openapi_contract.py` snapshot parity |
-| **Live PostgreSQL (`app_runtime`, `FORCE RLS`)** | Migration `0016` `upgrade → downgrade → upgrade` (`db_migrator`); fail-closed `FORCE RLS` (no-context `0` rows); cross-tenant composite FKs (`ForeignKeyViolation`) on suppliers, PRs, POs, GRNs, reversals, and `inv_stock_ledger` link; `proc_goods_receipt_reversals` & lines `UPDATE`/`DELETE` blocked for `app_runtime` (privilege + trigger); hidden-record non-disclosure matrix (`404` on hidden PR/PO/GRN across Rep A / Rep B / Org B); concurrent `POST /receipts/{id}/post` on same GRN (`[200, 409]`); concurrent multi-GRN over-receipt race (`[200, 409]`); concurrent PR `convert-to-po` race (`[201, 409]`); concurrent PR/PO `approve` & `cancel` deadlock-free lock order; `backfill_procurement_3b.py --catalog-only` & `--all-orgs` idempotency; existing-org preservation check (existing balances, ledger, `allow_negative_stock`, and sales orders untouched) |
-| **Frontend (Jest / RTL, Contract & Chromium QA)** | `procurement-contract.test.ts` OpenAPI AST parity check; RBAC gating across Admin, Sales Manager, Sales Rep (PR requester only), Read-Only, custom Buyer/Receiver roles; SoD disabled Approve button notice; `Idempotency-Key` headers & double-click protection; `409` reload recovery; org-switch cache clear; responsive Light & Dark Chromium QA (`1920`, `1440`, `1280`, `390 px`, `>= 44 px` mobile targets, `0` console errors / `5xx`) |
+| **Backend Unit & API (SQLite/FastAPI)** | `NUMERIC(18, 4)` / `NUMERIC(18, 2)` bounds & `ROUND_HALF_UP` totals (`422`, never `500`); `ConfigDict(extra="forbid")`; `test_procurement_3b_generated_strings_fit_column_lengths` (all 25 permissions, all scopes `<= 64`, `Idempotency-Key` mandatory `400` on supplier create and all state transitions); SoD enforcement (`403` vs `allow_self_approval_procurement=true`); PR/PO/GRN lifecycles; service-type products on PR/PO (`422` on GRN, excluded from PO receipt completion, explicit `/close` on service-only PO); cumulative receipt & tolerance bounds, duplicate `po_line_id` `422`, receipt blocked `409` once PO reaches `received`; WAC initialization (`valid` vs `incomplete` vs `uninitialized`, never treating unknown as `0` or overwriting existing uncosted stock), dispatch-time transfer cost preservation across receipt/cancel, single WAC mutation authority (no double application), currency mismatch `409`; GRN reversal (`RTS-YYYY-NNNNNN`) preserving `commercial_unit_cost` separately from `valuation_unit_cost` without fallback/capping, `allow_negative_stock` interaction, and `returned_qty`/`version` concurrency lock while core posted GRN fields stay immutable; supplier delete guard (`409`); CSV formula escaping, 5,000-row cap, Redis `429`; `AUDIT-01` sanitization; `test_openapi_contract.py` + `test_procurement_3b_contracts.py` real payload validation |
+| **Live PostgreSQL (`app_runtime`, `FORCE RLS`)** | Migration `0016` `upgrade → downgrade → upgrade` (`db_migrator`) on empty DB + atomic `downgrade()` abort test when `'receipt'`/`'return_to_supplier'` ledger rows exist (zero partial drops); fail-closed `FORCE RLS`; cross-tenant composite FKs (`ForeignKeyViolation`) including `uq_inv_stock_ledger_tenant_id_id`; `proc_goods_receipt_reversals` & lines `UPDATE`/`DELETE` blocked for `app_runtime`; hidden-record `404` matrix; concurrent double-post (`[200, 409]`), concurrent multi-GRN over-receipt race (`[200, 409]`), concurrent GRN reversal (`[200, 409]`), concurrent PR `convert-to-po` (`[201, 409]`), and concurrent `delete_product`/`delete_warehouse` vs PO/GRN (zero deadlocks); `backfill_procurement_3b.py --catalog-only` & `--all-orgs` idempotency + existing-org WAC initialization & non-interference |
+| **Frontend (Jest / RTL, Contract & Chromium QA)** | `procurement-contract.test.ts` (OpenAPI AST parity + real API response payload validation); RBAC gating (Admin, Sales Manager, Sales Rep, Read-Only, custom Buyer/Receiver); SoD disabled Approve notice; `Idempotency-Key` headers & double-click guard; `409` reload recovery; org-switch cache clear; responsive Light & Dark Chromium QA (`1920`, `1440`, `1280`, `390 px`, `>= 44 px` targets, `0` console errors / `5xx`) |
 
 ---
 
@@ -514,20 +534,20 @@ To prevent schema-vs-TypeScript drift such as the 3A QA defect (`warehouse.addre
 
 ### 10.1 Clean Handoffs to 3C (GL) & 3D (AP Bills & 3-Way Match)
 
-- **To 3C (Core Finance & GL):** `proc_suppliers` carries nullable tax placeholders (`tax_id`, `tax_registration_type`, `country_code`, `state_code`) ready for GST/VAT validation once the pre-3C GST & INR decision lands; `inv_stock_balances.wac_unit_cost` + `inv_stock_ledger` (`receipt`, `return_to_supplier`) provide exact per-warehouse valuation inputs for GL inventory/COGS journals.
-- **To 3D (AP Bills & 3-Way Match):** 3B exposes immutable `proc_purchase_orders` / `proc_purchase_order_lines` (ordered qty & unit cost), `proc_goods_receipts` / `proc_goods_receipt_lines` (`quantity_received - returned_qty` = net billable received quantity), and `proc_goods_receipt_reversals` (`RTS-YYYY-NNNNNN`) so 3D AP Bills (`BILL-YYYY-NNNNNN`) can execute PO ↔ GRN ↔ Bill 3-way matching, price variance posting, and GRNI clearing without altering 3B schemas.
+- **To 3C (Core Finance & GL):** `proc_suppliers` carries nullable tax placeholders (`tax_id`, `tax_registration_type`, `country_code`, `state_code`) ready for GST/VAT validation once the pre-3C GST & INR decision lands; `inv_stock_balances` (`wac_unit_cost`, `cost_currency`, `wac_status`) and `inv_stock_ledger` (`receipt`, `return_to_supplier`, `transfer_out`, `transfer_in`) provide exact valuation inputs and explicit `'incomplete'` flags for GL inventory/COGS journals.
+- **To 3D (AP Bills & 3-Way Match):** 3B exposes `proc_purchase_orders` / `proc_purchase_order_lines`, `proc_goods_receipts` / `proc_goods_receipt_lines` (`quantity_received - returned_qty` = net billable received quantity), and `proc_goods_receipt_reversals` / `proc_goods_receipt_reversal_lines` (`commercial_unit_cost` vs. `valuation_unit_cost` variance) so 3D AP Bills (`BILL-YYYY-NNNNNN`) can execute PO ↔ GRN ↔ Bill 3-way matching, price/return variance posting, and GRNI clearing without altering 3B schemas.
 
 ### 10.2 Exact 3B Changes Required in Existing Code (Requirement `j`)
 
 | Area | File(s) | Exact Change |
 | :--- | :--- | :--- |
-| **Migration & Models** | New `backend/migrations/versions/20261215_0016_procurement_core.py` | Creates `proc_*` tables + extends `organization_settings`, `inv_stock_balances`, `inv_stock_ledger` (`CHECK`s + `UNIQUE(tenant_id, id)`). Never touches `0001`–`0015`. |
+| **Migration & Models** | New `backend/migrations/versions/20261215_0016_procurement_core.py` | Creates `proc_*` tables + extends `organization_settings`, `inv_stock_balances` (`wac_unit_cost`, `cost_currency`, `wac_status`), `inv_stock_transfer_lines` (`unit_cost`, `currency`), and `inv_stock_ledger` (`uq_inv_stock_ledger_tenant_id_id` + `CHECK`s). Never touches `0001`–`0015`. |
 | **Organizations** | `backend/app/modules/organizations/models.py`, `schemas.py`, `service.py` | Add `allow_self_approval_procurement` and `default_over_receipt_tolerance_pct` to `OrganizationSetting`, `OrganizationSettingRead`, `OrganizationSettingUpdate`, `update_organization_settings`, and `create_organization_for_user`. |
-| **Inventory 3A** | `backend/app/modules/inventory/models.py`, `schemas.py`, `stock_service.py`, `transfers_service.py` | Add `RECEIPT`/`RETURN_TO_SUPPLIER` to `StockMovementType`, `GOODS_RECEIPT`/`GRN_REVERSAL` to `StockReferenceType`, `wac_unit_cost` + `cost_currency` to `InvStockBalance` & `StockBalanceRead`, and WAC computation + currency guard in `apply_stock_movement` (and transfer cost pass-through in `transfers_service.py`). |
-| **Sales 2E** | `backend/app/modules/sales/catalog_service.py` | Extend `delete_product` guard (`409`) when referenced by non-deleted `proc_requisition_lines` (open PR), `proc_purchase_order_lines` (non-cancelled/non-closed PO), or `proc_goods_receipt_lines` (draft GRN). |
-| **RBAC & Readiness** | `backend/app/modules/rbac/catalog.py`, `service.py`; `backend/app/api/v1/health.py`, `router.py` | Register `PROCUREMENT_3B_PERMISSIONS`, `backfill_organization_rbac_3b`, `procurement_permissions_present` in `/health/ready`, and `procurement_router` in `api_v1_router`. |
-| **Frontend Shell & Settings** | `frontend/components/layout/app-shell.tsx`, `frontend/app/(dashboard)/settings/organizations/page.tsx`, `frontend/types/organization.ts` (or auth/org types) | Add permission-gated `"Procurement"` sidebar section and `"Procurement Policy"` card in Organization Settings. |
-| **CI & Integration Tests** | `.github/workflows/ci.yml`, `backend/tests/integration/test_live_postgres_rls.py` | Add `alembic downgrade 20261214_0015` / `upgrade head` + `backfill_procurement_3b --catalog-only` in `live-infrastructure` CI job; update `test_live_postgres_rls.py` expected Alembic head from `20261214_0015` to `20261215_0016`. |
+| **Inventory 3A** | `backend/app/modules/inventory/models.py`, `schemas.py`, `stock_service.py`, `transfers_service.py`, `warehouses_service.py` | Add `RECEIPT`/`RETURN_TO_SUPPLIER` and `GOODS_RECEIPT`/`GRN_REVERSAL` enums, `wac_unit_cost`/`cost_currency`/`wac_status` on `InvStockBalance` & `StockBalanceRead`, single-authority WAC logic in `apply_stock_movement`, dispatch-time `unit_cost`/`currency` snapshot on `InvStockTransferLine` across `dispatch`/`receive`/`cancel`, and plain-`SELECT` 3B open-doc guards in `delete_warehouse`. |
+| **Sales 2E** | `backend/app/modules/sales/catalog_service.py` | Extend `delete_product` plain-`SELECT` guard (`409`) for open `proc_requisition_lines`, open `proc_purchase_order_lines`, and `draft` `proc_goods_receipt_lines`. |
+| **RBAC & Readiness** | `backend/app/modules/rbac/catalog.py`, `service.py`; `backend/app/api/v1/health.py`, `router.py` | Register 25 `PROCUREMENT_3B_PERMISSIONS`, `backfill_organization_rbac_3b`, `procurement_permissions_present` in `/health/ready`, and `procurement_router` in `api_v1_router`. |
+| **Frontend Shell & Settings** | `frontend/components/layout/app-shell.tsx`, `frontend/app/(dashboard)/settings/organizations/page.tsx`, organization types | Add permission-gated `"Procurement"` sidebar section and `"Procurement Policy"` card in Organization Settings. |
+| **CI & Integration Tests** | `.github/workflows/ci.yml`, `backend/tests/integration/test_live_postgres_rls.py` | Add `alembic downgrade 20261214_0015` / `upgrade head` + `backfill_procurement_3b --catalog-only` in `live-infrastructure`; update expected Alembic head to `20261215_0016`. |
 
 ---
 
@@ -535,19 +555,19 @@ To prevent schema-vs-TypeScript drift such as the 3A QA defect (`warehouse.addre
 
 ### 11.1 Key Technical Risks
 
-1. **Cross-Module Lock Contention (`procurement` ↔ `inventory` ↔ `sales`):** Posting or reversing a GRN locks `proc_purchase_orders` and `inv_stock_balances`, while Sales Order `/confirm` locks `sales_orders` and `inv_stock_balances`. *Mitigation:* Both modules lock `inv_stock_balances` strictly last in ascending `(warehouse_id, product_id)` order, preventing lock-order cycles.
-2. **Single-Operator Deadlock Under Default SoD (`allow_self_approval_procurement = false`):** Solo-admin organizations cannot approve their own PRs/POs until a second approver is invited or self-approval is enabled. *Mitigation:* Surface a clear inline notice in PR/PO approval UI linking Organization Admins to `/settings/organizations` `"Procurement Policy"`.
-3. **Mixed-Currency Stock Valuation Without FX:** Receiving a foreign-currency PO into a warehouse already holding stock in another currency cannot compute a single-number WAC without FX rates. *Mitigation:* Fail fast with `409 Conflict` at GRN post (or restrict PO currency to org default per Open Decision #3).
+1. **Pre-3B Uncosted Balances (`wac_status = 'incomplete'`):** Mixing uncosted 3A stock with new GRN receipts would distort valuation if guessed as `0` or overwritten. *Mitigation:* Explicit `wac_status = 'incomplete'` state preserved until stock drains to `<= 0` or 3C establishes opening cost layers.
+2. **Cross-Module Lock Contention (`procurement` ↔ `inventory` ↔ `sales`):** GRN post/reverse locks `proc_purchase_orders` then `inv_stock_balances`, while Sales Order `/confirm` locks `sales_orders` then `inv_stock_balances`, and `delete_warehouse`/`delete_product` use plain MVCC `SELECT` dependency checks. *Mitigation:* Verified acyclic lock order (§6.1) + live PostgreSQL concurrency tests.
+3. **Unsafe Migration Downgrade After Receipt Ledger Writes:** Dropping 3B tables while `inv_stock_ledger` holds `'receipt'` rows would fail strict 3A `CHECK` restoration. *Mitigation:* `downgrade()` restores strict 3A `CHECK` constraints first so PostgreSQL aborts transactionally before dropping any `proc_*` table.
 
-### 11.2 Open Decisions (Numbered)
+### 11.2 Open Decisions (Approved in Principle)
 
-| # | Question | Options | Recommended Answer | Blocks 3B? |
-| :--- | :--- | :--- | :--- | :---: |
-| **1** | **Segregation of Duties Default & Override:** Should requester != PR approver and creator != PO approver be enforced by default with an org-level override? | (A) Enforce by default (`organization_settings.allow_self_approval_procurement = false`), toggleable by Org Admin. (B) Always strict with no override. | **(A)** — satisfies audit/SoD controls while unblocking single-user setups when explicitly enabled. | **Yes** |
-| **2** | **Over-Receipt Tolerance Policy:** Should tolerance be configurable per PO line with an org default (`0.00%`)? | (A) `organization_settings.default_over_receipt_tolerance_pct` (default `0.00`) copied onto `proc_purchase_order_lines.over_receipt_tolerance_pct` (`0..100`). (B) Hard `0%` everywhere. | **(A)** — `0.00%` default gives strict protection out of the box while allowing tolerated bulk/weight deliveries per PO line. | **Yes** |
-| **3** | **Currency Mismatch Rule for PO vs. Warehouse WAC:** How should 3B handle POs in a currency different from `organization_settings.default_currency` or existing warehouse stock `cost_currency`? | (A) Allow any ISO currency on POs (matching 2E price books), and reject GRN post with `409` only when blending into positive stock with a different `cost_currency`. (B) Restrict all POs to `organization_settings.default_currency` until Phase 4 FX. | **(A)** — supports multi-currency vendor POs (e.g. separate warehouse or service POs) while preventing undefined mixed-currency WAC math. | **Yes** |
-| **4** | **GRN Reversal Mechanism:** Should reversing a posted GRN create a formal Return-to-Supplier document (`RTS-YYYY-NNNNNN`) or write raw ledger adjustments only? | (A) Atomic immutable `RTS-YYYY-NNNNNN` (`proc_goods_receipt_reversals`) + `return_to_supplier` ledger entries + `grn_line.returned_qty` tracking. (B) Manual `adjustment_out` only. | **(A)** — preserves net received qty (`quantity_received - returned_qty`) needed for 3D AP 3-way match and supplier return auditability. | **Yes** |
-| **5** | **Role Mappings vs. New System Role:** Should 3B permissions map onto the 5 existing canonical system roles or introduce a 6th `procurement_manager` system role? | (A) Map onto existing 5 roles (`Organization Admin` + `Sales Manager` full 3B; `Sales Rep` PR requester only; `Read-Only` all reads; `Member` unchanged) + custom roles via `/settings/roles`. (B) Add a 6th system role. | **(A)** — avoids changing global system-role count invariants while giving immediate two-role SoD (`Sales Manager` ↔ `Organization Admin`). | **Yes** |
-| **6** | **Supplier Tax Placeholders Under Pending GST/INR Gate:** Which tax fields belong on `proc_suppliers` now vs. 3C? | (A) Add nullable unvalidated placeholders (`tax_id`, `tax_registration_type`, `country_code`, `state_code`) only; defer GSTIN format checks and tax calculations to 3C. (B) Wait for GST gate before creating `proc_suppliers`. | **(A)** — unblocks 3B suppliers cleanly without prejudging the pending 3C GST (`CGST`/`SGST`/`IGST`) and INR decision. | **Yes** |
-| **7** | **Service-Only PO Completion:** How should a PO with only `'service'` lines transition past `approved`/`sent`? | (A) Allow `POST /orders/{id}/close` (`approved`/`sent` → `closed`) since service lines never have GRNs. (B) Auto-close on `send`. | **(A)** — explicit `closed` transition keeps PO closure intentional and auditable. | **Yes** |
-| **8** | **PR-to-PO Conversion Cardinality:** Should `convert-to-po` convert one approved PR into one PO (1:1) or allow splitting PR lines across multiple supplier POs? | (A) 1:1 PR → single PO in 3B (matching 2E Quote → Order). (B) Multi-supplier line-level splitting in 3B. | **(A)** for 3B — simpler UX and atomic `converted` transition; multi-PO splitting can be added later if needed. | **No** |
+| # | Decision | Resolution (Approved in Principle) | Status |
+| :--- | :--- | :--- | :---: |
+| **1** | **Segregation of Duties Default & Override** | `organization_settings.allow_self_approval_procurement = false` by default, toggleable by Org Admin. | **Approved** |
+| **2** | **Over-Receipt Tolerance Policy** | `organization_settings.default_over_receipt_tolerance_pct = 0.00`, copied onto `proc_purchase_order_lines.over_receipt_tolerance_pct` (`0..100`). | **Approved** |
+| **3** | **Currency Mismatch Rule for PO vs. Warehouse WAC** | Any ISO 4217 currency allowed on POs; `409` at GRN post only if blending into positive `'valid'` stock in another `cost_currency`. | **Approved** |
+| **4** | **GRN Reversal Mechanism** | Atomic immutable `RTS-YYYY-NNNNNN` (`proc_goods_receipt_reversals`) + `return_to_supplier` ledger entries + separate `commercial_unit_cost` / `valuation_unit_cost`. | **Approved** |
+| **5** | **Role Mappings vs. New System Role** | Map 25 permissions onto existing 5 canonical roles (`Admin` & `Sales Manager` full; `Sales Rep` PR requester only; `Read-Only` all reads; `Member` unchanged) + custom roles. | **Approved** |
+| **6** | **Supplier Tax Placeholders Under Pending GST/INR Gate** | Nullable unvalidated placeholders (`tax_id`, `tax_registration_type`, `country_code`, `state_code`) on `proc_suppliers`; GST validation deferred to 3C. | **Approved** |
+| **7** | **Service-Only PO Completion** | Explicit `POST /orders/{id}/close` (`approved`/`sent` → `closed`). | **Approved** |
+| **8** | **PR-to-PO Conversion Cardinality** | 1:1 PR → single PO in 3B (`convert-to-po`). | **Approved** |
