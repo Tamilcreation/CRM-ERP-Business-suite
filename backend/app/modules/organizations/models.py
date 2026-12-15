@@ -1,6 +1,7 @@
 """SQLAlchemy 2.x models for organizations, settings, and branches."""
 
 import uuid
+from decimal import Decimal
 from enum import StrEnum
 
 from sqlalchemy import (
@@ -8,6 +9,7 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     Index,
+    Numeric,
     String,
     UniqueConstraint,
     Uuid,
@@ -75,6 +77,10 @@ class OrganizationSetting(
     __tablename__ = "organization_settings"
     __table_args__ = (
         UniqueConstraint("tenant_id", name="uq_organization_settings_tenant_id"),
+        CheckConstraint(
+            "default_over_receipt_tolerance_pct >= 0 AND default_over_receipt_tolerance_pct <= 100",
+            name="default_over_receipt_tolerance_range",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -98,6 +104,12 @@ class OrganizationSetting(
         default=dict,
     )
     allow_negative_stock: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    allow_self_approval_procurement: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    default_over_receipt_tolerance_pct: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("0.00")
+    )
 
 
 class Branch(

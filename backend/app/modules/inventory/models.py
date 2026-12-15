@@ -51,6 +51,8 @@ class StockMovementType(StrEnum):
     TRANSFER_OUT = "transfer_out"
     TRANSFER_IN = "transfer_in"
     RESERVATION_FULFILL = "reservation_fulfill"
+    RECEIPT = "receipt"
+    RETURN_TO_SUPPLIER = "return_to_supplier"
 
 
 class StockReferenceType(StrEnum):
@@ -60,6 +62,16 @@ class StockReferenceType(StrEnum):
     TRANSFER = "transfer"
     SALES_ORDER = "sales_order"
     OPENING = "opening"
+    GOODS_RECEIPT = "goods_receipt"
+    GRN_REVERSAL = "grn_reversal"
+
+
+class WacStatus(StrEnum):
+    """Weighted average cost validity state on per-warehouse stock balances."""
+
+    UNINITIALIZED = "uninitialized"
+    VALID = "valid"
+    INCOMPLETE = "incomplete"
 
 
 class ReservationStatus(StrEnum):
@@ -196,6 +208,25 @@ class InvStockBalance(Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMix
             "reorder_point IS NULL OR reorder_point >= 0",
             name="reorder_point_non_negative",
         ),
+        CheckConstraint(
+            "wac_unit_cost IS NULL OR (wac_unit_cost >= 0 AND wac_unit_cost <= 9999999.9999)",
+            name="wac_unit_cost_range",
+        ),
+        CheckConstraint(
+            "cost_currency IS NULL OR "
+            "(length(cost_currency) = 3 AND cost_currency = upper(cost_currency))",
+            name="cost_currency_iso",
+        ),
+        CheckConstraint(
+            "wac_status IN ('uninitialized', 'valid', 'incomplete')",
+            name="wac_status_valid",
+        ),
+        CheckConstraint(
+            "(wac_status = 'valid' AND wac_unit_cost IS NOT NULL AND cost_currency IS NOT NULL) "
+            "OR (wac_status IN ('uninitialized', 'incomplete') "
+            "AND wac_unit_cost IS NULL AND cost_currency IS NULL)",
+            name="wac_state_consistent",
+        ),
         CheckConstraint("version >= 1", name="version_positive"),
         Index(
             "ix_inv_stock_balances_tenant_product_wh",
@@ -227,6 +258,11 @@ class InvStockBalance(Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMix
         Numeric(18, 4), nullable=False, default=Decimal("0.0000")
     )
     reorder_point: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    wac_unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    cost_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    wac_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=WacStatus.UNINITIALIZED.value
+    )
     last_movement_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -238,6 +274,7 @@ class InvStockLedger(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
 
     __tablename__ = "inv_stock_ledger"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_inv_stock_ledger_tenant_id_id"),
         ForeignKeyConstraint(
             ["tenant_id", "warehouse_id"],
             ["inv_warehouses.tenant_id", "inv_warehouses.id"],
@@ -258,7 +295,8 @@ class InvStockLedger(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
         ),
         CheckConstraint(
             "movement_type IN ('opening_balance', 'adjustment_in', 'adjustment_out', "
-            "'transfer_out', 'transfer_in', 'reservation_fulfill')",
+            "'transfer_out', 'transfer_in', 'reservation_fulfill', 'receipt', "
+            "'return_to_supplier')",
             name="movement_type_valid",
         ),
         CheckConstraint("quantity_delta <> 0", name="quantity_delta_non_zero"),
@@ -272,7 +310,8 @@ class InvStockLedger(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
         ),
         CheckConstraint("unit_cost IS NULL OR currency IS NOT NULL", name="unit_cost_currency"),
         CheckConstraint(
-            "reference_type IN ('adjustment', 'transfer', 'sales_order', 'opening')",
+            "reference_type IN ('adjustment', 'transfer', 'sales_order', 'opening', "
+            "'goods_receipt', 'grn_reversal')",
             name="reference_type_valid",
         ),
         Index(
@@ -506,6 +545,15 @@ class InvStockTransferLine(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
         ),
         CheckConstraint("line_number >= 1 AND line_number <= 200", name="line_number_range"),
         CheckConstraint("quantity > 0 AND quantity <= 1000000", name="quantity_range"),
+        CheckConstraint(
+            "unit_cost IS NULL OR (unit_cost >= 0 AND unit_cost <= 9999999.9999)",
+            name="unit_cost_range",
+        ),
+        CheckConstraint(
+            "currency IS NULL OR (length(currency) = 3 AND currency = upper(currency))",
+            name="currency_iso",
+        ),
+        CheckConstraint("unit_cost IS NULL OR currency IS NOT NULL", name="unit_cost_currency"),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -518,3 +566,5 @@ class InvStockTransferLine(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
     product_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     line_number: Mapped[int] = mapped_column(Integer, nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)

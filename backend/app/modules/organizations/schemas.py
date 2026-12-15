@@ -1,6 +1,7 @@
 """Pydantic v2 schemas for organizations, settings, and branches."""
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import Field
@@ -64,6 +65,8 @@ class OrganizationSettingRead(BaseSchema):
     feature_flags: dict[str, object]
     security_settings: dict[str, object]
     allow_negative_stock: bool
+    allow_self_approval_procurement: bool
+    default_over_receipt_tolerance_pct: Decimal
     updated_at: datetime
 
 
@@ -77,6 +80,10 @@ class OrganizationSettingUpdate(BaseSchema):
     feature_flags: dict[str, object] | None = None
     security_settings: dict[str, object] | None = None
     allow_negative_stock: bool | None = None
+    allow_self_approval_procurement: bool | None = None
+    default_over_receipt_tolerance_pct: Decimal | None = Field(
+        default=None, ge=Decimal("0"), le=Decimal("100"), max_digits=5, decimal_places=2
+    )
 
 
 class BranchCreate(BaseSchema):

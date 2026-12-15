@@ -128,6 +128,9 @@ class StockBalanceRead(BaseSchema):
     available_qty: InvBalanceQtyDecimal
     reorder_point: InvNonNegativeQtyDecimal | None
     is_low_stock: bool
+    wac_unit_cost: InvUnitCostDecimal | None = None
+    cost_currency: str | None = None
+    wac_status: str = "uninitialized"
     last_movement_at: datetime | None
     version: int
     updated_at: datetime

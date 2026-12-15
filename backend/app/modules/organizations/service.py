@@ -3,6 +3,7 @@
 import logging
 import uuid
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from fastapi import Request
@@ -136,6 +137,8 @@ async def create_organization_for_user(
         default_currency=payload.default_currency.upper(),
         timezone=payload.timezone,
         allow_negative_stock=False,
+        allow_self_approval_procurement=False,
+        default_over_receipt_tolerance_pct=Decimal("0.00"),
         created_by=user_id,
         updated_by=user_id,
     )
@@ -342,6 +345,14 @@ async def update_organization_settings(
     if payload.allow_negative_stock is not None:
         row.allow_negative_stock = payload.allow_negative_stock
         updated_fields.append("allow_negative_stock")
+    if payload.allow_self_approval_procurement is not None:
+        row.allow_self_approval_procurement = payload.allow_self_approval_procurement
+        updated_fields.append("allow_self_approval_procurement")
+    if payload.default_over_receipt_tolerance_pct is not None:
+        row.default_over_receipt_tolerance_pct = Decimal(
+            payload.default_over_receipt_tolerance_pct
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        updated_fields.append("default_over_receipt_tolerance_pct")
 
     row.updated_by = actor_user_id
     await session.flush()

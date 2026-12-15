@@ -13,6 +13,7 @@ from app.modules.authentication import models as _auth_models  # noqa: F401
 from app.modules.crm import models as _crm_models  # noqa: F401
 from app.modules.inventory import models as _inventory_models  # noqa: F401
 from app.modules.organizations import models as _org_models  # noqa: F401
+from app.modules.procurement import models as _procurement_models  # noqa: F401
 from app.modules.rbac import models as _rbac_models  # noqa: F401
 from app.modules.sales import models as _sales_models  # noqa: F401
 from app.modules.users import models as _user_models  # noqa: F401
