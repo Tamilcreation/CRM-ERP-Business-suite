@@ -1,7 +1,10 @@
 "use client";
 
 import {
+  ArrowLeftRight,
   BookOpen,
+  BookmarkCheck,
+  Boxes,
   Briefcase,
   ChartColumn,
   Building2,
@@ -27,6 +30,7 @@ import {
   Target,
   UserCircle2,
   Users,
+  Warehouse,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -172,6 +176,42 @@ const NAVIGATION_SECTIONS: NavSection[] = [
         href: "/sales/orders",
         icon: ClipboardCheck,
         requiredAnyPermissions: ["sales:orders:read", "sales:orders:read_all"],
+      },
+    ],
+  },
+  {
+    title: "Inventory",
+    items: [
+      {
+        label: "Stock Balances",
+        href: "/inventory",
+        icon: Boxes,
+        requiredPermission: "inventory:stock:read",
+        exact: true,
+      },
+      {
+        label: "Warehouses",
+        href: "/inventory/warehouses",
+        icon: Warehouse,
+        requiredPermission: "inventory:warehouses:read",
+      },
+      {
+        label: "Stock Ledger",
+        href: "/inventory/ledger",
+        icon: ScrollText,
+        requiredPermission: "inventory:stock:read",
+      },
+      {
+        label: "Transfers",
+        href: "/inventory/transfers",
+        icon: ArrowLeftRight,
+        requiredPermission: "inventory:transfers:read",
+      },
+      {
+        label: "Reservations",
+        href: "/inventory/reservations",
+        icon: BookmarkCheck,
+        requiredPermission: "inventory:reservations:read",
       },
     ],
   },
