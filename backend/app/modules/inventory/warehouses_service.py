@@ -24,6 +24,14 @@ from app.modules.inventory.models import (
 )
 from app.modules.inventory.schemas import WarehouseCreate, WarehouseRead, WarehouseUpdate
 from app.modules.organizations.models import Branch
+from app.modules.procurement.models import (
+    GoodsReceiptStatus,
+    ProcGoodsReceipt,
+    ProcPurchaseOrder,
+    ProcRequisition,
+    PurchaseOrderStatus,
+    RequisitionStatus,
+)
 
 
 async def _validate_branch_if_set(
@@ -357,6 +365,70 @@ async def delete_warehouse(
     )
     if active_trf > 0:
         raise ConflictError("Cannot delete warehouse with draft or in-transit stock transfers.")
+
+    open_pr = int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(ProcRequisition)
+                .where(
+                    ProcRequisition.tenant_id == tenant_id,
+                    ProcRequisition.warehouse_id == wh.id,
+                    ProcRequisition.status.in_(
+                        (
+                            RequisitionStatus.DRAFT.value,
+                            RequisitionStatus.SUBMITTED.value,
+                            RequisitionStatus.APPROVED.value,
+                        )
+                    ),
+                    ProcRequisition.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one()
+    )
+    if open_pr > 0:
+        raise ConflictError("Cannot delete warehouse referenced by open purchase requisitions.")
+
+    open_po = int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(ProcPurchaseOrder)
+                .where(
+                    ProcPurchaseOrder.tenant_id == tenant_id,
+                    ProcPurchaseOrder.warehouse_id == wh.id,
+                    ProcPurchaseOrder.status.in_(
+                        (
+                            PurchaseOrderStatus.DRAFT.value,
+                            PurchaseOrderStatus.APPROVED.value,
+                            PurchaseOrderStatus.SENT.value,
+                            PurchaseOrderStatus.PARTIALLY_RECEIVED.value,
+                        )
+                    ),
+                    ProcPurchaseOrder.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one()
+    )
+    if open_po > 0:
+        raise ConflictError("Cannot delete warehouse referenced by open purchase orders.")
+
+    draft_grn = int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(ProcGoodsReceipt)
+                .where(
+                    ProcGoodsReceipt.tenant_id == tenant_id,
+                    ProcGoodsReceipt.warehouse_id == wh.id,
+                    ProcGoodsReceipt.status == GoodsReceiptStatus.DRAFT.value,
+                    ProcGoodsReceipt.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one()
+    )
+    if draft_grn > 0:
+        raise ConflictError("Cannot delete warehouse referenced by draft goods receipts.")
 
     wh.deleted_at = datetime.now(UTC)
     wh.is_active = False

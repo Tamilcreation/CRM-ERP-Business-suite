@@ -14,6 +14,17 @@ from app.core.idempotency import begin_idempotency, complete_idempotency
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.dependencies import TenantPrincipalContext
 from app.modules.crm.common import apply_patch_fields, escape_like_pattern
+from app.modules.procurement.models import (
+    GoodsReceiptStatus,
+    ProcGoodsReceipt,
+    ProcGoodsReceiptLine,
+    ProcPurchaseOrder,
+    ProcPurchaseOrderLine,
+    ProcRequisition,
+    ProcRequisitionLine,
+    PurchaseOrderStatus,
+    RequisitionStatus,
+)
 from app.modules.sales.common import (
     apply_price_book_visibility_filter,
     normalize_currency_or_422,
@@ -408,6 +419,85 @@ async def delete_product(
     )
     if active_order_lines > 0:
         raise ConflictError("Cannot delete product while draft sales orders reference it.")
+
+    open_pr_lines = int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(ProcRequisitionLine)
+                .join(
+                    ProcRequisition,
+                    (ProcRequisition.tenant_id == ProcRequisitionLine.tenant_id)
+                    & (ProcRequisition.id == ProcRequisitionLine.requisition_id),
+                )
+                .where(
+                    ProcRequisitionLine.tenant_id == tenant_id,
+                    ProcRequisitionLine.product_id == product.id,
+                    ProcRequisition.deleted_at.is_(None),
+                    ProcRequisition.status.in_(
+                        (
+                            RequisitionStatus.DRAFT.value,
+                            RequisitionStatus.SUBMITTED.value,
+                            RequisitionStatus.APPROVED.value,
+                        )
+                    ),
+                )
+            )
+        ).scalar_one()
+    )
+    if open_pr_lines > 0:
+        raise ConflictError("Cannot delete product referenced by open purchase requisitions.")
+
+    open_po_lines = int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(ProcPurchaseOrderLine)
+                .join(
+                    ProcPurchaseOrder,
+                    (ProcPurchaseOrder.tenant_id == ProcPurchaseOrderLine.tenant_id)
+                    & (ProcPurchaseOrder.id == ProcPurchaseOrderLine.purchase_order_id),
+                )
+                .where(
+                    ProcPurchaseOrderLine.tenant_id == tenant_id,
+                    ProcPurchaseOrderLine.product_id == product.id,
+                    ProcPurchaseOrder.deleted_at.is_(None),
+                    ProcPurchaseOrder.status.in_(
+                        (
+                            PurchaseOrderStatus.DRAFT.value,
+                            PurchaseOrderStatus.APPROVED.value,
+                            PurchaseOrderStatus.SENT.value,
+                            PurchaseOrderStatus.PARTIALLY_RECEIVED.value,
+                        )
+                    ),
+                )
+            )
+        ).scalar_one()
+    )
+    if open_po_lines > 0:
+        raise ConflictError("Cannot delete product referenced by open purchase orders.")
+
+    draft_grn_lines = int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(ProcGoodsReceiptLine)
+                .join(
+                    ProcGoodsReceipt,
+                    (ProcGoodsReceipt.tenant_id == ProcGoodsReceiptLine.tenant_id)
+                    & (ProcGoodsReceipt.id == ProcGoodsReceiptLine.goods_receipt_id),
+                )
+                .where(
+                    ProcGoodsReceiptLine.tenant_id == tenant_id,
+                    ProcGoodsReceiptLine.product_id == product.id,
+                    ProcGoodsReceipt.deleted_at.is_(None),
+                    ProcGoodsReceipt.status == GoodsReceiptStatus.DRAFT.value,
+                )
+            )
+        ).scalar_one()
+    )
+    if draft_grn_lines > 0:
+        raise ConflictError("Cannot delete product referenced by draft goods receipts.")
 
     product.deleted_at = datetime.now(UTC)
     product.is_active = False
