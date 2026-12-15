@@ -1,8 +1,8 @@
 # Phase 3 — Sub-Phase 3B Implementation Plan: Procurement
 
-> **Status:** Planning Draft — Revised after review of `0792230` (Approved Open Decisions #1–#8 incorporated with WAC, transfer cost, GRN reversal, lock-order, migration `0016`, and real-payload contract corrections; no application code, migrations, or RLS policies modified; awaiting final sign-off before 3B backend implementation).
+> **Status:** Approved (Backend implementation authorized at `2a1495a`; all 8 Open Decisions approved and mandatory safeguards & deployment order recorded below; no code, migrations, or RLS policies modified in this docs step).
 >
-> **Baseline:** `0792230` on `main`, with all three CI jobs green ([CI run 49594420068](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49594420068)) and Alembic head `20261214_0015` ([`20261214_0015_inventory_core.py`](../../backend/migrations/versions/20261214_0015_inventory_core.py)).
+> **Baseline:** `2a1495a` on `main`, with all three CI jobs green ([CI run 49599934576](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/49599934576)) and Alembic head `20261214_0015` ([`20261214_0015_inventory_core.py`](../../backend/migrations/versions/20261214_0015_inventory_core.py)).
 >
 > **Dependencies:** [Phase 3 Plan](phase3-plan.md), [Phase 2E Plan](../sales/phase2e-plan.md), [Project Status](../PROJECT_STATUS.md), [Module Roadmap](../requirements/module-roadmap.md), [Tenant-Safe Schema Pattern](../tenant-safe-schema-pattern.md), and [Design System](../design/design-system.md).
 
@@ -258,7 +258,7 @@ States: `draft`, `posted`.
 Pre-3B `inv_stock_balances` rows may contain stock added with `unit_cost = NULL` (allowed in 3A on `opening_balance`, `adjustment_in`, and `transfer_in`). Unknown historical cost must **never** be treated as `0.0000`, and a new receipt must **never** silently assign its `unit_cost` to pre-existing uncosted stock:
 
 - `inv_stock_balances` adds `wac_unit_cost NUMERIC(18, 4) NULL`, `cost_currency VARCHAR(3) NULL`, and `wac_status VARCHAR(16) NOT NULL DEFAULT 'uninitialized'` (`'uninitialized' | 'valid' | 'incomplete'`).
-- **Backfill Initialization (`backfill_procurement_3b.py` per-org with `set_tenant_context`):** For any existing `inv_stock_balances` row still at `wac_status = 'uninitialized'` with non-zero stock or movements, replay its `inv_stock_ledger` chronologically (`occurred_at ASC, id ASC`):
+- **Backfill Initialization (`backfill_procurement_3b.py` per-org with `set_tenant_context`):** Lock each `inv_stock_balances` row `FOR UPDATE` and initialize **only** when `wac_status == 'uninitialized'` (never overwriting `'valid'`, `'incomplete'`, or newer WAC calculations). Replay its `inv_stock_ledger` strictly in `(occurred_at ASC, created_at ASC, id ASC)` order:
   - If `on_hand_qty <= 0`: keep `wac_status = 'uninitialized'`, `wac_unit_cost = NULL`, `cost_currency = NULL`.
   - If `on_hand_qty > 0` and **every** inbound row since the last `balance_after <= 0` carried a non-null `unit_cost` in the same currency (and zero uncosted `opening_balance` / `adjustment_in` / `transfer_in` rows occurred in that positive run): compute the exact moving WAC across that run and set `wac_status = 'valid'`, `wac_unit_cost`, `cost_currency`.
   - Otherwise (any inbound row in the active positive run has `unit_cost IS NULL`, or mixed currencies occurred in pre-3B ledger history): set `wac_status = 'incomplete'`, `wac_unit_cost = NULL`, `cost_currency = NULL`.
@@ -290,7 +290,7 @@ To **prevent double WAC application**, `inv_stock_balances.wac_unit_cost`, `cost
    - `effective_unit_cost = (po_line.line_total / po_line.quantity).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)` when `po_line.discount_pct > 0`, else `po_line.unit_cost`.
    - Zero PO-vs-GRN price variance exists in 3B; vendor invoice variances are handled in 3D AP Bills.
 2. **Currency Rule:** `po.currency` may differ from `sales_products.currency` (sales default price only) and `organization_settings.default_currency`, **except** when receiving into a warehouse/product with `on_hand_qty > 0` and `wac_status == 'valid'` in a different `cost_currency`, which rejects with **`409 Conflict`** (no silent FX conversion).
-3. Calls `apply_stock_movement(..., movement_type=StockMovementType.RECEIPT, quantity_delta=+grn_line.quantity_received, unit_cost=effective_unit_cost, currency=po.currency, reference_type=StockReferenceType.GOODS_RECEIPT, reference_id=grn.id, reference_number=grn.grn_number)`, stores `grn_line.ledger_entry_id = ledger.id`, increments `po_line.received_qty`, and transitions the PO to `received` (if all `good` lines have `received_qty >= quantity`) or `partially_received`.
+3. Calls `apply_stock_movement(..., movement_type=StockMovementType.RECEIPT, quantity_delta=+grn_line.quantity_received, unit_cost=effective_unit_cost, currency=po.currency, reference_type=StockReferenceType.GOODS_RECEIPT, reference_id=grn.id, reference_number=grn.grn_number)`, stores `grn_line.ledger_entry_id = ledger.id`, increments `po_line.received_qty`, transitions the PO to `received` (if all `good` lines have `received_qty >= quantity`) or `partially_received`, and **increments `po.version += 1`**. (Distinct PO lines sharing the same `product_id` lock the `(warehouse_id, product_id)` stock balance once in sorted order.)
 
 ### 4.4 GRN Reversal / Return-to-Supplier Valuation & Stock Rules (Requirement `e`)
 
@@ -299,12 +299,12 @@ To **prevent double WAC application**, `inv_stock_balances.wac_unit_cost`, `cost
 1. **Separate Commercial vs. Inventory Valuation (No Silent Fallback or Capping):**
    - `proc_goods_receipt_reversal_lines.commercial_unit_cost` + `currency` always preserve the **exact historical PO/GRN commercial unit cost** (`grn_line.unit_cost`, `grn_line.currency`) for supplier credit reconciliation and 3D AP debit memos.
    - `proc_goods_receipt_reversal_lines.valuation_unit_cost` + `valuation_currency` capture the **actual inventory valuation cost removed from `inv_stock_balances`** (`balance.wac_unit_cost` + `balance.cost_currency` if `balance.wac_status == 'valid'`, or `NULL` if `'incomplete'` / `'uninitialized'`).
-   - `inv_stock_ledger` (`movement_type = 'return_to_supplier'`, `reference_type = 'grn_reversal'`, `reference_id = reversal.id`, `reference_number = reversal.reversal_number`) records `unit_cost = valuation_unit_cost` and `currency = valuation_currency`. Because inventory backs out at current WAC (and `rts_line` preserves `commercial_unit_cost` separately), WAC never drifts, never needs negative-residual fallbacks, and never requires cost capping. Any commercial-vs-valuation variance (`(commercial_unit_cost - valuation_unit_cost) * quantity_returned`) is cleanly derivable in 3C/3D without corrupting stock valuation.
+   - `inv_stock_ledger` (`movement_type = 'return_to_supplier'`, `reference_type = 'grn_reversal'`, `reference_id = reversal.id`, `reference_number = reversal.reversal_number`) records `unit_cost = valuation_unit_cost` and `currency = valuation_currency`. Because inventory backs out at current WAC (and `rts_line` preserves `commercial_unit_cost` separately), WAC never drifts, never needs negative-residual fallbacks, and never requires cost capping. Commercial-vs-valuation return variance (`(commercial_unit_cost - valuation_unit_cost) * quantity_returned`) is computed **only** when `valuation_unit_cost IS NOT NULL` and `valuation_currency == currency` (never computed across different currencies without FX rules).
 2. **Already Sold / Reserved Stock & `allow_negative_stock`:**
    - Executed via `apply_stock_movement(..., allow_negative_stock=allow_negative)`.
    - When `allow_negative_stock == False`: if `on_hand_qty - quantity_returned < reserved_qty`, fails with **`409 Conflict`** naming SKU, warehouse code, `available_qty`, and requested return quantity.
    - When `allow_negative_stock == True`: return succeeds, driving `on_hand_qty` negative (`wac_status -> 'uninitialized'`).
-3. **PO Line & Status Update:** Increments `grn_line.returned_qty`, increments `grn.version += 1`, decrements `po_line.received_qty`; if PO is not `closed`, recalculates PO status (`received` → `partially_received` / `sent` / `approved`); if PO is `closed`, PO remains `closed`.
+3. **PO Line & Status Update:** Increments `grn_line.returned_qty`, increments `grn.version += 1`, decrements `po_line.received_qty`, and **always increments `po.version += 1`**; if PO is not `closed`, recalculates PO status (`received` → `partially_received` / `sent` / `approved`); if PO is `closed`, PO remains `closed`.
 
 ---
 
@@ -382,9 +382,9 @@ Added to [`backend/app/modules/rbac/catalog.py`](../../backend/app/modules/rbac/
 - `organization_settings (FOR SHARE)` vs. `sales_products (FOR SHARE)` in `confirm_order`: both are compatible `FOR SHARE` locks, and exclusive writers (`update_organization_settings`, `update_product`, `delete_product`) never acquire the other table.
 - `delete_warehouse` (`inv_warehouses FOR UPDATE`) and `delete_product` (`sales_products FOR UPDATE`) acquire **zero locks after their target row** (their 3B dependency checks use plain MVCC `SELECT count()` queries, matching their existing 2E/3A guards), so 3B locking `proc_*` before `inv_warehouses (FOR SHARE)` / `sales_products (FOR SHARE)` creates **zero deadlock cycles**.
 
-**Mandatory 3B Execution Order (Zero Lock Upgrades):**
+**Mandatory 3B Execution Order (Zero Lock Upgrades & Replay Safeguards):**
 1. RBAC & visibility pre-checks (`SELECT` only — `403`/`404` before locks or `idempotency_keys`)
-2. `begin_idempotency(...)`
+2. `begin_idempotency(...)` — on any **replay** (`replay is not None`), **reauthorize** RBAC/SoD/visibility for the current caller before returning the stored response (`403`/`404` if revoked/hidden)
 3. `organization_settings (FOR SHARE)`
 4. `proc_suppliers (FOR SHARE` or `FOR UPDATE)`
 5. `proc_requisitions (FOR UPDATE)` *(+ `proc_requisition_lines`)*
@@ -392,9 +392,10 @@ Added to [`backend/app/modules/rbac/catalog.py`](../../backend/app/modules/rbac/
 7. `proc_goods_receipts (FOR UPDATE)` *(+ `proc_goods_receipt_lines` `ORDER BY id ASC`)*
 8. `inv_warehouses (FOR SHARE, ORDER BY id ASC)`
 9. `sales_products (FOR SHARE, ORDER BY id ASC)`
-10. `inv_stock_balances (ORDER BY warehouse_id ASC, product_id ASC FOR UPDATE)`
-11. `inv_stock_ledger` / `proc_goods_receipt_reversals` (`INSERT`)
-12. `proc_number_sequences` (`PR-`, `PO-`, `GRN-`, `RTS-YYYY-NNNNNN`) allocated **last**, immediately before `INSERT`.
+10. **Recheck visibility, `deleted_at IS NULL`, SoD, `version == expected_version`, and lifecycle/tolerance guards under locks**
+11. `inv_stock_balances (ORDER BY warehouse_id ASC, product_id ASC FOR UPDATE)` *(deduplicated & sorted across all lines, including duplicate-product PO lines)*
+12. `inv_stock_ledger` / `proc_goods_receipt_reversals` (`INSERT`)
+13. `proc_number_sequences` (`PR-`, `PO-`, `GRN-`, `RTS-YYYY-NNNNNN`) allocated **last**, immediately before `INSERT`.
 
 ### 6.2 `Idempotency-Key` Scope Strings (`<= 64` chars) & `expected_version` Matrix (Requirement `h`)
 
@@ -548,6 +549,16 @@ To guarantee frontend types and runtime payloads never drift from backend respon
 | **RBAC & Readiness** | `backend/app/modules/rbac/catalog.py`, `service.py`; `backend/app/api/v1/health.py`, `router.py` | Register 25 `PROCUREMENT_3B_PERMISSIONS`, `backfill_organization_rbac_3b`, `procurement_permissions_present` in `/health/ready`, and `procurement_router` in `api_v1_router`. |
 | **Frontend Shell & Settings** | `frontend/components/layout/app-shell.tsx`, `frontend/app/(dashboard)/settings/organizations/page.tsx`, organization types | Add permission-gated `"Procurement"` sidebar section and `"Procurement Policy"` card in Organization Settings. |
 | **CI & Integration Tests** | `.github/workflows/ci.yml`, `backend/tests/integration/test_live_postgres_rls.py` | Add `alembic downgrade 20261214_0015` / `upgrade head` + `backfill_procurement_3b --catalog-only` in `live-infrastructure`; update expected Alembic head to `20261215_0016`. |
+
+### 10.3 Deployment Order, Readiness & Safe Downgrade Procedure
+
+To prevent another Phase 3A-style `/api/v1/health/ready` `503` during rollout:
+1. **Pre-Upgrade Backup:** Take a consistent PostgreSQL backup prior to applying migration `0016`.
+2. **Migrate (`db_migrator`):** Run `alembic upgrade head` (`20261215_0016_procurement_core`).
+3. **Seed Global Permission Catalog Before App Startup:** Run `python -m app.scripts.backfill_procurement_3b --catalog-only` (`migration_database_url`) so all 25 `PROCUREMENT_3B_PERMISSIONS` exist before FastAPI starts.
+4. **Deploy Application & Verify Readiness:** Start FastAPI (`app_runtime`) and Celery workers; verify `GET /api/v1/health/ready` returns `200 OK` with `"procurement_permissions": {"status": "ok"}`.
+5. **Backfill Organizations & Initialize WAC:** Run `python -m app.scripts.backfill_procurement_3b --all-orgs` (idempotent; syncs canonical role grants and initializes `inv_stock_balances.wac_status` only for untouched `'uninitialized'` pre-3B rows).
+6. **Safe Downgrade Restriction:** `alembic downgrade 20261214_0015` restores strict 3A `inv_stock_ledger` `CHECK` constraints first and atomically aborts with `CheckViolation` if any `'receipt'`, `'return_to_supplier'`, `'goods_receipt'`, or `'grn_reversal'` ledger rows exist. Once procurement receipts have been posted in an environment, roll back via point-in-time database backup restore rather than `alembic downgrade`.
 
 ---
 
