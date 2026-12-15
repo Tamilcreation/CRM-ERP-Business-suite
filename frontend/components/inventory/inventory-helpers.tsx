@@ -184,3 +184,44 @@ export function downloadCsvFile(csvText: string, filename: string): void {
   document.body.removeChild(anchor);
   URL.revokeObjectURL(url);
 }
+
+const ADDRESS_FIELD_ORDER = [
+  "line1",
+  "street",
+  "line2",
+  "city",
+  "state",
+  "postal_code",
+  "country",
+] as const;
+
+export function formatWarehouseAddress(
+  address: Record<string, unknown> | null | undefined
+): string {
+  if (!address || typeof address !== "object") {
+    return "";
+  }
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const key of ADDRESS_FIELD_ORDER) {
+    seen.add(key);
+    const val = address[key];
+    if (typeof val === "string" && val.trim()) {
+      parts.push(val.trim());
+    }
+  }
+  for (const [key, val] of Object.entries(address)) {
+    if (seen.has(key)) continue;
+    if (typeof val === "string" && val.trim()) {
+      parts.push(val.trim());
+    }
+  }
+  return parts.join(", ");
+}
+
+export function parseWarehouseAddressInput(
+  raw: string
+): Record<string, unknown> | null {
+  const trimmed = raw.trim();
+  return trimmed ? { line1: trimmed } : null;
+}

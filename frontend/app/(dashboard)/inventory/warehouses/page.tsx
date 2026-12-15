@@ -4,8 +4,10 @@ import { Pencil, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import {
+  formatWarehouseAddress,
   INVENTORY_PERMS,
   InventoryFeedback,
+  parseWarehouseAddressInput,
 } from "@/components/inventory/inventory-helpers";
 import { InventoryRouteGuard } from "@/components/inventory/inventory-route-guard";
 import { PageHeader } from "@/components/layout/page-header";
@@ -108,7 +110,7 @@ function WarehousesContent() {
     setEditing(wh);
     setCode(wh.code);
     setName(wh.name);
-    setAddress(wh.address ?? "");
+    setAddress(formatWarehouseAddress(wh.address));
     setIsDefault(wh.is_default);
     setIsActive(wh.is_active);
     setModalError(null);
@@ -133,7 +135,7 @@ function WarehousesContent() {
           expected_version: editing.version,
           code: code.trim(),
           name: name.trim(),
-          address: address.trim() ? address.trim() : null,
+          address: parseWarehouseAddressInput(address),
           is_default: isDefault,
           is_active: isActive,
         });
@@ -145,7 +147,7 @@ function WarehousesContent() {
             payload: {
               code: code.trim(),
               name: name.trim(),
-              address: address.trim() ? address.trim() : null,
+              address: parseWarehouseAddressInput(address),
               is_default: isDefault,
               is_active: isActive,
             },
@@ -197,7 +199,9 @@ function WarehousesContent() {
       key: "address",
       header: "Address",
       cell: (row) => (
-        <span className="text-muted-foreground">{row.address ?? "—"}</span>
+        <span className="text-muted-foreground">
+          {formatWarehouseAddress(row.address) || "—"}
+        </span>
       ),
     },
     {

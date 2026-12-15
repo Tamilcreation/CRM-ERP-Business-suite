@@ -7,6 +7,8 @@ import InventoryLedgerPage from "@/app/(dashboard)/inventory/ledger/page";
 import InventoryStockPage from "@/app/(dashboard)/inventory/page";
 import InventoryReservationsPage from "@/app/(dashboard)/inventory/reservations/page";
 import InventoryTransferDetailPage from "@/app/(dashboard)/inventory/transfers/[id]/page";
+import InventoryTransfersPage from "@/app/(dashboard)/inventory/transfers/page";
+import InventoryWarehousesPage from "@/app/(dashboard)/inventory/warehouses/page";
 import SalesOrderDetailPage from "@/app/(dashboard)/sales/orders/[id]/page";
 import OrganizationsSettingsPage from "@/app/(dashboard)/settings/organizations/page";
 import {
@@ -110,7 +112,7 @@ const mainWarehouse = {
   code: "MAIN",
   name: "Main Warehouse",
   branch_id: null,
-  address: "HQ",
+  address: { line1: "HQ" },
   is_default: true,
   is_active: true,
   version: 1,
@@ -776,5 +778,95 @@ describe("Phase 3A Inventory UI, RBAC gating, concurrency & shortage table", () 
 
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+  });
+
+  it("renders warehouse address objects safely, posts dict address on create, and avoids 'undefined' in transfer views", async () => {
+    const warehouseCreateBodies: string[] = [];
+    globalThis.fetch = jest.fn(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.includes("/inventory/warehouses") && method === "GET") {
+        return json({
+          items: [
+            {
+              ...mainWarehouse,
+              address: { line1: "100 Harbor Way", city: "Seattle" },
+            },
+          ],
+          meta: { total: 1, limit: 20, offset: 0 },
+        });
+      }
+      if (url.endsWith("/inventory/warehouses") && method === "POST") {
+        warehouseCreateBodies.push(String(init?.body ?? ""));
+        return json(
+          {
+            ...mainWarehouse,
+            id: "wh-east",
+            code: "EAST",
+            name: "East Hub",
+            address: { line1: "Dock 2" },
+            is_default: false,
+          },
+          201
+        );
+      }
+      if (url.includes("/inventory/transfers") && method === "GET") {
+        return json({
+          items: [
+            {
+              id: "tr-1",
+              transfer_number: "TRN-2026-0001",
+              source_warehouse_id: "wh-main",
+              source_warehouse_code: "MAIN",
+              destination_warehouse_id: "wh-east",
+              destination_warehouse_code: "EAST",
+              status: "draft",
+              notes: null,
+              dispatched_at: null,
+              received_at: null,
+              cancelled_at: null,
+              version: 1,
+              created_at: "2026-12-15T00:00:00Z",
+              updated_at: "2026-12-15T00:00:00Z",
+            },
+          ],
+          meta: { total: 1, limit: 20, offset: 0 },
+        });
+      }
+      throw new Error(`Unexpected request ${method} ${url}`);
+    }) as typeof fetch;
+
+    const whView = renderWithAuth(<InventoryWarehousesPage />, [
+      INVENTORY_PERMS.WAREHOUSES_READ,
+      INVENTORY_PERMS.WAREHOUSES_MANAGE,
+    ]);
+    expect(await screen.findByText("100 Harbor Way, Seattle")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "New Warehouse" }));
+    const dlg = await screen.findByRole("dialog", { name: "Create warehouse" });
+    fireEvent.change(within(dlg).getByLabelText("Code"), {
+      target: { value: "EAST" },
+    });
+    fireEvent.change(within(dlg).getByLabelText("Name"), {
+      target: { value: "East Hub" },
+    });
+    fireEvent.change(within(dlg).getByLabelText("Address"), {
+      target: { value: "Dock 2" },
+    });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Create warehouse" }));
+
+    await waitFor(() => expect(warehouseCreateBodies).toHaveLength(1));
+    expect(JSON.parse(warehouseCreateBodies[0] ?? "{}")).toMatchObject({
+      code: "EAST",
+      name: "East Hub",
+      address: { line1: "Dock 2" },
+    });
+    whView.unmount();
+
+    renderWithAuth(<InventoryTransfersPage />, [
+      INVENTORY_PERMS.TRANSFERS_READ,
+    ]);
+    expect(await screen.findByText("TRN-2026-0001")).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/i)).not.toBeInTheDocument();
   });
 });

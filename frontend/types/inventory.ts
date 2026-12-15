@@ -30,7 +30,7 @@ export interface Warehouse {
   code: string;
   name: string;
   branch_id: string | null;
-  address: string | null;
+  address: Record<string, unknown> | null;
   is_default: boolean;
   is_active: boolean;
   version: number;
@@ -50,7 +50,7 @@ export interface WarehouseCreatePayload {
   code: string;
   name: string;
   branch_id?: string | null;
-  address?: string | null;
+  address?: Record<string, unknown> | null;
   is_default?: boolean;
   is_active?: boolean;
 }
@@ -60,7 +60,7 @@ export interface WarehouseUpdatePayload {
   code?: string;
   name?: string;
   branch_id?: string | null;
-  address?: string | null;
+  address?: Record<string, unknown> | null;
   is_default?: boolean;
   is_active?: boolean;
 }
@@ -165,16 +165,17 @@ export interface StockTransfer {
   transfer_number: string;
   source_warehouse_id: string;
   source_warehouse_code: string;
-  source_warehouse_name: string;
+  source_warehouse_name?: string | null;
   destination_warehouse_id: string;
   destination_warehouse_code: string;
-  destination_warehouse_name: string;
+  destination_warehouse_name?: string | null;
   status: StockTransferStatus | string;
   notes: string | null;
   dispatched_at: string | null;
-  dispatched_by_membership_id: string | null;
+  dispatched_by_membership_id?: string | null;
   received_at: string | null;
-  received_by_membership_id: string | null;
+  received_by_membership_id?: string | null;
+  cancelled_at?: string | null;
   version: number;
   created_at: string;
   updated_at: string;

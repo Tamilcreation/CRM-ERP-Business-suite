@@ -246,7 +246,11 @@ function TransferDetailContent() {
           />
         }
         title={transfer.transfer_number}
-        description={`${transfer.source_warehouse_code} (${transfer.source_warehouse_name}) → ${transfer.destination_warehouse_code} (${transfer.destination_warehouse_name})`}
+        description={
+          transfer.source_warehouse_name && transfer.destination_warehouse_name
+            ? `${transfer.source_warehouse_code} (${transfer.source_warehouse_name}) → ${transfer.destination_warehouse_code} (${transfer.destination_warehouse_name})`
+            : `${transfer.source_warehouse_code} → ${transfer.destination_warehouse_code}`
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" asChild>
@@ -324,18 +328,22 @@ function TransferDetailContent() {
             <p className="font-mono text-sm font-semibold text-foreground">
               {transfer.source_warehouse_code}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {transfer.source_warehouse_name}
-            </p>
+            {transfer.source_warehouse_name ? (
+              <p className="text-xs text-muted-foreground">
+                {transfer.source_warehouse_name}
+              </p>
+            ) : null}
           </div>
           <div>
             <p className="text-xs font-medium text-muted-foreground">Destination</p>
             <p className="font-mono text-sm font-semibold text-foreground">
               {transfer.destination_warehouse_code}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {transfer.destination_warehouse_name}
-            </p>
+            {transfer.destination_warehouse_name ? (
+              <p className="text-xs text-muted-foreground">
+                {transfer.destination_warehouse_name}
+              </p>
+            ) : null}
           </div>
           <div>
             <p className="text-xs font-medium text-muted-foreground">Notes</p>

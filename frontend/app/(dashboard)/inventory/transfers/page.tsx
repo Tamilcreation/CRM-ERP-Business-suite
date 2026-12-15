@@ -183,9 +183,11 @@ function StockTransfersContent() {
           <span className="font-mono font-medium text-foreground">
             {row.destination_warehouse_code}
           </span>
-          <p className="truncate text-muted-foreground">
-            {row.source_warehouse_name} to {row.destination_warehouse_name}
-          </p>
+          {row.source_warehouse_name && row.destination_warehouse_name ? (
+            <p className="truncate text-muted-foreground">
+              {row.source_warehouse_name} to {row.destination_warehouse_name}
+            </p>
+          ) : null}
         </div>
       ),
     },
