@@ -7,7 +7,14 @@ from uuid import UUID
 
 from app.common.schemas import BaseSchema
 from app.modules.crm.schemas import _reject_explicit_null, validate_iso_currency
-from pydantic import AfterValidator, Field, field_validator
+from pydantic import AfterValidator, ConfigDict, Field, field_validator
+
+
+class ProcurementRequestSchema(BaseSchema):
+    """Base schema for 3B Procurement API request bodies rejecting unknown fields."""
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True, extra="forbid")
+
 
 ProcQuantityDecimal = Annotated[
     Decimal,
@@ -52,7 +59,7 @@ def _strip_optional_text(value: str | None) -> str | None:
 # --- Suppliers ---
 
 
-class SupplierCreate(BaseSchema):
+class SupplierCreate(ProcurementRequestSchema):
     """Create a tenant-wide supplier master record."""
 
     code: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
@@ -102,7 +109,7 @@ class SupplierCreate(BaseSchema):
         return _normalize_optional_country(value)
 
 
-class SupplierUpdate(BaseSchema):
+class SupplierUpdate(ProcurementRequestSchema):
     """Update supplier fields with optimistic locking."""
 
     expected_version: int = Field(ge=1)
@@ -196,7 +203,7 @@ class SupplierRead(BaseSchema):
 # --- Purchase Requisitions ---
 
 
-class PurchaseRequisitionLineInput(BaseSchema):
+class PurchaseRequisitionLineInput(ProcurementRequestSchema):
     """Line item for creating or replacing a draft purchase requisition."""
 
     product_id: UUID
@@ -206,7 +213,7 @@ class PurchaseRequisitionLineInput(BaseSchema):
     notes: str | None = Field(default=None, max_length=500)
 
 
-class PurchaseRequisitionCreate(BaseSchema):
+class PurchaseRequisitionCreate(ProcurementRequestSchema):
     """Create a draft purchase requisition (`PR-YYYY-NNNNNN`)."""
 
     warehouse_id: UUID | None = None
@@ -221,7 +228,7 @@ class PurchaseRequisitionCreate(BaseSchema):
         return validate_iso_currency(value)
 
 
-class PurchaseRequisitionUpdate(BaseSchema):
+class PurchaseRequisitionUpdate(ProcurementRequestSchema):
     """Update a draft purchase requisition."""
 
     expected_version: int = Field(ge=1)
@@ -241,13 +248,13 @@ class PurchaseRequisitionUpdate(BaseSchema):
         return validate_iso_currency(value)
 
 
-class ProcurementVersionActionRequest(BaseSchema):
+class ProcurementVersionActionRequest(ProcurementRequestSchema):
     """Version-guarded lifecycle transition request."""
 
     expected_version: int = Field(ge=1)
 
 
-class PurchaseRequisitionRejectRequest(BaseSchema):
+class PurchaseRequisitionRejectRequest(ProcurementRequestSchema):
     """Reject a submitted purchase requisition with mandatory reason."""
 
     expected_version: int = Field(ge=1)
@@ -262,7 +269,7 @@ class PurchaseRequisitionRejectRequest(BaseSchema):
         return cleaned
 
 
-class PurchaseRequisitionConvertRequest(BaseSchema):
+class PurchaseRequisitionConvertRequest(ProcurementRequestSchema):
     """Convert an approved purchase requisition into a draft purchase order."""
 
     expected_version: int = Field(ge=1)
@@ -330,7 +337,7 @@ class PurchaseRequisitionDetailRead(PurchaseRequisitionRead):
 # --- Purchase Orders ---
 
 
-class PurchaseOrderLineInput(BaseSchema):
+class PurchaseOrderLineInput(ProcurementRequestSchema):
     """Line item for creating or replacing a draft purchase order."""
 
     product_id: UUID
@@ -340,7 +347,7 @@ class PurchaseOrderLineInput(BaseSchema):
     over_receipt_tolerance_pct: ProcPercentDecimal | None = None
 
 
-class PurchaseOrderCreate(BaseSchema):
+class PurchaseOrderCreate(ProcurementRequestSchema):
     """Create a draft purchase order (`PO-YYYY-NNNNNN`)."""
 
     supplier_id: UUID
@@ -357,7 +364,7 @@ class PurchaseOrderCreate(BaseSchema):
         return validate_iso_currency(value)
 
 
-class PurchaseOrderUpdate(BaseSchema):
+class PurchaseOrderUpdate(ProcurementRequestSchema):
     """Update a draft purchase order."""
 
     expected_version: int = Field(ge=1)
@@ -381,7 +388,7 @@ class PurchaseOrderUpdate(BaseSchema):
         return validate_iso_currency(value)
 
 
-class PurchaseOrderReasonActionRequest(BaseSchema):
+class PurchaseOrderReasonActionRequest(ProcurementRequestSchema):
     """Version-guarded cancel/close request with mandatory reason."""
 
     expected_version: int = Field(ge=1)
@@ -461,14 +468,14 @@ class PurchaseOrderDetailRead(PurchaseOrderRead):
 # --- Goods Receipts & Return-to-Supplier Reversals ---
 
 
-class GoodsReceiptLineInput(BaseSchema):
+class GoodsReceiptLineInput(ProcurementRequestSchema):
     """Line item for creating or updating a draft goods receipt note."""
 
     po_line_id: UUID
     quantity_received: ProcQuantityDecimal
 
 
-class GoodsReceiptCreate(BaseSchema):
+class GoodsReceiptCreate(ProcurementRequestSchema):
     """Create a draft goods receipt note (`GRN-YYYY-NNNNNN`) against an eligible PO."""
 
     purchase_order_id: UUID
@@ -478,7 +485,7 @@ class GoodsReceiptCreate(BaseSchema):
     lines: list[GoodsReceiptLineInput] = Field(min_length=1, max_length=200)
 
 
-class GoodsReceiptUpdate(BaseSchema):
+class GoodsReceiptUpdate(ProcurementRequestSchema):
     """Update a draft goods receipt note."""
 
     expected_version: int = Field(ge=1)
@@ -490,14 +497,14 @@ class GoodsReceiptUpdate(BaseSchema):
     )
 
 
-class GoodsReceiptReversalLineInput(BaseSchema):
+class GoodsReceiptReversalLineInput(ProcurementRequestSchema):
     """Line item specifying quantity to return to supplier on a posted GRN."""
 
     grn_line_id: UUID
     quantity_returned: ProcQuantityDecimal
 
 
-class GoodsReceiptReverseRequest(BaseSchema):
+class GoodsReceiptReverseRequest(ProcurementRequestSchema):
     """Reverse part or all of a posted GRN via Return-to-Supplier (`RTS-YYYY-NNNNNN`)."""
 
     expected_version: int = Field(ge=1)
