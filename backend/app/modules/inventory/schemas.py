@@ -275,6 +275,8 @@ class StockTransferLineRead(BaseSchema):
     unit_of_measure: str
     line_number: int
     quantity: InvQuantityDecimal
+    unit_cost: InvUnitCostDecimal | None = None
+    currency: str | None = None
 
 
 class StockTransferRead(BaseSchema):

@@ -2,15 +2,24 @@
 
 import argparse
 import asyncio
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
 from app.core.database import set_tenant_context
 from app.core.exceptions import ConflictError
 from app.core.windows_loop import configure_windows_event_loop
+from app.modules.inventory.common import quantize_qty
+from app.modules.inventory.models import (
+    InvStockBalance,
+    InvStockLedger,
+    StockMovementType,
+    WacStatus,
+)
+from app.modules.inventory.stock_service import compute_next_wac_state
 from app.modules.organizations.models import Organization, OrganizationStatus
 from app.modules.rbac.catalog import PROCUREMENT_3B_PERMISSIONS
 from app.modules.rbac.service import (
@@ -24,10 +33,114 @@ from app.scripts.backfill_crm_2b import (
 )
 
 
+async def initialize_existing_wac_for_tenant(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+) -> dict[str, int]:
+    """Safely initialize WAC on untouched pre-3B stock balances without overwriting newer WAC."""
+    balances = list(
+        (
+            await session.execute(
+                select(InvStockBalance)
+                .where(
+                    InvStockBalance.tenant_id == tenant_id,
+                    InvStockBalance.wac_status == WacStatus.UNINITIALIZED.value,
+                )
+                .order_by(InvStockBalance.warehouse_id.asc(), InvStockBalance.product_id.asc())
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    valid_count = 0
+    incomplete_count = 0
+    for bal in balances:
+        if bal.on_hand_qty <= Decimal("0.0000"):
+            continue
+
+        ledger_rows = list(
+            (
+                await session.execute(
+                    select(InvStockLedger)
+                    .where(
+                        InvStockLedger.tenant_id == tenant_id,
+                        InvStockLedger.warehouse_id == bal.warehouse_id,
+                        InvStockLedger.product_id == bal.product_id,
+                    )
+                    .order_by(
+                        InvStockLedger.occurred_at.asc(),
+                        InvStockLedger.created_at.asc(),
+                        InvStockLedger.id.asc(),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not ledger_rows:
+            bal.wac_status = WacStatus.INCOMPLETE.value
+            bal.wac_unit_cost = None
+            bal.cost_currency = None
+            incomplete_count += 1
+            continue
+
+        sim_qty = Decimal("0.0000")
+        sim_wac: Decimal | None = None
+        sim_curr: str | None = None
+        sim_status = WacStatus.UNINITIALIZED.value
+        replay_failed = False
+
+        for row in ledger_rows:
+            try:
+                next_wac, next_curr, next_status, _, _ = compute_next_wac_state(
+                    old_on_hand=sim_qty,
+                    old_wac=sim_wac,
+                    old_currency=sim_curr,
+                    old_status=sim_status,
+                    movement_type=StockMovementType(row.movement_type),
+                    quantity_delta=row.quantity_delta,
+                    unit_cost=row.unit_cost,
+                    currency=row.currency,
+                    warehouse_code=str(bal.warehouse_id),
+                    product_sku=str(bal.product_id),
+                )
+            except ConflictError:
+                replay_failed = True
+                break
+            sim_qty = quantize_qty(sim_qty + row.quantity_delta)
+            sim_wac = next_wac
+            sim_curr = next_curr
+            sim_status = next_status
+
+        if (
+            replay_failed
+            or sim_qty != quantize_qty(bal.on_hand_qty)
+            or sim_status != WacStatus.VALID.value
+        ):
+            bal.wac_status = WacStatus.INCOMPLETE.value
+            bal.wac_unit_cost = None
+            bal.cost_currency = None
+            incomplete_count += 1
+        else:
+            bal.wac_status = WacStatus.VALID.value
+            bal.wac_unit_cost = sim_wac
+            bal.cost_currency = sim_curr
+            valid_count += 1
+
+    await session.flush()
+    return {
+        "wac_valid_initialized": valid_count,
+        "wac_incomplete_marked": incomplete_count,
+    }
+
+
 async def run_backfill(
     *, catalog_only: bool = False, tenant_ids: tuple[UUID, ...] = (), all_orgs: bool = False
 ) -> dict[str, int]:
-    """Seed 3B permissions globally or backfill canonical Procurement role grants."""
+    """Seed 3B permissions globally or backfill canonical Procurement grants & safe 3A WAC."""
     if sum((catalog_only, bool(tenant_ids), all_orgs)) != 1:
         raise BackfillError("Choose exactly one backfill mode.")
 
@@ -40,6 +153,8 @@ async def run_backfill(
         permissions_added=0,
         roles_created=0,
         grants_added=0,
+        wac_valid_initialized=0,
+        wac_incomplete_marked=0,
     )
     failures: list[str] = []
     try:
@@ -70,12 +185,15 @@ async def run_backfill(
                         raise BackfillError(f"Organization {tid} is unavailable for backfill.")
 
                     result = await backfill_organization_rbac_3b(session, tenant_id=tid)
+                    wac_res = await initialize_existing_wac_for_tenant(session, tenant_id=tid)
             except (BackfillError, ConflictError) as exc:
                 failures.append(str(exc))
                 continue
             totals["organizations_processed"] += 1
             totals["roles_created"] += result["roles_created"]
             totals["grants_added"] += result["grants_added"]
+            totals["wac_valid_initialized"] += wac_res["wac_valid_initialized"]
+            totals["wac_incomplete_marked"] += wac_res["wac_incomplete_marked"]
     finally:
         await engine.dispose()
     if failures:

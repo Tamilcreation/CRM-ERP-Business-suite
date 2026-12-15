@@ -34,6 +34,7 @@ from app.modules.inventory.models import (
     InvWarehouse,
     StockMovementType,
     StockReferenceType,
+    WacStatus,
 )
 from app.modules.inventory.numbering import allocate_inventory_document_number
 from app.modules.inventory.schemas import (
@@ -67,6 +68,9 @@ async def ensure_and_lock_stock_balances(
             "product_id": prod_id,
             "on_hand_qty": Decimal("0.0000"),
             "reserved_qty": Decimal("0.0000"),
+            "wac_unit_cost": None,
+            "cost_currency": None,
+            "wac_status": WacStatus.UNINITIALIZED.value,
             "version": 1,
             "created_at": now,
             "updated_at": now,
@@ -112,6 +116,94 @@ async def ensure_and_lock_stock_balances(
     return {(row.warehouse_id, row.product_id): row for row in rows}
 
 
+def compute_next_wac_state(
+    *,
+    old_on_hand: Decimal,
+    old_wac: Decimal | None,
+    old_currency: str | None,
+    old_status: str,
+    movement_type: StockMovementType,
+    quantity_delta: Decimal,
+    unit_cost: Decimal | None,
+    currency: str | None,
+    warehouse_code: str,
+    product_sku: str,
+) -> tuple[Decimal | None, str | None, str, Decimal | None, str | None]:
+    """Compute next `(wac_unit_cost, cost_currency, wac_status, ledger_unit_cost, ledger_currency)`.
+
+    Single authority for WAC transitions across runtime stock movements and historical replay.
+    """
+    delta_q = quantize_qty(quantity_delta)
+    old_qty_q = quantize_qty(old_on_hand)
+    new_on_hand = quantize_qty(old_qty_q + delta_q)
+
+    # Conservative runtime guard: pre-3B positive balances not yet backfilled are incomplete.
+    effective_status = old_status
+    effective_wac = old_wac
+    effective_currency = old_currency
+    if old_qty_q > Decimal("0.0000") and effective_status == WacStatus.UNINITIALIZED.value:
+        effective_status = WacStatus.INCOMPLETE.value
+        effective_wac = None
+        effective_currency = None
+
+    if movement_type == StockMovementType.RETURN_TO_SUPPLIER:
+        val_cost = effective_wac if effective_status == WacStatus.VALID.value else None
+        val_curr = effective_currency if effective_status == WacStatus.VALID.value else None
+        if new_on_hand <= Decimal("0.0000"):
+            return None, None, WacStatus.UNINITIALIZED.value, val_cost, val_curr
+        if effective_status == WacStatus.VALID.value:
+            return effective_wac, effective_currency, WacStatus.VALID.value, val_cost, val_curr
+        return None, None, WacStatus.INCOMPLETE.value, None, None
+
+    if delta_q < Decimal("0.0000"):
+        ledger_cost = quantize_cost(unit_cost) if unit_cost is not None else None
+        ledger_curr = currency if ledger_cost is not None else None
+        if new_on_hand <= Decimal("0.0000"):
+            return None, None, WacStatus.UNINITIALIZED.value, ledger_cost, ledger_curr
+        if effective_status == WacStatus.VALID.value:
+            return (
+                effective_wac,
+                effective_currency,
+                WacStatus.VALID.value,
+                ledger_cost,
+                ledger_curr,
+            )
+        return None, None, WacStatus.INCOMPLETE.value, ledger_cost, ledger_curr
+
+    # Inbound movement (delta_q > 0)
+    if unit_cost is not None:
+        cost_q = quantize_cost(unit_cost)
+        if currency is None:
+            raise unprocessable_entity("Currency is required when unit_cost is provided.")
+        if old_qty_q <= Decimal("0.0000"):
+            if new_on_hand > Decimal("0.0000"):
+                return cost_q, currency, WacStatus.VALID.value, cost_q, currency
+            return None, None, WacStatus.UNINITIALIZED.value, cost_q, currency
+
+        if (
+            effective_status == WacStatus.VALID.value
+            and effective_wac is not None
+            and effective_currency is not None
+        ):
+            if currency != effective_currency:
+                raise ConflictError(
+                    f"Cannot blend {currency} stock cost into existing {effective_currency} "
+                    f"valuation for SKU '{product_sku}' in warehouse '{warehouse_code}' "
+                    "without FX conversion."
+                )
+            total_value = (old_qty_q * effective_wac) + (delta_q * cost_q)
+            new_wac = quantize_cost(total_value / new_on_hand)
+            return new_wac, effective_currency, WacStatus.VALID.value, cost_q, currency
+
+        # Preserve 'incomplete': never assume unknown existing stock cost is zero.
+        return None, None, WacStatus.INCOMPLETE.value, cost_q, currency
+
+    # Uncosted inbound movement
+    if new_on_hand > Decimal("0.0000"):
+        return None, None, WacStatus.INCOMPLETE.value, None, None
+    return None, None, WacStatus.UNINITIALIZED.value, None, None
+
+
 async def apply_stock_movement(
     session: AsyncSession,
     *,
@@ -132,7 +224,7 @@ async def apply_stock_movement(
     actor_membership_id: UUID | None = None,
     occurred_at: datetime | None = None,
 ) -> InvStockLedger:
-    """Update a locked balance row and append one immutable stock ledger row."""
+    """Update a locked balance row, compute WAC, and append one immutable stock ledger row."""
     delta_q = quantize_qty(quantity_delta)
     if delta_q == Decimal("0.0000"):
         raise unprocessable_entity("Movement quantity_delta cannot be zero.")
@@ -147,8 +239,24 @@ async def apply_stock_movement(
                 f"'{warehouse.code}': available {available}, requested {requested}."
             )
 
+    next_wac, next_curr, next_status, ledger_cost, ledger_curr = compute_next_wac_state(
+        old_on_hand=balance.on_hand_qty,
+        old_wac=balance.wac_unit_cost,
+        old_currency=balance.cost_currency,
+        old_status=balance.wac_status,
+        movement_type=movement_type,
+        quantity_delta=delta_q,
+        unit_cost=unit_cost,
+        currency=currency,
+        warehouse_code=warehouse.code,
+        product_sku=product.sku,
+    )
+
     ts = occurred_at or datetime.now(UTC)
     balance.on_hand_qty = new_on_hand
+    balance.wac_unit_cost = next_wac
+    balance.cost_currency = next_curr
+    balance.wac_status = next_status
     balance.last_movement_at = ts
     balance.updated_at = ts
     balance.version += 1
@@ -160,8 +268,8 @@ async def apply_stock_movement(
         movement_type=movement_type.value,
         quantity_delta=delta_q,
         balance_after=new_on_hand,
-        unit_cost=quantize_cost(unit_cost) if unit_cost is not None else None,
-        currency=currency,
+        unit_cost=ledger_cost,
+        currency=ledger_curr,
         reference_type=reference_type.value,
         reference_id=reference_id,
         reference_number=reference_number,

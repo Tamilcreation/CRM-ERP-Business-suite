@@ -25,6 +25,7 @@ from app.modules.inventory.models import (
     StockMovementType,
     StockReferenceType,
     TransferStatus,
+    WacStatus,
 )
 from app.modules.inventory.numbering import allocate_inventory_document_number
 from app.modules.inventory.schemas import (
@@ -102,6 +103,8 @@ async def _load_transfer_detail(
                 unit_of_measure=prod.unit_of_measure,
                 line_number=ln.line_number,
                 quantity=ln.quantity,
+                unit_cost=ln.unit_cost,
+                currency=ln.currency,
             )
             for ln, prod in line_rows
         ],
@@ -485,15 +488,22 @@ async def dispatch_transfer(
 
     now = datetime.now(UTC)
     for ln in lines:
+        src_bal = balances[(src_wh.id, ln.product_id)]
+        snap_cost = src_bal.wac_unit_cost if src_bal.wac_status == WacStatus.VALID.value else None
+        snap_curr = src_bal.cost_currency if snap_cost is not None else None
+        ln.unit_cost = snap_cost
+        ln.currency = snap_curr
         await apply_stock_movement(
             session,
             tenant_id=tenant_id,
-            balance=balances[(src_wh.id, ln.product_id)],
+            balance=src_bal,
             warehouse=src_wh,
             product=products[ln.product_id],
             movement_type=StockMovementType.TRANSFER_OUT,
             quantity_delta=-ln.quantity,
             allow_negative_stock=allow_negative,
+            unit_cost=snap_cost,
+            currency=snap_curr,
             reference_type=StockReferenceType.TRANSFER,
             reference_id=trf.id,
             reference_number=trf.transfer_number,
@@ -610,6 +620,8 @@ async def receive_transfer(
             movement_type=StockMovementType.TRANSFER_IN,
             quantity_delta=ln.quantity,
             allow_negative_stock=allow_negative,
+            unit_cost=ln.unit_cost,
+            currency=ln.currency,
             reference_type=StockReferenceType.TRANSFER,
             reference_id=trf.id,
             reference_number=trf.transfer_number,
@@ -709,6 +721,8 @@ async def cancel_transfer(
                 movement_type=StockMovementType.ADJUSTMENT_IN,
                 quantity_delta=ln.quantity,
                 allow_negative_stock=allow_negative,
+                unit_cost=ln.unit_cost,
+                currency=ln.currency,
                 reference_type=StockReferenceType.TRANSFER,
                 reference_id=trf.id,
                 reference_number=trf.transfer_number,
