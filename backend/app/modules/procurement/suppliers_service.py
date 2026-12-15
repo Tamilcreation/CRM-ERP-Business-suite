@@ -32,7 +32,7 @@ from app.modules.procurement.models import (
 )
 from app.modules.procurement.schemas import SupplierCreate, SupplierRead, SupplierUpdate
 from fastapi import Request, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,8 +43,11 @@ def _supplier_filtered_query(
     is_active: bool | None = None,
     currency: str | None = None,
     q: str | None = None,
-):
-    filters = [ProcSupplier.tenant_id == tenant_id, ProcSupplier.deleted_at.is_(None)]
+) -> list[ColumnElement[bool]]:
+    filters: list[ColumnElement[bool]] = [
+        ProcSupplier.tenant_id == tenant_id,
+        ProcSupplier.deleted_at.is_(None),
+    ]
     if is_active is not None:
         filters.append(ProcSupplier.is_active.is_(is_active))
     if currency:
