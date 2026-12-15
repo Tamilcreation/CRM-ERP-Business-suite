@@ -38,14 +38,22 @@ async def test_root_health_probe_returns_ok(async_client: AsyncClient) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("report_present", "sales_present", "inventory_present", "discovery_ok", "debug_mode"),
+    (
+        "report_present",
+        "sales_present",
+        "inventory_present",
+        "procurement_present",
+        "discovery_ok",
+        "debug_mode",
+    ),
     [
-        (True, True, True, True, False),
-        (False, True, True, True, False),
-        (True, False, True, True, False),
-        (True, True, False, True, False),
-        (True, True, True, False, True),
-        (True, True, True, False, False),
+        (True, True, True, True, True, False),
+        (False, True, True, True, True, False),
+        (True, False, True, True, True, False),
+        (True, True, False, True, True, False),
+        (True, True, True, False, True, False),
+        (True, True, True, True, False, True),
+        (True, True, True, True, False, False),
     ],
 )
 async def test_readiness_probe_checks_permission_catalogs(
@@ -54,6 +62,7 @@ async def test_readiness_probe_checks_permission_catalogs(
     report_present: bool,
     sales_present: bool,
     inventory_present: bool,
+    procurement_present: bool,
     discovery_ok: bool,
     debug_mode: bool,
 ) -> None:
@@ -77,6 +86,12 @@ async def test_readiness_probe_checks_permission_catalogs(
             "ok" if inventory_present else "Required inventory permissions missing.",
         )
 
+    async def mock_procurement_catalog() -> tuple[bool, str]:
+        return (
+            procurement_present,
+            "ok" if procurement_present else "Required procurement permissions missing.",
+        )
+
     async def mock_discovery() -> tuple[bool, bool, bool, str]:
         if discovery_ok:
             return True, True, True, "configured=true, reachable=true"
@@ -89,13 +104,20 @@ async def test_readiness_probe_checks_permission_catalogs(
     monkeypatch.setattr(
         health_module, "check_inventory_permission_catalog", mock_inventory_catalog
     )
+    monkeypatch.setattr(
+        health_module, "check_procurement_permission_catalog", mock_procurement_catalog
+    )
     monkeypatch.setattr(health_module, "check_tenant_discovery_connectivity", mock_discovery)
     settings_obj = get_settings()
     monkeypatch.setattr(settings_obj, "DEBUG", debug_mode)
 
     response = await async_client.get("/api/v1/health/ready")
     all_ok = (
-        report_present and sales_present and inventory_present and (discovery_ok or debug_mode)
+        report_present
+        and sales_present
+        and inventory_present
+        and procurement_present
+        and (discovery_ok or debug_mode)
     )
     assert response.status_code == (200 if all_ok else 503)
     payload = response.json()
@@ -108,6 +130,9 @@ async def test_readiness_probe_checks_permission_catalogs(
     )
     assert payload["checks"]["inventory_permissions"]["status"] == (
         "ok" if inventory_present else "unavailable"
+    )
+    assert payload["checks"]["procurement_permissions"]["status"] == (
+        "ok" if procurement_present else "unavailable"
     )
     assert payload["checks"]["tenant_discovery"]["status"] == (
         "ok" if discovery_ok else "unavailable"

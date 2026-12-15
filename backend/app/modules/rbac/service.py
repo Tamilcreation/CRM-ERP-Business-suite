@@ -22,6 +22,7 @@ from app.modules.rbac.catalog import (
     INVENTORY_3A_PERMISSION_CODES,
     ORG_ADMIN_PERMISSION_CODES,
     ORG_MEMBER_PERMISSION_CODES,
+    PROCUREMENT_3B_PERMISSION_CODES,
     READ_ONLY_PERMISSION_CODES,
     SALES_2E_PERMISSION_CODES,
     SALES_MANAGER_PERMISSION_CODES,
@@ -58,6 +59,13 @@ async def inventory_permissions_present(session: AsyncSession) -> bool:
     return INVENTORY_3A_PERMISSION_CODES.issubset(codes)
 
 
+async def procurement_permissions_present(session: AsyncSession) -> bool:
+    codes = await session.scalars(
+        select(Permission.code).where(Permission.code.in_(PROCUREMENT_3B_PERMISSION_CODES))
+    )
+    return PROCUREMENT_3B_PERMISSION_CODES.issubset(codes)
+
+
 async def check_report_permission_catalog() -> tuple[bool, str]:
     try:
         async with get_session_factory()() as session:
@@ -86,6 +94,16 @@ async def check_inventory_permission_catalog() -> tuple[bool, str]:
     except SQLAlchemyError:
         return False, "Cannot read the Inventory 3A permission catalog."
     return False, "Required Inventory 3A permissions are missing."
+
+
+async def check_procurement_permission_catalog() -> tuple[bool, str]:
+    try:
+        async with get_session_factory()() as session:
+            if await procurement_permissions_present(session):
+                return True, "ok"
+    except SQLAlchemyError:
+        return False, "Cannot read the Procurement 3B permission catalog."
+    return False, "Required Procurement 3B permissions are missing."
 
 
 async def ensure_permissions_seeded(session: AsyncSession) -> dict[str, Permission]:
@@ -146,6 +164,8 @@ async def bootstrap_organization_roles(
         raise ServiceUnavailableError("Sales 2E permission catalog is unavailable.")
     if not INVENTORY_3A_PERMISSION_CODES.issubset(perm_map):
         raise ServiceUnavailableError("Inventory 3A permission catalog is unavailable.")
+    if not PROCUREMENT_3B_PERMISSION_CODES.issubset(perm_map):
+        raise ServiceUnavailableError("Procurement 3B permission catalog is unavailable.")
 
     admin_role = Role(
         tenant_id=tenant_id,
@@ -227,8 +247,9 @@ async def _sync_default_crm_roles(
     reports_only: bool = False,
     sales_only: bool = False,
     inventory_only: bool = False,
+    procurement_only: bool = False,
 ) -> dict[str, int]:
-    """Idempotently ensure default CRM/Sales/Inventory roles exist with catalog grants."""
+    """Idempotently ensure default CRM/Sales/Inventory/Procurement roles have catalog grants."""
     await set_tenant_context(session, tenant_id)
     perm_map = await ensure_permissions_seeded(session)
     if reports_only and not CRM_2D_PERMISSION_CODES.issubset(perm_map):
@@ -237,6 +258,8 @@ async def _sync_default_crm_roles(
         raise ServiceUnavailableError("Sales 2E permission catalog is unavailable.")
     if inventory_only and not INVENTORY_3A_PERMISSION_CODES.issubset(perm_map):
         raise ServiceUnavailableError("Inventory 3A permission catalog is unavailable.")
+    if procurement_only and not PROCUREMENT_3B_PERMISSION_CODES.issubset(perm_map):
+        raise ServiceUnavailableError("Procurement 3B permission catalog is unavailable.")
 
     existing_roles = {
         r.slug: r
@@ -283,6 +306,8 @@ async def _sync_default_crm_roles(
         scoped_filter = SALES_2E_PERMISSION_CODES
     elif inventory_only:
         scoped_filter = INVENTORY_3A_PERMISSION_CODES
+    elif procurement_only:
+        scoped_filter = PROCUREMENT_3B_PERMISSION_CODES
 
     for slug, name, description, codes in default_role_specs:
         role = existing_roles.get(slug)
@@ -301,6 +326,7 @@ async def _sync_default_crm_roles(
                 if code not in CRM_2D_PERMISSION_CODES
                 and code not in SALES_2E_PERMISSION_CODES
                 and code not in INVENTORY_3A_PERMISSION_CODES
+                and code not in PROCUREMENT_3B_PERMISSION_CODES
             )
         if role is None:
             role = Role(
@@ -406,6 +432,13 @@ async def backfill_organization_rbac_3a(
 ) -> dict[str, int]:
     """Grant 3A Inventory defaults on canonical system roles and provision missing roles."""
     return await _sync_default_crm_roles(session, tenant_id=tenant_id, inventory_only=True)
+
+
+async def backfill_organization_rbac_3b(
+    session: AsyncSession, *, tenant_id: UUID
+) -> dict[str, int]:
+    """Grant 3B Procurement defaults on canonical system roles and provision missing roles."""
+    return await _sync_default_crm_roles(session, tenant_id=tenant_id, procurement_only=True)
 
 
 async def get_membership_effective_permissions(

@@ -580,11 +580,194 @@ INVENTORY_3A_PERMISSIONS: tuple[PermissionSpec, ...] = (
 )
 INVENTORY_3A_PERMISSION_CODES = frozenset(spec.code for spec in INVENTORY_3A_PERMISSIONS)
 
+PROCUREMENT_3B_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "procurement:suppliers:read",
+        "procurement",
+        "suppliers",
+        "read",
+        "View tenant-wide supplier directory.",
+    ),
+    PermissionSpec(
+        "procurement:suppliers:manage",
+        "procurement",
+        "suppliers",
+        "manage",
+        "Create, update, and soft-delete suppliers.",
+    ),
+    PermissionSpec(
+        "procurement:suppliers:export",
+        "procurement",
+        "suppliers",
+        "export",
+        "Export suppliers as CSV.",
+    ),
+    PermissionSpec(
+        "procurement:requisitions:read",
+        "procurement",
+        "requisitions",
+        "read",
+        "View own purchase requisitions.",
+    ),
+    PermissionSpec(
+        "procurement:requisitions:read_all",
+        "procurement",
+        "requisitions",
+        "read_all",
+        "View all tenant purchase requisitions.",
+    ),
+    PermissionSpec(
+        "procurement:requisitions:create",
+        "procurement",
+        "requisitions",
+        "create",
+        "Create draft purchase requisitions.",
+    ),
+    PermissionSpec(
+        "procurement:requisitions:update",
+        "procurement",
+        "requisitions",
+        "update",
+        "Edit or delete draft/rejected purchase requisitions.",
+    ),
+    PermissionSpec(
+        "procurement:requisitions:submit",
+        "procurement",
+        "requisitions",
+        "submit",
+        "Submit draft purchase requisitions for approval.",
+    ),
+    PermissionSpec(
+        "procurement:requisitions:approve",
+        "procurement",
+        "requisitions",
+        "approve",
+        "Approve submitted purchase requisitions (SoD enforced).",
+    ),
+    PermissionSpec(
+        "procurement:requisitions:reject",
+        "procurement",
+        "requisitions",
+        "reject",
+        "Reject submitted purchase requisitions with a reason.",
+    ),
+    PermissionSpec(
+        "procurement:requisitions:convert",
+        "procurement",
+        "requisitions",
+        "convert",
+        "Convert approved purchase requisitions to draft purchase orders.",
+    ),
+    PermissionSpec(
+        "procurement:orders:read",
+        "procurement",
+        "orders",
+        "read",
+        "View own purchase orders.",
+    ),
+    PermissionSpec(
+        "procurement:orders:read_all",
+        "procurement",
+        "orders",
+        "read_all",
+        "View all tenant purchase orders.",
+    ),
+    PermissionSpec(
+        "procurement:orders:create",
+        "procurement",
+        "orders",
+        "create",
+        "Create draft purchase orders.",
+    ),
+    PermissionSpec(
+        "procurement:orders:update",
+        "procurement",
+        "orders",
+        "update",
+        "Edit or delete draft/cancelled purchase orders.",
+    ),
+    PermissionSpec(
+        "procurement:orders:approve",
+        "procurement",
+        "orders",
+        "approve",
+        "Approve draft purchase orders (SoD enforced).",
+    ),
+    PermissionSpec(
+        "procurement:orders:send",
+        "procurement",
+        "orders",
+        "send",
+        "Mark approved purchase orders as sent to supplier.",
+    ),
+    PermissionSpec(
+        "procurement:orders:cancel",
+        "procurement",
+        "orders",
+        "cancel",
+        "Cancel unreceived purchase orders.",
+    ),
+    PermissionSpec(
+        "procurement:orders:close",
+        "procurement",
+        "orders",
+        "close",
+        "Close partially received or service-only purchase orders.",
+    ),
+    PermissionSpec(
+        "procurement:orders:export",
+        "procurement",
+        "orders",
+        "export",
+        "Export purchase orders as CSV.",
+    ),
+    PermissionSpec(
+        "procurement:receipts:read",
+        "procurement",
+        "receipts",
+        "read",
+        "View goods receipt notes and return-to-supplier reversals.",
+    ),
+    PermissionSpec(
+        "procurement:receipts:create",
+        "procurement",
+        "receipts",
+        "create",
+        "Create, edit, and delete draft goods receipt notes.",
+    ),
+    PermissionSpec(
+        "procurement:receipts:post",
+        "procurement",
+        "receipts",
+        "post",
+        "Post draft goods receipt notes into 3A inventory.",
+    ),
+    PermissionSpec(
+        "procurement:receipts:reverse",
+        "procurement",
+        "receipts",
+        "reverse",
+        "Reverse posted goods receipt notes via Return-to-Supplier.",
+    ),
+    PermissionSpec(
+        "procurement:receipts:export",
+        "procurement",
+        "receipts",
+        "export",
+        "Export goods receipt notes as CSV.",
+    ),
+)
+PROCUREMENT_3B_PERMISSION_CODES = frozenset(spec.code for spec in PROCUREMENT_3B_PERMISSIONS)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
 ALL_PERMISSIONS = (
-    PRE_REPORT_PERMISSIONS + CRM_2D_PERMISSIONS + SALES_2E_PERMISSIONS + INVENTORY_3A_PERMISSIONS
+    PRE_REPORT_PERMISSIONS
+    + CRM_2D_PERMISSIONS
+    + SALES_2E_PERMISSIONS
+    + INVENTORY_3A_PERMISSIONS
+    + PROCUREMENT_3B_PERMISSIONS
 )
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
@@ -649,6 +832,7 @@ SALES_MANAGER_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + 
     "crm:notes:delete",
     *tuple(spec.code for spec in SALES_2E_PERMISSIONS),
     *tuple(spec.code for spec in INVENTORY_3A_PERMISSIONS),
+    *tuple(spec.code for spec in PROCUREMENT_3B_PERMISSIONS),
 )
 
 SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -689,6 +873,10 @@ SALES_REP_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "inventory:warehouses:read",
     "inventory:stock:read",
     "inventory:reservations:read",
+    "procurement:requisitions:read",
+    "procurement:requisitions:create",
+    "procurement:requisitions:update",
+    "procurement:requisitions:submit",
 )
 
 READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
@@ -715,4 +903,10 @@ READ_ONLY_PERMISSION_CODES: tuple[str, ...] = ORG_MEMBER_PERMISSION_CODES + (
     "inventory:stock:read",
     "inventory:transfers:read",
     "inventory:reservations:read",
+    "procurement:suppliers:read",
+    "procurement:requisitions:read",
+    "procurement:requisitions:read_all",
+    "procurement:orders:read",
+    "procurement:orders:read_all",
+    "procurement:receipts:read",
 )
