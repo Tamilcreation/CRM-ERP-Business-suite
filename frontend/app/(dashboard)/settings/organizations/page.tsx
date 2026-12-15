@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, GitBranch, Plus } from "lucide-react";
+import { AlertTriangle, Building2, GitBranch, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -21,6 +21,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AUTH_QUERY_KEY, useAuth } from "@/hooks/use-auth";
+import {
+  useOrganizationSettings,
+  useUpdateOrganizationSettings,
+} from "@/hooks/use-inventory";
 import { ApiClientError } from "@/services/api-client";
 import { createBranch, createOrganization, listBranches } from "@/services/platform";
 import { toast } from "@/stores/toast-store";
@@ -42,12 +46,15 @@ export default function OrganizationsSettingsPage() {
 
   const canReadBranches = hasPermission("organizations:branches:read");
   const canManageBranches = hasPermission("organizations:branches:manage");
+  const canManageOrgSettings = hasPermission("organizations:settings:update");
 
   const branchesQuery = useQuery({
     queryKey: ["organizations", "branches", context?.active_organization?.id],
     queryFn: listBranches,
     enabled: Boolean(context?.active_organization?.id && canReadBranches),
   });
+  const orgSettingsQuery = useOrganizationSettings(canManageOrgSettings);
+  const updateOrgSettingsMutation = useUpdateOrganizationSettings();
 
   const createOrgMutation = useMutation({
     mutationFn: createOrganization,
@@ -102,6 +109,28 @@ export default function OrganizationsSettingsPage() {
       code: branchCode,
       name: branchName,
     });
+  }
+
+  async function handleToggleAllowNegativeStock() {
+    if (!orgSettingsQuery.data) return;
+    setErrorMessage(null);
+    const nextValue = !orgSettingsQuery.data.allow_negative_stock;
+    try {
+      await updateOrgSettingsMutation.mutateAsync({
+        allow_negative_stock: nextValue,
+      });
+      const message = nextValue
+        ? "Allowed negative stock balances."
+        : "Disabled negative stock balances; short orders are now blocked.";
+      setStatusMessage(message);
+      toast({ title: message, variant: "success" });
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to update organization inventory policy."
+      );
+    }
   }
 
   return (
@@ -328,6 +357,99 @@ export default function OrganizationsSettingsPage() {
                   <span>Add Branch</span>
                 </Button>
               </form>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {context?.active_organization && canManageOrgSettings ? (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle>
+                  Inventory Policy ({context.active_organization.name})
+                </CardTitle>
+                <CardDescription>
+                  Organization-wide fulfillment and stock reservation enforcement rules.
+                </CardDescription>
+              </div>
+              {orgSettingsQuery.data ? (
+                <Badge
+                  variant={
+                    orgSettingsQuery.data.allow_negative_stock
+                      ? "warning"
+                      : "success"
+                  }
+                >
+                  {orgSettingsQuery.data.allow_negative_stock
+                    ? "Negative stock allowed"
+                    : "Strict stock check"}
+                </Badge>
+              ) : null}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div
+              role="note"
+              className="flex items-start gap-2.5 rounded-lg border border-danger-border bg-danger-subtle p-3.5 text-sm text-danger-subtle-foreground"
+            >
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
+              <p>
+                <strong>Warning:</strong> Enabling{" "}
+                <code>allow_negative_stock</code> permits confirming sales orders
+                and posting stock reductions even when warehouse available
+                quantity is zero or short, which can oversell inventory and produce
+                negative balances. Turn this off once opening stock is loaded.
+              </p>
+            </div>
+
+            {orgSettingsQuery.isLoading ? (
+              <Skeleton className="h-12 w-full" />
+            ) : orgSettingsQuery.isError ? (
+              <ErrorState
+                title=""
+                message={
+                  orgSettingsQuery.error instanceof Error
+                    ? orgSettingsQuery.error.message
+                    : "Unable to load organization settings."
+                }
+                onRetry={() => void orgSettingsQuery.refetch()}
+                retryLabel="Retry"
+              />
+            ) : orgSettingsQuery.data ? (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface-subtle p-4">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-sm font-medium text-foreground">
+                    Allow negative stock
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    When disabled, order confirmation rejects with HTTP 409 and lists
+                    the short products.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  role="switch"
+                  aria-checked={orgSettingsQuery.data.allow_negative_stock}
+                  variant={
+                    orgSettingsQuery.data.allow_negative_stock
+                      ? "danger"
+                      : "outline"
+                  }
+                  disabled={updateOrgSettingsMutation.isPending}
+                  onClick={() => void handleToggleAllowNegativeStock()}
+                >
+                  {updateOrgSettingsMutation.isPending
+                    ? "Updating..."
+                    : orgSettingsQuery.data.allow_negative_stock
+                      ? "Disable negative stock"
+                      : "Enable negative stock"}
+                </Button>
+              </div>
             ) : null}
           </CardContent>
         </Card>

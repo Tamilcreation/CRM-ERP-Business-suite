@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowLeft,
+  BookmarkCheck,
   CheckCircle2,
   FileCheck2,
   Lock,
@@ -10,11 +10,17 @@ import {
   ReceiptText,
   Trash2,
   XCircle,
+  ArrowLeft,
 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import {
+  INVENTORY_PERMS,
+  InventoryFeedback,
+  InventoryStatusBadge,
+} from "@/components/inventory/inventory-helpers";
 import { PageHeader } from "@/components/layout/page-header";
 import { DocumentLineModal } from "@/components/sales/document-line-modal";
 import {
@@ -39,9 +45,11 @@ import {
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Label } from "@/components/ui/label";
-import { ConfirmDialog } from "@/components/ui/modal";
+import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
+import { useStockReservations, useWarehouses } from "@/hooks/use-inventory";
 import {
   useAddSalesOrderLine,
   useCancelSalesOrder,
@@ -53,7 +61,9 @@ import {
   useUpdateSalesOrder,
   useUpdateSalesOrderLine,
 } from "@/hooks/use-sales";
+import { parseInventoryShortages } from "@/services/inventory";
 import { toast } from "@/stores/toast-store";
+import type { StockReservation } from "@/types/inventory";
 import {
   SALES_LIMITS,
   type SalesOrderInvoiceHandoff,
@@ -71,9 +81,19 @@ function SalesOrderDetailContent() {
   const canCancel = hasPermission(SALES_PERMS.ORDERS_CANCEL);
   const canHandoffInvoice = hasPermission(SALES_PERMS.ORDERS_HANDOFF_INVOICE);
   const canDelete = hasPermission(SALES_PERMS.ORDERS_DELETE);
+  const canReadWarehouses = hasPermission(INVENTORY_PERMS.WAREHOUSES_READ);
+  const canReadReservations = hasPermission(INVENTORY_PERMS.RESERVATIONS_READ);
 
   const orderQuery = useSalesOrder(orderId, Boolean(orderId));
   const order = orderQuery.data;
+  const warehousesQuery = useWarehouses(
+    { is_active: true, limit: 100 },
+    canReadWarehouses && canConfirm && order?.status === "draft"
+  );
+  const reservationsQuery = useStockReservations(
+    { order_id: orderId, limit: 100 },
+    canReadReservations && Boolean(orderId)
+  );
 
   const updateOrder = useUpdateSalesOrder(orderId);
   const addLine = useAddSalesOrderLine(orderId);
@@ -92,11 +112,19 @@ function SalesOrderDetailContent() {
   const [editingLine, setEditingLine] = useState<SalesOrderLine | null>(null);
   const [removeLineTarget, setRemoveLineTarget] = useState<SalesOrderLine | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmWarehouseId, setConfirmWarehouseId] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editNotes, setEditNotes] = useState<string | null>(null);
   const [handoffSnapshot, setHandoffSnapshot] =
     useState<SalesOrderInvoiceHandoff | null>(null);
+
+  const warehouses = warehousesQuery.data?.items ?? [];
+  const defaultWarehouse =
+    warehouses.find((wh) => wh.is_default) ?? warehouses[0] ?? null;
+  const selectedWarehouseId =
+    confirmWarehouseId !== null ? confirmWarehouseId : (defaultWarehouse?.id ?? "");
+  const reservations = reservationsQuery.data?.items ?? [];
 
   const isDraft = order?.status === "draft";
   const isConfirmed = order?.status === "confirmed";
@@ -108,7 +136,13 @@ function SalesOrderDetailContent() {
   function reload() {
     setActionError(null);
     setEditNotes(null);
+    setConfirmWarehouseId(null);
+    setConfirmOpen(false);
+    setCancelOpen(false);
     void orderQuery.refetch();
+    if (canReadReservations && orderId) {
+      void reservationsQuery.refetch();
+    }
   }
 
   async function handleSaveHeader(event: FormEvent) {
@@ -135,7 +169,10 @@ function SalesOrderDetailContent() {
     try {
       const confirmed = await confirmKey.runOnce((key) =>
         confirmMutation.mutateAsync({
-          payload: { expected_version: order.version },
+          payload: {
+            expected_version: order.version,
+            ...(selectedWarehouseId ? { warehouse_id: selectedWarehouseId } : {}),
+          },
           idempotencyKey: key,
         })
       );
@@ -391,7 +428,11 @@ function SalesOrderDetailContent() {
         }
       />
 
-      <SalesFeedback error={actionError ?? orderQuery.error} onReload={reload} />
+      {parseInventoryShortages(actionError) ? (
+        <InventoryFeedback error={actionError} onReload={reload} />
+      ) : (
+        <SalesFeedback error={actionError ?? orderQuery.error} onReload={reload} />
+      )}
 
       {orderQuery.isLoading ? (
         <div className="space-y-4">
@@ -598,6 +639,97 @@ function SalesOrderDetailContent() {
             </CardContent>
           </Card>
 
+          {canReadReservations ? (
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <BookmarkCheck
+                      className="h-4 w-4 text-primary"
+                      aria-hidden="true"
+                    />
+                    <CardTitle>Inventory reservations</CardTitle>
+                  </div>
+                  <Badge variant="outline">{reservations.length}</Badge>
+                </div>
+                <CardDescription>
+                  Stock reserved for stockable goods upon order confirmation.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <DataTable
+                  ariaLabel="Order stock reservations"
+                  columns={
+                    [
+                      {
+                        key: "warehouse_code",
+                        header: "Warehouse",
+                        cell: (row) => (
+                          <span className="font-mono text-xs font-medium text-foreground">
+                            {row.warehouse_code}
+                          </span>
+                        ),
+                      },
+                      {
+                        key: "sku",
+                        header: "Product",
+                        cell: (row) => (
+                          <div className="min-w-0">
+                            <p className="font-mono text-xs font-medium text-foreground">
+                              {row.sku}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {row.product_name}
+                            </p>
+                          </div>
+                        ),
+                      },
+                      {
+                        key: "reserved_qty",
+                        header: "Reserved Qty",
+                        align: "right",
+                        cell: (row) => (
+                          <span className="font-medium tabular-nums">
+                            {row.reserved_qty}
+                          </span>
+                        ),
+                      },
+                      {
+                        key: "status",
+                        header: "Status",
+                        cell: (row) => (
+                          <InventoryStatusBadge status={row.status} />
+                        ),
+                      },
+                      {
+                        key: "released_reason",
+                        header: "Release Reason",
+                        cell: (row) => (
+                          <span className="text-xs text-muted-foreground">
+                            {row.released_reason ?? "—"}
+                          </span>
+                        ),
+                      },
+                    ] as DataTableColumn<StockReservation>[]
+                  }
+                  rows={reservations}
+                  rowKey={(row) => row.id}
+                  loading={reservationsQuery.isLoading}
+                  emptyState={
+                    <EmptyState
+                      title="No stock reservations"
+                      description={
+                        isConfirmed
+                          ? "Orders confirmed before inventory tracking or service-only orders carry no reservations."
+                          : "Confirming this order reserves available stock for good items."
+                      }
+                    />
+                  }
+                />
+              </CardContent>
+            </Card>
+          ) : null}
+
           {lineModalOpen ? (
             <DocumentLineModal
               key={editingLine?.id ?? "new-order-line"}
@@ -671,15 +803,60 @@ function SalesOrderDetailContent() {
             loading={deleteLine.isPending}
           />
 
-          <ConfirmDialog
+          <Modal
             open={confirmOpen}
             onClose={() => setConfirmOpen(false)}
-            onConfirm={() => void handleConfirmOrder()}
             title="Confirm sales order"
-            description={`Confirm ${order.order_number}? Confirmed sales orders lock commercial lines and move readiness for invoicing and fulfillment.`}
-            confirmLabel="Confirm order"
-            loading={confirmMutation.isPending}
-          />
+            description={`Confirm ${order.order_number}? Confirmed sales orders lock commercial lines and reserve available goods stock.`}
+            className="max-w-md"
+            footer={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setConfirmOpen(false)}
+                  disabled={confirmMutation.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => void handleConfirmOrder()}
+                  disabled={confirmMutation.isPending}
+                >
+                  Confirm order
+                </Button>
+              </>
+            }
+          >
+            {canReadWarehouses && warehouses.length > 0 ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="confirm-warehouse-select">
+                  Reservation warehouse
+                </Label>
+                <Select
+                  id="confirm-warehouse-select"
+                  value={selectedWarehouseId}
+                  onChange={(e) => setConfirmWarehouseId(e.target.value)}
+                >
+                  {warehouses.map((wh) => (
+                    <option key={wh.id} value={wh.id}>
+                      {wh.code} — {wh.name}
+                      {wh.is_default ? " (Default)" : ""}
+                    </option>
+                  ))}
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  The organization default warehouse is preselected when available.
+                </p>
+              </div>
+            ) : (
+              <p className="type-body text-muted-foreground">
+                The organization&apos;s default warehouse will be used for any stockable items.
+              </p>
+            )}
+          </Modal>
 
           <ConfirmDialog
             open={cancelOpen}
