@@ -588,3 +588,121 @@ async def test_transfer_preserves_dispatch_time_cost_through_receive_and_cancel(
     main_bal = next(b for b in balances_after if b["warehouse_id"] == main_id)
     assert main_bal["on_hand_qty"] == "20.0000"
     assert main_bal["wac_unit_cost"] == "24.0000"
+
+
+@pytest.mark.asyncio
+async def test_post_adjustment_same_timestamp_does_not_expire_updated_at(
+    crm_client, crm_offline_redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same-microsecond balance creation and movement flush must not expire updated_at."""
+    admin, _factory = crm_client
+    await _register_and_login(
+        admin, email="adj-same-ts@inv.example.com", full_name="Same Ts Admin"
+    )
+    org = await admin.post(
+        "/api/v1/organizations",
+        json={"name": "Same Ts Org", "slug": "same-ts-org"},
+        headers=_csrf(admin),
+    )
+    assert org.status_code == 201, org.text
+    whs = (await admin.get("/api/v1/inventory/warehouses")).json()["items"]
+    main_id = whs[0]["id"]
+    prod = (
+        await admin.post(
+            "/api/v1/sales/products",
+            json={
+                "sku": "TS-LOCK-1",
+                "name": "Same Timestamp Item",
+                "product_type": "good",
+                "unit_of_measure": "EA",
+                "currency": "USD",
+                "default_unit_price": "10.00",
+                "is_active": True,
+            },
+            headers=_csrf(admin),
+        )
+    ).json()
+
+    fixed_now = datetime(2026, 12, 17, 16, 37, 10, 702930, tzinfo=UTC)
+
+    class _FrozenDateTime:
+        @classmethod
+        def now(cls, tz=None):  # type: ignore[no-untyped-def]
+            return fixed_now if tz is not None else fixed_now.replace(tzinfo=None)
+
+    monkeypatch.setattr("app.modules.inventory.stock_service.datetime", _FrozenDateTime)
+
+    hdrs = _csrf(admin)
+    hdrs["Idempotency-Key"] = str(uuid4())
+    resp = await admin.post(
+        "/api/v1/inventory/adjustments",
+        json={
+            "warehouse_id": main_id,
+            "product_id": prod["id"],
+            "movement_type": "opening_balance",
+            "quantity": "4.0000",
+            "unit_cost": "10.0000",
+            "currency": "USD",
+            "reason": "Same microsecond opening",
+        },
+        headers=hdrs,
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["balance"]["wac_unit_cost"] == "10.0000"
+
+    # Test same-session repeated movement at identical UTC timestamp
+    from uuid import UUID
+
+    from app.modules.inventory.stock_service import _to_balance_read
+    from sqlalchemy import inspect as sa_inspect
+
+    wh_uuid = UUID(main_id)
+    prod_uuid = UUID(prod["id"])
+    async with _factory() as db:
+        bal = (
+            await db.execute(
+                select(InvStockBalance).where(
+                    InvStockBalance.warehouse_id == wh_uuid,
+                    InvStockBalance.product_id == prod_uuid,
+                )
+            )
+        ).scalar_one()
+        wh = (await db.execute(select(InvWarehouse).where(InvWarehouse.id == wh_uuid))).scalar_one()
+        pr = (
+            await db.execute(select(SalesProduct).where(SalesProduct.id == prod_uuid))
+        ).scalar_one()
+        bal.updated_at = fixed_now
+        await apply_stock_movement(
+            db,
+            tenant_id=bal.tenant_id,
+            balance=bal,
+            warehouse=wh,
+            product=pr,
+            movement_type=StockMovementType.ADJUSTMENT_IN,
+            quantity_delta=Decimal("1.0000"),
+            allow_negative_stock=False,
+            unit_cost=Decimal("10.0000"),
+            currency="USD",
+            reference_type=StockReferenceType.ADJUSTMENT,
+            reference_number="ADJ-TS-1",
+            occurred_at=fixed_now,
+        )
+        # Second movement in the same microsecond (bal.updated_at is clean == fixed_now)
+        await apply_stock_movement(
+            db,
+            tenant_id=bal.tenant_id,
+            balance=bal,
+            warehouse=wh,
+            product=pr,
+            movement_type=StockMovementType.ADJUSTMENT_IN,
+            quantity_delta=Decimal("1.0000"),
+            allow_negative_stock=False,
+            unit_cost=Decimal("10.0000"),
+            currency="USD",
+            reference_type=StockReferenceType.ADJUSTMENT,
+            reference_number="ADJ-TS-2",
+            occurred_at=fixed_now,
+        )
+        assert "updated_at" not in sa_inspect(bal).expired_attributes
+        read_dto = _to_balance_read(bal, wh, pr)
+        assert read_dto.updated_at is not None

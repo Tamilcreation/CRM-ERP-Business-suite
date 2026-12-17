@@ -281,6 +281,7 @@ async def apply_stock_movement(
     )
     session.add(ledger)
     await session.flush()
+    await session.refresh(balance, attribute_names=["updated_at"])
     return ledger
 
 
