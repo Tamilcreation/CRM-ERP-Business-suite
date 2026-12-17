@@ -772,7 +772,9 @@ describe("Phase 3A Inventory UI, RBAC gating, concurrency & shortage table", () 
       "organizations:settings:read",
       "organizations:settings:update",
     ]);
-    const toggle = await screen.findByRole("switch");
+    const toggle = await screen.findByRole("switch", {
+      name: /negative stock/i,
+    });
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(screen.getByText(/oversell inventory/i)).toBeInTheDocument();
 

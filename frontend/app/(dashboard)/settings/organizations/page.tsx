@@ -517,17 +517,17 @@ export default function OrganizationsSettingsPage() {
                 </CardDescription>
               </div>
               {orgSettingsQuery.data ? (
-                <Badge
-                  variant={
-                    orgSettingsQuery.data.allow_self_approval_procurement
-                      ? "warning"
-                      : "success"
-                  }
-                >
-                  {orgSettingsQuery.data.allow_self_approval_procurement
-                    ? "Self-approval allowed"
-                    : "Segregation enforced"}
-                </Badge>
+                  <Badge
+                    variant={
+                      orgSettingsQuery.data.allow_self_approval_procurement
+                        ? "warning"
+                        : "success"
+                    }
+                  >
+                    {orgSettingsQuery.data.allow_self_approval_procurement
+                      ? "Self-approval allowed"
+                      : "Segregation enforced"}
+                  </Badge>
               ) : null}
             </div>
           </CardHeader>
@@ -583,10 +583,11 @@ export default function OrganizationsSettingsPage() {
                       min="0"
                       max="100"
                       step="0.01"
-                      value={
-                        toleranceDraft ??
-                        orgSettingsQuery.data.default_over_receipt_tolerance_pct
-                      }
+                    value={
+                      toleranceDraft ??
+                      orgSettingsQuery.data.default_over_receipt_tolerance_pct ??
+                      "0.00"
+                    }
                       onChange={(e) => setToleranceDraft(e.target.value)}
                       className="w-28"
                       required
@@ -613,9 +614,9 @@ export default function OrganizationsSettingsPage() {
                   <Button
                     type="button"
                     role="switch"
-                    aria-checked={
+                    aria-checked={Boolean(
                       orgSettingsQuery.data.allow_self_approval_procurement
-                    }
+                    )}
                     variant={
                       orgSettingsQuery.data.allow_self_approval_procurement
                         ? "danger"
