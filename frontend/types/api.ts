@@ -97,17 +97,21 @@ export interface OrganizationSetting {
   feature_flags: Record<string, unknown>;
   security_settings: Record<string, unknown>;
   allow_negative_stock: boolean;
+  allow_self_approval_procurement: boolean;
+  default_over_receipt_tolerance_pct: string;
   updated_at: string;
 }
 
 export interface OrganizationSettingUpdatePayload {
-  default_currency?: string;
-  timezone?: string;
-  locale?: string;
-  date_format?: string;
-  feature_flags?: Record<string, unknown>;
-  security_settings?: Record<string, unknown>;
-  allow_negative_stock?: boolean;
+  default_currency?: string | null;
+  timezone?: string | null;
+  locale?: string | null;
+  date_format?: string | null;
+  feature_flags?: Record<string, unknown> | null;
+  security_settings?: Record<string, unknown> | null;
+  allow_negative_stock?: boolean | null;
+  allow_self_approval_procurement?: boolean | null;
+  default_over_receipt_tolerance_pct?: string | number | null;
 }
 
 export interface AuthContextResponse {
