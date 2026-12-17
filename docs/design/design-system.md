@@ -117,6 +117,12 @@ Uses the configured application font stack with numeric alignment where financia
 - Shared Sales helpers (`components/sales/sales-helpers.tsx`, `sales-route-guard.tsx`, `document-line-modal.tsx`, `bulk-reassign-modal.tsx`): exact decimal string formatting (`formatMoney`) and integer-scaled `BigInt` line previews (`computeDecimalLineTotal`), strict per-currency summary grouping (`groupTotalsByCurrency`, never summing across currencies), R1 semantic status `Badge` mappings (`SalesStatusBadge`), exact API error rendering with `409` `Reload` (`SalesFeedback`), and `sales:quotations:override_price` gating on manual unit price overrides.
 - Accepted quotations, confirmed sales orders, and manual `Amount`/`Currency` inputs on deals with active lines lock clearly in the UI.
 
+### Procurement Workflows (3B)
+
+- Suppliers, Purchase Requisitions, Purchase Orders, and Goods Receipts (`/procurement/suppliers/**`, `/procurement/requisitions/**`, `/procurement/orders/**`, `/procurement/receipts/**`) plus the Organization Settings `"Procurement Policy"` card (`/settings/organizations`) reuse the R1/R2 primitives, semantic status `Badge` mappings (`ProcurementStatusBadge`), `Idempotency-Key` `useIdempotencyIntent/runOnce` guards, `expected_version` `409` `Reload` edit-state resets (`ProcurementFeedback`), `ProcurementRouteGuard`, and `44 px` mobile controls with zero new CSS tokens.
+- Shared Procurement helpers (`components/procurement/procurement-helpers.tsx`): `{currency} {amount}` formatting via `formatMoney` with strict per-currency summary grouping (`groupTotalsByCurrency`), explicit `"Service — Not receivable"` badges on service lines inside POs and GRN modals, inline per-SKU over-receipt `409` alerts inside GRN creation, explicit `403` Segregation of Duties guidance when self-approval is disabled, and immutable posted GRN banners alongside inline Return-to-Supplier (`RTS`) commercial vs valuation cost breakdowns.
+- Live Chromium QA across Light/Dark themes and `1920`, `1440`, `1280`, and `390 px` viewports (`40/40` checks) verified zero horizontal overflow, clean modal legibility, and `>= 44 px` interactive controls ([Phase 3B Live QA Report](../qa/phase3b-live-qa-report.md)).
+
 ## 5. Usage Rules
 
 1. Never use raw hex colors inside components; add or reuse a semantic token in `styles/tokens.css`.
