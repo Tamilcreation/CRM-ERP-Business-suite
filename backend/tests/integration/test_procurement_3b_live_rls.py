@@ -504,13 +504,13 @@ async def test_live_3b_hidden_record_404_matrix_sod_and_delete_lock_safety(
                     assert r_real.status_code == 404
                     assert r_fake.status_code == 404
 
-            # Concurrent delete_product / delete_warehouse vs create PO -> zero deadlocks (no 500)
-            p_del = (
+            # Concurrent delete_product & delete_warehouse vs PO & PR create
+            p_del_po = (
                 await c1.post(
                     "/api/v1/sales/products",
                     json={
-                        "sku": f"DEL-{uuid4().hex[:5]}",
-                        "name": "Race Delete Product",
+                        "sku": f"DELPO-{uuid4().hex[:5]}",
+                        "name": "Race Delete Product PO",
                         "product_type": "good",
                         "default_unit_price": "5.00",
                         "currency": "USD",
@@ -518,31 +518,111 @@ async def test_live_3b_hidden_record_404_matrix_sod_and_delete_lock_safety(
                     headers=csrf(c1),
                 )
             ).json()["id"]
-            wh_del = (
+            wh_del_po = (
                 await c1.post(
                     "/api/v1/inventory/warehouses",
-                    json={"code": f"WD{uuid4().hex[:4]}", "name": "Race Delete WH"},
+                    json={"code": f"WPO{uuid4().hex[:4]}", "name": "Race Delete WH PO"},
+                    headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+                )
+            ).json()["id"]
+            p_del_pr = (
+                await c1.post(
+                    "/api/v1/sales/products",
+                    json={
+                        "sku": f"DELPR-{uuid4().hex[:5]}",
+                        "name": "Race Delete Product PR",
+                        "product_type": "good",
+                        "default_unit_price": "5.00",
+                        "currency": "USD",
+                    },
+                    headers=csrf(c1),
+                )
+            ).json()["id"]
+            wh_del_pr = (
+                await c1.post(
+                    "/api/v1/inventory/warehouses",
+                    json={"code": f"WPR{uuid4().hex[:4]}", "name": "Race Delete WH PR"},
                     headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
                 )
             ).json()["id"]
 
-            del_prod_res, po_race_res = await asyncio.gather(
-                c1.delete(f"/api/v1/sales/products/{p_del}", headers=csrf(c1)),
+            del_prod_po, po_race_prod = await asyncio.gather(
+                c1.delete(f"/api/v1/sales/products/{p_del_po}", headers=csrf(c1)),
                 lim_client.post(
                     "/api/v1/procurement/orders",
                     json={
                         "supplier_id": sup_id,
-                        "warehouse_id": wh_del,
+                        "warehouse_id": wh_id,
                         "lines": [
-                            {"product_id": p_del, "quantity": "1.0000", "unit_cost": "5.0000"}
+                            {"product_id": p_del_po, "quantity": "1.0000", "unit_cost": "5.0000"}
                         ],
                     },
                     headers={**csrf(lim_client), "Idempotency-Key": str(uuid4())},
                 ),
             )
-            assert del_prod_res.status_code in (204, 409)
-            assert po_race_res.status_code in (201, 404, 409)
-            assert del_prod_res.status_code != 500 and po_race_res.status_code != 500
+            assert del_prod_po.status_code in (204, 409)
+            assert po_race_prod.status_code in (201, 404, 409)
+            assert not (del_prod_po.status_code == 204 and po_race_prod.status_code == 201)
+
+            del_wh_po, po_race_wh = await asyncio.gather(
+                c1.delete(f"/api/v1/inventory/warehouses/{wh_del_po}", headers=csrf(c1)),
+                lim_client.post(
+                    "/api/v1/procurement/orders",
+                    json={
+                        "supplier_id": sup_id,
+                        "warehouse_id": wh_del_po,
+                        "lines": [
+                            {"product_id": prod_id, "quantity": "1.0000", "unit_cost": "5.0000"}
+                        ],
+                    },
+                    headers={**csrf(lim_client), "Idempotency-Key": str(uuid4())},
+                ),
+            )
+            assert del_wh_po.status_code in (204, 409)
+            assert po_race_wh.status_code in (201, 404, 409)
+            assert not (del_wh_po.status_code == 204 and po_race_wh.status_code == 201)
+
+            del_prod_pr, pr_race_prod = await asyncio.gather(
+                c1.delete(f"/api/v1/sales/products/{p_del_pr}", headers=csrf(c1)),
+                c1.post(
+                    "/api/v1/procurement/requisitions",
+                    json={
+                        "warehouse_id": wh_id,
+                        "lines": [
+                            {
+                                "product_id": p_del_pr,
+                                "quantity": "1.0000",
+                                "estimated_unit_cost": "5.0000",
+                            }
+                        ],
+                    },
+                    headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+                ),
+            )
+            assert del_prod_pr.status_code in (204, 409)
+            assert pr_race_prod.status_code in (201, 404, 409)
+            assert not (del_prod_pr.status_code == 204 and pr_race_prod.status_code == 201)
+
+            del_wh_pr, pr_race_wh = await asyncio.gather(
+                c1.delete(f"/api/v1/inventory/warehouses/{wh_del_pr}", headers=csrf(c1)),
+                c1.post(
+                    "/api/v1/procurement/requisitions",
+                    json={
+                        "warehouse_id": wh_del_pr,
+                        "lines": [
+                            {
+                                "product_id": prod_id,
+                                "quantity": "1.0000",
+                                "estimated_unit_cost": "5.0000",
+                            }
+                        ],
+                    },
+                    headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+                ),
+            )
+            assert del_wh_pr.status_code in (204, 409)
+            assert pr_race_wh.status_code in (201, 404, 409)
+            assert not (del_wh_pr.status_code == 204 and pr_race_wh.status_code == 201)
     finally:
         await rep_client.aclose()
         await lim_client.aclose()
@@ -692,3 +772,207 @@ async def test_live_3b_backfill_idempotency_wac_initialization_and_existing_org_
             )
         ).scalar_one_or_none() is not None
         assert ProcPurchaseOrder is not None
+
+
+async def test_live_3b_realistic_pre3b_wac_backfill_matches_manual_and_is_idempotent(
+    crm_2c_live_admin: tuple[AsyncClient, UUID],
+) -> None:
+    """Replay realistic pre-3B history on live PG and verify manual math + second-run noop."""
+    c1, tenant_id = crm_2c_live_admin
+    main_id = (await c1.get("/api/v1/inventory/warehouses")).json()["items"][0]["id"]
+    east_id = (
+        await c1.post(
+            "/api/v1/inventory/warehouses",
+            json={"code": f"E{uuid4().hex[:5]}", "name": "East History WH"},
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).json()["id"]
+    prod_id = (
+        await c1.post(
+            "/api/v1/sales/products",
+            json={
+                "sku": f"HIST-{uuid4().hex[:6]}",
+                "name": "Pre-3B History Widget",
+                "product_type": "good",
+                "default_unit_price": "20.00",
+                "currency": "USD",
+            },
+            headers=csrf(c1),
+        )
+    ).json()["id"]
+
+    # 1. Opening +10 @ 20.0000 -> ADJ_OUT -3 -> ADJ_IN +5 @ 28.0000
+    #    MAIN = (7*20 + 5*28) / 12 = 280 / 12 = 23.3333 USD (on_hand 12)
+    assert (
+        await c1.post(
+            "/api/v1/inventory/adjustments",
+            json={
+                "warehouse_id": main_id,
+                "product_id": prod_id,
+                "movement_type": "opening_balance",
+                "quantity": "10.0000",
+                "unit_cost": "20.0000",
+                "currency": "USD",
+                "reason": "Opening pre-3B",
+            },
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).status_code == 201
+    assert (
+        await c1.post(
+            "/api/v1/inventory/adjustments",
+            json={
+                "warehouse_id": main_id,
+                "product_id": prod_id,
+                "movement_type": "adjustment_out",
+                "quantity": "3.0000",
+                "reason": "Cycle count out",
+            },
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).status_code == 201
+    assert (
+        await c1.post(
+            "/api/v1/inventory/adjustments",
+            json={
+                "warehouse_id": main_id,
+                "product_id": prod_id,
+                "movement_type": "adjustment_in",
+                "quantity": "5.0000",
+                "unit_cost": "28.0000",
+                "currency": "USD",
+                "reason": "Restock in",
+            },
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).status_code == 201
+
+    # 2. Transfer T1 MAIN->EAST qty 4 dispatched & received @ 23.3333; then EAST +2 @ 29.0000
+    #    EAST = (4*23.3333 + 2*29.0000) / 6 = 151.3332 / 6 = 25.2222 USD (on_hand 6)
+    t1 = (
+        await c1.post(
+            "/api/v1/inventory/transfers",
+            json={
+                "source_warehouse_id": main_id,
+                "destination_warehouse_id": east_id,
+                "lines": [{"product_id": prod_id, "quantity": "4.0000"}],
+            },
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).json()
+    assert (
+        await c1.post(
+            f"/api/v1/inventory/transfers/{t1['id']}/dispatch",
+            json={"expected_version": 1},
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).status_code == 200
+    assert (
+        await c1.post(
+            f"/api/v1/inventory/transfers/{t1['id']}/receive",
+            json={"expected_version": 2},
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).status_code == 200
+    assert (
+        await c1.post(
+            "/api/v1/inventory/adjustments",
+            json={
+                "warehouse_id": east_id,
+                "product_id": prod_id,
+                "movement_type": "adjustment_in",
+                "quantity": "2.0000",
+                "unit_cost": "29.0000",
+                "currency": "USD",
+                "reason": "East top-up",
+            },
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).status_code == 201
+
+    # 3. Transfer T2 MAIN->EAST qty 2 dispatched & cancelled -> MAIN stays 8 @ 23.3333 USD
+    t2 = (
+        await c1.post(
+            "/api/v1/inventory/transfers",
+            json={
+                "source_warehouse_id": main_id,
+                "destination_warehouse_id": east_id,
+                "lines": [{"product_id": prod_id, "quantity": "2.0000"}],
+            },
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).json()
+    assert (
+        await c1.post(
+            f"/api/v1/inventory/transfers/{t2['id']}/dispatch",
+            json={"expected_version": 1},
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).status_code == 200
+    assert (
+        await c1.post(
+            f"/api/v1/inventory/transfers/{t2['id']}/cancel",
+            json={"expected_version": 2},
+            headers={**csrf(c1), "Idempotency-Key": str(uuid4())},
+        )
+    ).status_code == 200
+
+    # Reset target balance rows to pre-3B 'uninitialized' state to verify full ledger replay
+    factory = get_session_factory()
+    async with factory.begin() as db:
+        await set_tenant_context(db, tenant_id)
+        rows = list(
+            (
+                await db.execute(
+                    select(InvStockBalance).where(
+                        InvStockBalance.tenant_id == tenant_id,
+                        InvStockBalance.product_id == UUID(prod_id),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for row in rows:
+            row.wac_status = WacStatus.UNINITIALIZED.value
+            row.wac_unit_cost = None
+            row.cost_currency = None
+
+    first = await run_backfill(tenant_ids=(tenant_id,))
+    assert first["wac_valid_initialized"] == 2
+    assert first["wac_incomplete_marked"] == 0
+
+    second = await run_backfill(all_orgs=True)
+    assert second["wac_valid_initialized"] == 0
+    assert second["wac_incomplete_marked"] == 0
+
+    async with factory() as db:
+        await set_tenant_context(db, tenant_id)
+        bal_main = (
+            await db.execute(
+                select(InvStockBalance).where(
+                    InvStockBalance.tenant_id == tenant_id,
+                    InvStockBalance.warehouse_id == UUID(main_id),
+                    InvStockBalance.product_id == UUID(prod_id),
+                )
+            )
+        ).scalar_one()
+        bal_east = (
+            await db.execute(
+                select(InvStockBalance).where(
+                    InvStockBalance.tenant_id == tenant_id,
+                    InvStockBalance.warehouse_id == UUID(east_id),
+                    InvStockBalance.product_id == UUID(prod_id),
+                )
+            )
+        ).scalar_one()
+
+        assert bal_main.on_hand_qty == Decimal("8.0000")
+        assert bal_main.wac_status == WacStatus.VALID.value
+        assert bal_main.wac_unit_cost == Decimal("23.3333")
+        assert bal_main.cost_currency == "USD"
+
+        assert bal_east.on_hand_qty == Decimal("6.0000")
+        assert bal_east.wac_status == WacStatus.VALID.value
+        assert bal_east.wac_unit_cost == Decimal("25.2222")
+        assert bal_east.cost_currency == "USD"
