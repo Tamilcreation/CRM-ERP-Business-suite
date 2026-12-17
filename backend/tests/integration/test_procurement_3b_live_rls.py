@@ -53,33 +53,38 @@ async def _invite_member(
     assert inv.status_code == 201, inv.text
     token = get_sent_invitation_emails()[0].invite_token
 
-    member_client = AsyncClient(
+    async with AsyncClient(
         transport=admin_client._transport,
         base_url="http://testserver",
-    )
-    reg = await member_client.post(
-        "/api/v1/auth/register",
-        json={"email": email, "password": "Enterprise#Pass2026!", "full_name": full_name},
-    )
-    assert reg.status_code == 201, reg.text
-    login = await member_client.post(
-        "/api/v1/auth/login",
-        json={"email": email, "password": "Enterprise#Pass2026!"},
-    )
-    assert login.status_code == 200, login.text
-    acc = await member_client.post(
-        "/api/v1/invitations/accept",
-        json={"token": token},
-        headers=csrf(member_client),
-    )
-    assert acc.status_code == 200, acc.text
-    sw = await member_client.post(
-        "/api/v1/auth/switch-organization",
-        json={"organization_id": str(org_id)},
-        headers=csrf(member_client),
-    )
-    assert sw.status_code == 200, sw.text
-    return member_client, str(acc.json()["membership_id"])
+    ) as setup_client:
+        reg = await setup_client.post(
+            "/api/v1/auth/register",
+            json={"email": email, "password": "Enterprise#Pass2026!", "full_name": full_name},
+        )
+        assert reg.status_code == 201, reg.text
+        login = await setup_client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": "Enterprise#Pass2026!"},
+        )
+        assert login.status_code == 200, login.text
+        acc = await setup_client.post(
+            "/api/v1/invitations/accept",
+            json={"token": token},
+            headers=csrf(setup_client),
+        )
+        assert acc.status_code == 200, acc.text
+        sw = await setup_client.post(
+            "/api/v1/auth/switch-organization",
+            json={"organization_id": str(org_id)},
+            headers=csrf(setup_client),
+        )
+        assert sw.status_code == 200, sw.text
+        member_client = AsyncClient(
+            transport=admin_client._transport,
+            base_url="http://testserver",
+        )
+        member_client.cookies.update(setup_client.cookies)
+        return member_client, str(acc.json()["membership_id"])
 
 
 async def test_live_3b_concurrent_grn_double_post_over_receipt_reversal_and_pr_convert(
