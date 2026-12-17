@@ -55,6 +55,7 @@ from app.modules.rbac.catalog import ALL_PERMISSIONS
 from app.modules.sales.models import SalesProduct
 from fastapi.routing import APIRoute
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from test_crm_2a import _csrf, _register_and_login
@@ -693,3 +694,335 @@ async def test_procurement_3b_http_real_payloads_and_openapi_validation(
         assert po_exp.status_code == 200
         grn_exp = await mgr_client.get("/api/v1/procurement/receipts/export")
         assert grn_exp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_procurement_3b_idempotent_replays_422_single_admin_sod_and_role_visibility(
+    crm_client: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+    crm_offline_redis: None,
+) -> None:
+    """Verify approve/send/post/reverse replays + 422 mismatch, single-admin SoD, & role matrix."""
+    reset_local_rate_limits()
+    admin_client, factory = crm_client
+
+    await _register_and_login(
+        admin_client,
+        email=f"proc-hard-adm-{uuid4().hex[:6]}@example.com",
+        full_name="Hardening Admin",
+    )
+    org_resp = await admin_client.post(
+        "/api/v1/organizations",
+        json={"name": "Hardening Org", "slug": f"hard-{uuid4().hex[:6]}"},
+        headers=_csrf(admin_client),
+    )
+    assert org_resp.status_code == 201
+    org_id = org_resp.json()["id"]
+
+    # Default organization setting enforces strict SoD
+    init_settings = await admin_client.get("/api/v1/organizations/current/settings")
+    assert init_settings.status_code == 200
+    assert init_settings.json()["allow_self_approval_procurement"] is False
+
+    wh_id = (await admin_client.get("/api/v1/inventory/warehouses")).json()["items"][0]["id"]
+    prod_id = (
+        await admin_client.post(
+            "/api/v1/sales/products",
+            json={
+                "sku": "HARD-GOOD-1",
+                "name": "Hardening Item",
+                "product_type": "good",
+                "default_unit_price": "20.00",
+                "currency": "USD",
+            },
+            headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+        )
+    ).json()["id"]
+    sup_id = (
+        await admin_client.post(
+            "/api/v1/procurement/suppliers",
+            json={
+                "code": "SUP-SEC",
+                "name": "Confidential Supplier",
+                "tax_id": "TAX-9988",
+                "email": "private@supplier.example",
+            },
+            headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+        )
+    ).json()["id"]
+
+    async with (
+        AsyncClient(transport=admin_client._transport, base_url="http://testserver") as mgr_client,
+        AsyncClient(transport=admin_client._transport, base_url="http://testserver") as rep_client,
+        AsyncClient(transport=admin_client._transport, base_url="http://testserver") as ro_client,
+        AsyncClient(transport=admin_client._transport, base_url="http://testserver") as mem_client,
+    ):
+        await _invite_and_join_role(
+            admin_client,
+            mgr_client,
+            factory,
+            org_id=org_id,
+            email=f"hard-mgr-{uuid4().hex[:6]}@example.com",
+            full_name="Hardening Mgr",
+            role_slug="sales_manager",
+        )
+        await _invite_and_join_role(
+            admin_client,
+            rep_client,
+            factory,
+            org_id=org_id,
+            email=f"hard-rep-{uuid4().hex[:6]}@example.com",
+            full_name="Hardening Rep",
+            role_slug="sales_rep",
+        )
+        await _invite_and_join_role(
+            admin_client,
+            ro_client,
+            factory,
+            org_id=org_id,
+            email=f"hard-ro-{uuid4().hex[:6]}@example.com",
+            full_name="Hardening RO",
+            role_slug="read_only",
+        )
+        await _invite_and_join_role(
+            admin_client,
+            mem_client,
+            factory,
+            org_id=org_id,
+            email=f"hard-mem-{uuid4().hex[:6]}@example.com",
+            full_name="Hardening Member",
+            role_slug="member",
+        )
+
+        # Single-admin SoD: self-approval blocked until admin explicitly enables setting
+        po_resp = await admin_client.post(
+            "/api/v1/procurement/orders",
+            json={
+                "supplier_id": sup_id,
+                "warehouse_id": wh_id,
+                "lines": [{"product_id": prod_id, "quantity": "5.0000", "unit_cost": "10.0000"}],
+            },
+            headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+        )
+        assert po_resp.status_code == 201
+        po_id = po_resp.json()["id"]
+        po_line_id = po_resp.json()["lines"][0]["id"]
+
+        blocked_self = await admin_client.post(
+            f"/api/v1/procurement/orders/{po_id}/approve",
+            json={"expected_version": 1},
+            headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+        )
+        assert blocked_self.status_code == 403
+        assert blocked_self.json()["error"]["code"] == "segregation_of_duties_violation"
+
+        # Sales Manager lacks organizations:settings:update -> 403
+        mgr_toggle = await mgr_client.patch(
+            "/api/v1/organizations/current/settings",
+            json={"allow_self_approval_procurement": True},
+            headers=_csrf(mgr_client),
+        )
+        assert mgr_toggle.status_code == 403
+
+        # Admin enables allow_self_approval_procurement -> audited & permits self-approval
+        adm_toggle = await admin_client.patch(
+            "/api/v1/organizations/current/settings",
+            json={"allow_self_approval_procurement": True},
+            headers=_csrf(admin_client),
+        )
+        assert adm_toggle.status_code == 200
+        assert adm_toggle.json()["allow_self_approval_procurement"] is True
+
+        async with factory() as db:
+            settings_audits = list(
+                (
+                    await db.execute(
+                        select(AuditLog).where(
+                            AuditLog.action == "organization.settings.updated",
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert len(settings_audits) >= 1
+
+        # Idempotent replay (same key -> stored 200; same key + different payload -> 422)
+        approve_key = str(uuid4())
+        appr_ok = await admin_client.post(
+            f"/api/v1/procurement/orders/{po_id}/approve",
+            json={"expected_version": 1},
+            headers={**_csrf(admin_client), "Idempotency-Key": approve_key},
+        )
+        assert appr_ok.status_code == 200
+        appr_replay = await admin_client.post(
+            f"/api/v1/procurement/orders/{po_id}/approve",
+            json={"expected_version": 1},
+            headers={**_csrf(admin_client), "Idempotency-Key": approve_key},
+        )
+        assert appr_replay.status_code == 200
+        assert appr_replay.json()["version"] == appr_ok.json()["version"]
+        appr_mismatch = await admin_client.post(
+            f"/api/v1/procurement/orders/{po_id}/approve",
+            json={"expected_version": 99},
+            headers={**_csrf(admin_client), "Idempotency-Key": approve_key},
+        )
+        assert appr_mismatch.status_code == 422
+        assert appr_mismatch.json()["error"]["code"] == "idempotency_payload_mismatch"
+
+        send_key = str(uuid4())
+        send_ok = await admin_client.post(
+            f"/api/v1/procurement/orders/{po_id}/send",
+            json={"expected_version": 2},
+            headers={**_csrf(admin_client), "Idempotency-Key": send_key},
+        )
+        assert send_ok.status_code == 200
+        assert (
+            await admin_client.post(
+                f"/api/v1/procurement/orders/{po_id}/send",
+                json={"expected_version": 2},
+                headers={**_csrf(admin_client), "Idempotency-Key": send_key},
+            )
+        ).status_code == 200
+        send_mismatch = await admin_client.post(
+            f"/api/v1/procurement/orders/{po_id}/send",
+            json={"expected_version": 77},
+            headers={**_csrf(admin_client), "Idempotency-Key": send_key},
+        )
+        assert send_mismatch.status_code == 422
+
+        grn_id = (
+            await admin_client.post(
+                "/api/v1/procurement/receipts",
+                json={
+                    "purchase_order_id": po_id,
+                    "received_date": "2026-12-15",
+                    "lines": [{"po_line_id": po_line_id, "quantity_received": "5.0000"}],
+                },
+                headers={**_csrf(admin_client), "Idempotency-Key": str(uuid4())},
+            )
+        ).json()["id"]
+        grn_line_id = (await admin_client.get(f"/api/v1/procurement/receipts/{grn_id}")).json()[
+            "lines"
+        ][0]["id"]
+
+        post_key = str(uuid4())
+        post_ok = await admin_client.post(
+            f"/api/v1/procurement/receipts/{grn_id}/post",
+            json={"expected_version": 1},
+            headers={**_csrf(admin_client), "Idempotency-Key": post_key},
+        )
+        assert post_ok.status_code == 200
+        assert (
+            await admin_client.post(
+                f"/api/v1/procurement/receipts/{grn_id}/post",
+                json={"expected_version": 1},
+                headers={**_csrf(admin_client), "Idempotency-Key": post_key},
+            )
+        ).status_code == 200
+        assert (
+            await admin_client.post(
+                f"/api/v1/procurement/receipts/{grn_id}/post",
+                json={"expected_version": 55},
+                headers={**_csrf(admin_client), "Idempotency-Key": post_key},
+            )
+        ).status_code == 422
+
+        rev_key = str(uuid4())
+        rev_ok = await admin_client.post(
+            f"/api/v1/procurement/receipts/{grn_id}/reverse",
+            json={
+                "expected_version": 2,
+                "reason": "Damaged unit",
+                "lines": [{"grn_line_id": grn_line_id, "quantity_returned": "1.0000"}],
+            },
+            headers={**_csrf(admin_client), "Idempotency-Key": rev_key},
+        )
+        assert rev_ok.status_code == 200
+        assert (
+            await admin_client.post(
+                f"/api/v1/procurement/receipts/{grn_id}/reverse",
+                json={
+                    "expected_version": 2,
+                    "reason": "Damaged unit",
+                    "lines": [{"grn_line_id": grn_line_id, "quantity_returned": "1.0000"}],
+                },
+                headers={**_csrf(admin_client), "Idempotency-Key": rev_key},
+            )
+        ).status_code == 200
+        assert (
+            await admin_client.post(
+                f"/api/v1/procurement/receipts/{grn_id}/reverse",
+                json={
+                    "expected_version": 2,
+                    "reason": "Different reason",
+                    "lines": [{"grn_line_id": grn_line_id, "quantity_returned": "1.0000"}],
+                },
+                headers={**_csrf(admin_client), "Idempotency-Key": rev_key},
+            )
+        ).status_code == 422
+
+        # Role visibility & field matrix verification
+        mgr_pr = await mgr_client.post(
+            "/api/v1/procurement/requisitions",
+            json={
+                "warehouse_id": wh_id,
+                "lines": [
+                    {
+                        "product_id": prod_id,
+                        "suggested_supplier_id": sup_id,
+                        "quantity": "1.0000",
+                        "estimated_unit_cost": "5.0000",
+                    }
+                ],
+            },
+            headers={**_csrf(mgr_client), "Idempotency-Key": str(uuid4())},
+        )
+        assert mgr_pr.status_code == 201
+        mgr_pr_id = mgr_pr.json()["id"]
+
+        rep_pr = await rep_client.post(
+            "/api/v1/procurement/requisitions",
+            json={
+                "warehouse_id": wh_id,
+                "lines": [
+                    {"product_id": prod_id, "quantity": "2.0000", "estimated_unit_cost": "5.0000"}
+                ],
+            },
+            headers={**_csrf(rep_client), "Idempotency-Key": str(uuid4())},
+        )
+        assert rep_pr.status_code == 201
+        rep_pr_id = rep_pr.json()["id"]
+        assert rep_pr.json()["lines"][0]["suggested_supplier_id"] is None
+        assert rep_pr.json()["lines"][0]["suggested_supplier_name"] is None
+
+        # Rep sees ONLY own PRs (404 on mgr PR), and 403 on suppliers/orders/receipts/exports
+        rep_list = await rep_client.get("/api/v1/procurement/requisitions")
+        assert rep_list.status_code == 200
+        assert [row["id"] for row in rep_list.json()["items"]] == [rep_pr_id]
+        assert (
+            await rep_client.get(f"/api/v1/procurement/requisitions/{mgr_pr_id}")
+        ).status_code == 404
+        for forbidden_url in (
+            "/api/v1/procurement/suppliers",
+            "/api/v1/procurement/orders",
+            "/api/v1/procurement/receipts",
+            "/api/v1/procurement/suppliers/export",
+        ):
+            assert (await rep_client.get(forbidden_url)).status_code == 403
+
+        # Read-Only reads directories & docs cleanly but gets 403 on exports & mutations
+        assert (await ro_client.get("/api/v1/procurement/suppliers")).status_code == 200
+        assert (await ro_client.get("/api/v1/procurement/requisitions")).status_code == 200
+        assert (await ro_client.get("/api/v1/procurement/orders")).status_code == 200
+        assert (await ro_client.get("/api/v1/procurement/receipts")).status_code == 200
+        assert (await ro_client.get("/api/v1/procurement/suppliers/export")).status_code == 403
+        assert (await ro_client.get("/api/v1/procurement/orders/export")).status_code == 403
+
+        # Organization Member receives 403 across all procurement endpoints
+        for mem_url in (
+            "/api/v1/procurement/suppliers",
+            "/api/v1/procurement/requisitions",
+            "/api/v1/procurement/orders",
+            "/api/v1/procurement/receipts",
+        ):
+            assert (await mem_client.get(mem_url)).status_code == 403

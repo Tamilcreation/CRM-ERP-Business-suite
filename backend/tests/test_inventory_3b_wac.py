@@ -40,9 +40,7 @@ async def test_wac_historical_initialization_handles_valid_incomplete_and_preser
             db.add(org)
             await db.flush()
             wh = InvWarehouse(tenant_id=org.id, code="MAIN", name="Main", is_default=True)
-            p_valid = SalesProduct(
-                tenant_id=org.id, sku="WAC-OK", name="Valid SKU", currency="USD"
-            )
+            p_valid = SalesProduct(tenant_id=org.id, sku="WAC-OK", name="Valid SKU", currency="USD")
             p_inc = SalesProduct(
                 tenant_id=org.id, sku="WAC-INC", name="Incomplete SKU", currency="USD"
             )
@@ -342,8 +340,14 @@ async def test_wac_runtime_guard_negative_stock_and_currency_mismatch() -> None:
             assert bal.wac_status == WacStatus.VALID.value
             assert bal.wac_unit_cost == Decimal("15.0000")
 
-            # Currency mismatch raises 409 Conflict
-            with pytest.raises(ConflictError, match="without FX conversion"):
+            # Currency mismatch raises 409 Conflict with exact actionable message
+            with pytest.raises(
+                ConflictError,
+                match=(
+                    r"Cannot blend EUR stock cost into existing USD valuation for SKU 'SKU-1' "
+                    r"in warehouse 'MAIN' without FX conversion\."
+                ),
+            ):
                 await apply_stock_movement(
                     db,
                     tenant_id=org.id,
@@ -359,6 +363,67 @@ async def test_wac_runtime_guard_negative_stock_and_currency_mismatch() -> None:
                     reference_id=uuid4(),
                     reference_number="GRN-2026-000004",
                 )
+
+            # Admin way out: drain stock down to zero -> resets wac_status to 'uninitialized'
+            await apply_stock_movement(
+                db,
+                tenant_id=org.id,
+                balance=bal,
+                warehouse=wh,
+                product=prod,
+                movement_type=StockMovementType.ADJUSTMENT_OUT,
+                quantity_delta=Decimal("-4.0000"),
+                allow_negative_stock=False,
+                reference_type=StockReferenceType.ADJUSTMENT,
+                reference_id=uuid4(),
+                reference_number="ADJ-2026-000001",
+            )
+            assert bal.on_hand_qty == Decimal("0.0000")
+            assert bal.wac_status == WacStatus.UNINITIALIZED.value
+            assert bal.wac_unit_cost is None
+            assert bal.cost_currency is None
+
+            # Fresh receipt into uninitialized empty balance initializes EUR WAC cleanly
+            await apply_stock_movement(
+                db,
+                tenant_id=org.id,
+                balance=bal,
+                warehouse=wh,
+                product=prod,
+                movement_type=StockMovementType.RECEIPT,
+                quantity_delta=Decimal("3.0000"),
+                allow_negative_stock=False,
+                unit_cost=Decimal("18.5000"),
+                currency="EUR",
+                reference_type=StockReferenceType.GOODS_RECEIPT,
+                reference_id=uuid4(),
+                reference_number="GRN-2026-000005",
+            )
+            assert bal.on_hand_qty == Decimal("3.0000")
+            assert bal.wac_status == WacStatus.VALID.value
+            assert bal.wac_unit_cost == Decimal("18.5000")
+            assert bal.cost_currency == "EUR"
+
+            # Receipt into incomplete balance logs unit cost & keeps incomplete status
+            await apply_stock_movement(
+                db,
+                tenant_id=org.id,
+                balance=bal_unbf,
+                warehouse=wh,
+                product=prod_unbf,
+                movement_type=StockMovementType.RECEIPT,
+                quantity_delta=Decimal("2.0000"),
+                allow_negative_stock=False,
+                unit_cost=Decimal("60.0000"),
+                currency="EUR",
+                reference_type=StockReferenceType.GOODS_RECEIPT,
+                reference_id=uuid4(),
+                reference_number="GRN-2026-000006",
+            )
+            assert bal_unbf.on_hand_qty == Decimal("12.0000")
+            assert bal_unbf.wac_status == WacStatus.INCOMPLETE.value
+            assert bal_unbf.wac_unit_cost is None
+            assert bal_unbf.cost_currency is None
     finally:
         await engine.dispose()
 
