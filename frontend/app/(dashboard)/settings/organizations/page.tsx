@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/ui/modal";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AUTH_QUERY_KEY, useAuth } from "@/hooks/use-auth";
 import {
@@ -43,6 +44,8 @@ export default function OrganizationsSettingsPage() {
   const [branchName, setBranchName] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
+  const [toleranceDraft, setToleranceDraft] = useState<string | null>(null);
+  const [confirmSelfApprovalOpen, setConfirmSelfApprovalOpen] = useState(false);
 
   const canReadBranches = hasPermission("organizations:branches:read");
   const canManageBranches = hasPermission("organizations:branches:manage");
@@ -129,6 +132,52 @@ export default function OrganizationsSettingsPage() {
         err instanceof ApiClientError
           ? err.message
           : "Failed to update organization inventory policy."
+      );
+    }
+  }
+
+  async function handleToggleSelfApproval(nextValue: boolean) {
+    setErrorMessage(null);
+    try {
+      await updateOrgSettingsMutation.mutateAsync({
+        allow_self_approval_procurement: nextValue,
+      });
+      const message = nextValue
+        ? "Enabled procurement self-approval; creators can approve their own PRs/POs."
+        : "Enforced segregation of duties for procurement approvals.";
+      setStatusMessage(message);
+      setConfirmSelfApprovalOpen(false);
+      toast({ title: message, variant: "success" });
+    } catch (err) {
+      setConfirmSelfApprovalOpen(false);
+      setErrorMessage(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to update procurement self-approval policy."
+      );
+    }
+  }
+
+  async function handleSaveTolerance(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!orgSettingsQuery.data) return;
+    setErrorMessage(null);
+    const raw = (
+      toleranceDraft ?? orgSettingsQuery.data.default_over_receipt_tolerance_pct
+    ).trim();
+    try {
+      await updateOrgSettingsMutation.mutateAsync({
+        default_over_receipt_tolerance_pct: raw,
+      });
+      setToleranceDraft(null);
+      const message = `Updated default over-receipt tolerance to ${raw}%.`;
+      setStatusMessage(message);
+      toast({ title: message, variant: "success" });
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to update default over-receipt tolerance."
       );
     }
   }
@@ -454,6 +503,156 @@ export default function OrganizationsSettingsPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      {context?.active_organization && canManageOrgSettings ? (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle>
+                  Procurement Policy ({context.active_organization.name})
+                </CardTitle>
+                <CardDescription>
+                  Segregation of duties and default receiving tolerance rules for requisitions, orders, and receipts.
+                </CardDescription>
+              </div>
+              {orgSettingsQuery.data ? (
+                <Badge
+                  variant={
+                    orgSettingsQuery.data.allow_self_approval_procurement
+                      ? "warning"
+                      : "success"
+                  }
+                >
+                  {orgSettingsQuery.data.allow_self_approval_procurement
+                    ? "Self-approval allowed"
+                    : "Segregation enforced"}
+                </Badge>
+              ) : null}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div
+              role="note"
+              className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-subtle p-3.5 text-sm text-warning-subtle-foreground"
+            >
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
+              <p>
+                <strong>Segregation warning:</strong> Keeping{" "}
+                <code>allow_self_approval_procurement</code> disabled prevents
+                requisitioners and PO creators from approving their own documents
+                (even for single-admin workspaces). Enabling this overrides
+                four-eyes approval control and is permanently recorded in the audit log.
+              </p>
+            </div>
+
+            {orgSettingsQuery.isLoading ? (
+              <Skeleton className="h-24 w-full" />
+            ) : orgSettingsQuery.isError ? (
+              <ErrorState
+                title=""
+                message={
+                  orgSettingsQuery.error instanceof Error
+                    ? orgSettingsQuery.error.message
+                    : "Unable to load procurement policy."
+                }
+                onRetry={() => void orgSettingsQuery.refetch()}
+                retryLabel="Retry"
+              />
+            ) : orgSettingsQuery.data ? (
+              <div className="space-y-4">
+                <form
+                  onSubmit={(event) => void handleSaveTolerance(event)}
+                  className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-border bg-surface-subtle p-4"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <Label htmlFor="procurement-tolerance">
+                      Default over-receipt tolerance (%)
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Applied to new purchase order lines (0 to 100%).
+                    </p>
+                  </div>
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                    <Input
+                      id="procurement-tolerance"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={
+                        toleranceDraft ??
+                        orgSettingsQuery.data.default_over_receipt_tolerance_pct
+                      }
+                      onChange={(e) => setToleranceDraft(e.target.value)}
+                      className="w-28"
+                      required
+                    />
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      disabled={updateOrgSettingsMutation.isPending}
+                    >
+                      Save tolerance
+                    </Button>
+                  </div>
+                </form>
+
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface-subtle p-4">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-sm font-medium text-foreground">
+                      Allow procurement self-approval
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      When disabled, creators and requesters receive HTTP 403 if they attempt to approve their own document.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    role="switch"
+                    aria-checked={
+                      orgSettingsQuery.data.allow_self_approval_procurement
+                    }
+                    variant={
+                      orgSettingsQuery.data.allow_self_approval_procurement
+                        ? "danger"
+                        : "outline"
+                    }
+                    disabled={updateOrgSettingsMutation.isPending}
+                    onClick={() => {
+                      if (orgSettingsQuery.data?.allow_self_approval_procurement) {
+                        void handleToggleSelfApproval(false);
+                      } else {
+                        setConfirmSelfApprovalOpen(true);
+                      }
+                    }}
+                  >
+                    {updateOrgSettingsMutation.isPending
+                      ? "Updating..."
+                      : orgSettingsQuery.data.allow_self_approval_procurement
+                        ? "Disable self-approval"
+                        : "Enable self-approval"}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <ConfirmDialog
+        open={confirmSelfApprovalOpen}
+        onClose={() => setConfirmSelfApprovalOpen(false)}
+        onConfirm={() => void handleToggleSelfApproval(true)}
+        title="Enable procurement self-approval?"
+        description="This lets users (including single admins) approve requisitions and purchase orders they created themselves. Changes take effect immediately and are audited."
+        confirmLabel="Enable self-approval"
+        variant="danger"
+        loading={updateOrgSettingsMutation.isPending}
+      />
     </div>
   );
 }
