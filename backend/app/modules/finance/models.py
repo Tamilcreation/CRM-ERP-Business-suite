@@ -5,14 +5,6 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from app.common.models import (
-    AuditUserMixin,
-    Base,
-    SoftDeleteMixin,
-    TenantScopedMixin,
-    TimestampMixin,
-    UUIDPrimaryKeyMixin,
-)
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -33,6 +25,15 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
+
+from app.common.models import (
+    AuditUserMixin,
+    Base,
+    SoftDeleteMixin,
+    TenantScopedMixin,
+    TimestampMixin,
+    UUIDPrimaryKeyMixin,
+)
 
 
 class FinSequenceDocType(StrEnum):
