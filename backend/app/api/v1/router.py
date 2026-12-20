@@ -7,6 +7,7 @@ from app.modules.audit.router import router as audit_router
 from app.modules.authentication.router import router as auth_router
 from app.modules.crm.reports.router import router as crm_reports_router
 from app.modules.crm.router import router as crm_router
+from app.modules.finance.router import router as finance_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.organizations.router import router as organizations_router
 from app.modules.procurement.router import router as procurement_router
@@ -38,3 +39,4 @@ api_v1_router.include_router(crm_reports_router)
 api_v1_router.include_router(sales_router)
 api_v1_router.include_router(inventory_router)
 api_v1_router.include_router(procurement_router)
+api_v1_router.include_router(finance_router)

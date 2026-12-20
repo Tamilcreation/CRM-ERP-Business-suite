@@ -74,3 +74,59 @@ def test_procurement_3b_endpoints_and_org_settings_present_in_openapi() -> None:
     assert "commercial_unit_cost" in rev_line_props
     assert "valuation_unit_cost" in rev_line_props
     assert "valuation_currency" in rev_line_props
+
+
+def test_finance_3c_endpoints_and_anti_forgery_schemas_in_openapi() -> None:
+    """Assert every documented Finance 3C endpoint exists and clients cannot forge source_*."""
+    doc = create_app().openapi()
+    paths = doc["paths"]
+
+    expected_endpoints: list[tuple[str, str]] = [
+        ("/api/v1/finance/settings", "get"),
+        ("/api/v1/finance/initialize", "post"),
+        ("/api/v1/finance/accounts", "get"),
+        ("/api/v1/finance/accounts", "post"),
+        ("/api/v1/finance/accounts/{account_id}", "get"),
+        ("/api/v1/finance/accounts/{account_id}", "patch"),
+        ("/api/v1/finance/accounts/{account_id}", "delete"),
+        ("/api/v1/finance/fiscal-years", "get"),
+        ("/api/v1/finance/fiscal-years", "post"),
+        ("/api/v1/finance/fiscal-years/{fy_id}/close", "post"),
+        ("/api/v1/finance/periods", "get"),
+        ("/api/v1/finance/periods/{period_id}/soft-close", "post"),
+        ("/api/v1/finance/periods/{period_id}/hard-close", "post"),
+        ("/api/v1/finance/periods/{period_id}/reopen", "post"),
+        ("/api/v1/finance/journals", "get"),
+        ("/api/v1/finance/journals", "post"),
+        ("/api/v1/finance/journals/export", "get"),
+        ("/api/v1/finance/journals/{entry_id}", "get"),
+        ("/api/v1/finance/journals/{entry_id}", "patch"),
+        ("/api/v1/finance/journals/{entry_id}", "delete"),
+        ("/api/v1/finance/journals/{entry_id}/post", "post"),
+        ("/api/v1/finance/journals/{entry_id}/reverse", "post"),
+        ("/api/v1/finance/reports/trial-balance", "get"),
+        ("/api/v1/finance/reports/trial-balance/export", "get"),
+        ("/api/v1/finance/reports/general-ledger", "get"),
+        ("/api/v1/finance/reports/profit-and-loss", "get"),
+        ("/api/v1/finance/reports/balance-sheet", "get"),
+    ]
+    for path, method in expected_endpoints:
+        assert path in paths, f"Missing OpenAPI path: {path}"
+        assert method in paths[path], f"Missing HTTP method {method.upper()} on {path}"
+
+    schemas = doc["components"]["schemas"]
+    je_create = schemas["JournalEntryCreate"]
+    assert je_create.get("additionalProperties") is False
+    for forbidden_key in ("source_module", "source_type", "source_id", "source_event"):
+        assert forbidden_key not in je_create["properties"]
+
+    org_read_props = schemas["OrganizationSettingRead"]["properties"]
+    for field in (
+        "gl_functional_currency",
+        "gl_initialized_at",
+        "gl_posting_enabled",
+        "allow_self_posting_journal",
+        "fiscal_year_start_month",
+        "accounting_basis",
+    ):
+        assert field in org_read_props

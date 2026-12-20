@@ -1,11 +1,12 @@
 """Journal posting, Segregation of Duties, period-close guards, and reciprocal reversals."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
 
 from fastapi import Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError, ConflictError, NotFoundError
@@ -22,6 +23,7 @@ from app.modules.finance.common import (
 )
 from app.modules.finance.journals_service import (
     load_journal_detail,
+    lock_and_validate_journal_lines,
     resolve_period_for_date,
 )
 from app.modules.finance.models import (
@@ -33,10 +35,12 @@ from app.modules.finance.models import (
     FinSequenceDocType,
     FiscalPeriodStatus,
     JournalEntryStatus,
+    JournalSourceModule,
 )
 from app.modules.finance.numbering import allocate_finance_document_number
 from app.modules.finance.schemas import (
     JournalEntryDetailRead,
+    JournalLineInput,
     JournalPostRequest,
     JournalReverseRequest,
 )
@@ -519,3 +523,198 @@ async def reverse_journal_entry(
         response_body=dto.model_dump(mode="json"),
     )
     return dto
+
+
+_SYSTEM_SOURCE_MODULES = frozenset(
+    {
+        JournalSourceModule.SALES.value,
+        JournalSourceModule.INVENTORY.value,
+        JournalSourceModule.PROCUREMENT.value,
+        JournalSourceModule.AR.value,
+        JournalSourceModule.AP.value,
+        JournalSourceModule.PAYMENTS.value,
+    }
+)
+
+
+async def post_system_journal_entry(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    source_module: JournalSourceModule,
+    source_type: str,
+    source_id: UUID,
+    source_event: str,
+    posting_date: date,
+    description: str,
+    lines: list[JournalLineInput],
+    actor_membership_id: UUID,
+    actor_user_id: UUID | None = None,
+    reference: str | None = None,
+    notes: str | None = None,
+    allow_soft_closed: bool = False,
+    closed_period_override_reason: str | None = None,
+) -> JournalEntryDetailRead:
+    """Internal ACID posting contract for future Phase 3D sub-ledger modules (Decision #6).
+
+    Not exposed over HTTP; requires complete durable `(source_module, source_type,
+    source_id, source_event)` identity and guarantees duplicate-posting protection.
+    """
+    if source_module.value not in _SYSTEM_SOURCE_MODULES:
+        raise unprocessable_entity(
+            f"System posting source_module '{source_module.value}' is not permitted."
+        )
+    s_type = source_type.strip()
+    s_event = source_event.strip()
+    if not s_type or len(s_type) > 48:
+        raise unprocessable_entity("source_type must be 1..48 non-blank characters.")
+    if not s_event or len(s_event) > 48:
+        raise unprocessable_entity("source_event must be 1..48 non-blank characters.")
+    desc = description.strip()
+    if not desc or len(desc) > 500:
+        raise unprocessable_entity("description must be 1..500 non-blank characters.")
+    if len(lines) < 2:
+        raise unprocessable_entity("A system journal entry requires at least 2 lines.")
+
+    settings_row = await get_finance_org_settings(session, tenant_id=tenant_id, for_share=True)
+    if (
+        settings_row.gl_initialized_at is None
+        or not settings_row.gl_posting_enabled
+        or not settings_row.gl_functional_currency
+    ):
+        raise ConflictError("Finance GL is not initialized or posting is disabled.")
+    currency = settings_row.gl_functional_currency
+
+    existing = await session.scalar(
+        select(FinJournalEntry.id).where(
+            FinJournalEntry.tenant_id == tenant_id,
+            FinJournalEntry.source_module == source_module.value,
+            FinJournalEntry.source_type == s_type,
+            FinJournalEntry.source_id == source_id,
+            FinJournalEntry.source_event == s_event,
+            FinJournalEntry.reverses_entry_id.is_(None),
+            FinJournalEntry.status != JournalEntryStatus.DRAFT.value,
+            FinJournalEntry.deleted_at.is_(None),
+        )
+    )
+    if existing is not None:
+        raise AppError(
+            "A journal entry has already been posted for this source event.",
+            code="duplicate_source_posting",
+            status_code=409,
+        )
+
+    period_pre = await resolve_period_for_date(
+        session, tenant_id=tenant_id, posting_date=posting_date, for_share=False
+    )
+    _, period = await _lock_fy_and_period_for_share(
+        session, tenant_id=tenant_id, period_id=period_pre.id
+    )
+    override_reason = check_period_postable(
+        period,
+        has_post_closed_permission=allow_soft_closed,
+        override_reason=closed_period_override_reason,
+    )
+
+    _, total_debit, total_credit = await lock_and_validate_journal_lines(
+        session,
+        tenant_id=tenant_id,
+        lines=lines,
+        functional_currency=currency,
+        for_share=True,
+    )
+    if total_debit <= Decimal("0.00") or total_debit != total_credit:
+        raise unprocessable_entity(
+            f"System journal entry is unbalanced (debit={total_debit}, credit={total_credit})."
+        )
+
+    entry_number = await allocate_finance_document_number(
+        session,
+        tenant_id=tenant_id,
+        doc_type=FinSequenceDocType.JOURNAL_ENTRY,
+        seq_year=posting_date.year,
+    )
+    entry = FinJournalEntry(
+        tenant_id=tenant_id,
+        entry_number=entry_number,
+        fiscal_period_id=period.id,
+        posting_date=posting_date,
+        status=JournalEntryStatus.DRAFT.value,
+        currency=currency,
+        total_debit=total_debit,
+        total_credit=total_credit,
+        description=desc,
+        reference=reference.strip()[:100] if reference else None,
+        source_module=source_module.value,
+        source_type=s_type,
+        source_id=source_id,
+        source_event=s_event,
+        creator_membership_id=actor_membership_id,
+        closed_period_override_reason=override_reason,
+        notes=notes,
+        version=1,
+        created_by=actor_user_id,
+        updated_by=actor_user_id,
+    )
+    session.add(entry)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        raise AppError(
+            "A journal entry has already been posted for this source event.",
+            code="duplicate_source_posting",
+            status_code=409,
+        ) from exc
+
+    for idx, ln in enumerate(lines, start=1):
+        session.add(
+            FinJournalLine(
+                tenant_id=tenant_id,
+                journal_entry_id=entry.id,
+                line_number=idx,
+                account_id=ln.account_id,
+                branch_id=ln.branch_id,
+                currency=currency,
+                debit_amount=quantize_money(ln.debit_amount),
+                credit_amount=quantize_money(ln.credit_amount),
+                memo=ln.memo,
+                partner_type=ln.partner_type.value if ln.partner_type else None,
+                partner_id=ln.partner_id,
+            )
+        )
+    await session.flush()
+
+    entry.status = JournalEntryStatus.POSTED.value
+    entry.posted_at = datetime.now(UTC)
+    entry.posted_by_membership_id = actor_membership_id
+    entry.version += 1
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        raise AppError(
+            "A journal entry has already been posted for this source event.",
+            code="duplicate_source_posting",
+            status_code=409,
+        ) from exc
+
+    await record_audit_event(
+        session,
+        tenant_id=tenant_id,
+        action="finance.journal.posted",
+        resource_type="fin_journal_entry",
+        resource_id=entry.id,
+        actor_user_id=actor_user_id,
+        actor_membership_id=actor_membership_id,
+        request=None,
+        metadata={
+            "entry_number": entry.entry_number,
+            "period_code": period.code,
+            "currency": entry.currency,
+            "total_debit": str(entry.total_debit),
+            "source_module": entry.source_module,
+            "status": entry.status,
+        },
+    )
+    return await load_journal_detail(
+        session, tenant_id=tenant_id, entry=entry, period_code=period.code
+    )
