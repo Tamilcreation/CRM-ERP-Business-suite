@@ -366,4 +366,52 @@ describe("AppShell independent scrolling and route scroll behavior", () => {
     );
     expect(main.scrollTop).toBe(600);
   });
+
+  it("restores saved scroll offset even when Next.js updates pathname before popstate fires", () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const origRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    }) as typeof window.requestAnimationFrame;
+
+    try {
+      mockPathname = "/finance/coa";
+      const { container, rerender } = render(
+        <AppShell>
+          <div>Chart of Accounts</div>
+        </AppShell>
+      );
+      const main = container.querySelector("main") as HTMLElement;
+      main.scrollTop = 600;
+      fireEvent.scroll(main);
+
+      fireEvent.click(
+        within(screen.getByLabelText("Primary Sidebar")).getByRole("link", {
+          name: "Overview & Setup",
+        })
+      );
+      mockPathname = "/finance";
+      rerender(
+        <AppShell>
+          <div>Finance Overview</div>
+        </AppShell>
+      );
+      rafCallbacks.splice(0).forEach((cb) => cb(0));
+
+      // Simulate Next.js updating pathname before popstate listener runs
+      window.history.pushState({}, "", "/finance/coa");
+      mockPathname = "/finance/coa";
+      rerender(
+        <AppShell>
+          <div>Chart of Accounts</div>
+        </AppShell>
+      );
+      fireEvent(window, new PopStateEvent("popstate"));
+      rafCallbacks.splice(0).forEach((cb) => cb(0));
+      expect(main.scrollTop).toBe(600);
+    } finally {
+      window.requestAnimationFrame = origRaf;
+    }
+  });
 });

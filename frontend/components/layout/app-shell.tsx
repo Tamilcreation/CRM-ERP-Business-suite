@@ -322,15 +322,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [hydrateSidebar]);
 
   useEffect(() => {
-    const handlePopState = () => {
-      isPopStateRef.current = true;
-      navClickedRef.current = false;
-    };
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
-
-  useEffect(() => {
     const desktop = window.matchMedia?.("(min-width: 768px)");
     const closeOnDesktop = () => {
       if (desktop?.matches && drawer.current?.open) drawer.current.close();
@@ -362,6 +353,38 @@ export function AppShell({ children }: { children: ReactNode }) {
   const organizations = context?.organizations ?? [];
   const activeOrgId = context?.active_organization?.id ?? "";
   const routeKey = `${activeOrgId}:${pathname}`;
+  const activeOrgIdRef = useRef(activeOrgId);
+  activeOrgIdRef.current = activeOrgId;
+
+  useEffect(() => {
+    const handlePopState = () => {
+      isPopStateRef.current = true;
+      navClickedRef.current = false;
+      const main = mainRef.current;
+      const popKey = `${activeOrgIdRef.current}:${window.location.pathname}`;
+      const savedTop = scrollPositionsRef.current.get(popKey);
+      if (main && savedTop !== undefined) {
+        suppressScrollSaveRef.current = true;
+        if (typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(() => {
+            if (typeof main.scrollTo === "function") {
+              main.scrollTo({ top: savedTop, behavior: "auto" });
+            }
+            main.scrollTop = savedTop;
+            suppressScrollSaveRef.current = false;
+          });
+        } else {
+          if (typeof main.scrollTo === "function") {
+            main.scrollTo({ top: savedTop, behavior: "auto" });
+          }
+          main.scrollTop = savedTop;
+          suppressScrollSaveRef.current = false;
+        }
+      }
+    };
+    window.addEventListener("popstate", handlePopState, true);
+    return () => window.removeEventListener("popstate", handlePopState, true);
+  }, []);
 
   useEffect(() => {
     const main = mainRef.current;
@@ -381,10 +404,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     const targetTop = restoringPopState
       ? (scrollPositionsRef.current.get(routeKey) ?? 0)
       : 0;
-
-    if (!restoringPopState) {
-      scrollPositionsRef.current.set(routeKey, 0);
-    }
 
     const applyScroll = () => {
       if (typeof main.scrollTo === "function") {
