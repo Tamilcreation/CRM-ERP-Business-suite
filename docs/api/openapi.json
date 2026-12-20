@@ -14590,6 +14590,1386 @@
           }
         }
       }
+    },
+    "/api/v1/finance/tax-rates": {
+      "get": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api List Tax Rates",
+        "operationId": "api_list_tax_rates_api_v1_finance_tax_rates_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "tax_regime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TaxRegime"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tax Regime"
+            }
+          },
+          {
+            "name": "is_active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Active"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxRateListRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Create Tax Rate",
+        "operationId": "api_create_tax_rate_api_v1_finance_tax_rates_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaxRateCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxRateRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/tax-rates/{rate_id}": {
+      "patch": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Update Tax Rate",
+        "operationId": "api_update_tax_rate_api_v1_finance_tax_rates__rate_id__patch",
+        "parameters": [
+          {
+            "name": "rate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rate Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaxRateUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxRateRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Delete Tax Rate",
+        "operationId": "api_delete_tax_rate_api_v1_finance_tax_rates__rate_id__delete",
+        "parameters": [
+          {
+            "name": "rate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rate Id"
+            }
+          },
+          {
+            "name": "expected_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/invoices": {
+      "get": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api List Invoices",
+        "operationId": "api_list_invoices_api_v1_finance_invoices_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/InvoiceStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "crm_account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crm Account Id"
+            }
+          },
+          {
+            "name": "sales_order_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sales Order Id"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArInvoiceListRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Create Invoice",
+        "operationId": "api_create_invoice_api_v1_finance_invoices_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArInvoiceCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArInvoiceDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/invoices/export": {
+      "get": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Export Invoices Csv",
+        "operationId": "api_export_invoices_csv_api_v1_finance_invoices_export_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/InvoiceStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/invoices/from-order/{order_id}": {
+      "post": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Create Invoice From Order",
+        "operationId": "api_create_invoice_from_order_api_v1_finance_invoices_from_order__order_id__post",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArInvoiceFromOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArInvoiceDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/invoices/{invoice_id}": {
+      "get": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Get Invoice",
+        "operationId": "api_get_invoice_api_v1_finance_invoices__invoice_id__get",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Invoice Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArInvoiceDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Update Invoice",
+        "operationId": "api_update_invoice_api_v1_finance_invoices__invoice_id__patch",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Invoice Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArInvoiceUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArInvoiceDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Delete Invoice",
+        "operationId": "api_delete_invoice_api_v1_finance_invoices__invoice_id__delete",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Invoice Id"
+            }
+          },
+          {
+            "name": "expected_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/invoices/{invoice_id}/issue": {
+      "post": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Issue Invoice",
+        "operationId": "api_issue_invoice_api_v1_finance_invoices__invoice_id__issue_post",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Invoice Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArIssueRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArInvoiceDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/invoices/{invoice_id}/void": {
+      "post": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Void Invoice",
+        "operationId": "api_void_invoice_api_v1_finance_invoices__invoice_id__void_post",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Invoice Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArVoidRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArInvoiceDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/notes": {
+      "get": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api List Notes",
+        "operationId": "api_list_notes_api_v1_finance_notes_get",
+        "parameters": [
+          {
+            "name": "note_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/NoteType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note Type"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/InvoiceStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "original_invoice_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Invoice Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArNoteListRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Create Note",
+        "operationId": "api_create_note_api_v1_finance_notes_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArNoteCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/notes/{note_id}": {
+      "get": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Get Note",
+        "operationId": "api_get_note_api_v1_finance_notes__note_id__get",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Update Note",
+        "operationId": "api_update_note_api_v1_finance_notes__note_id__patch",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArNoteUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Delete Note",
+        "operationId": "api_delete_note_api_v1_finance_notes__note_id__delete",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          },
+          {
+            "name": "expected_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/notes/{note_id}/issue": {
+      "post": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Issue Note",
+        "operationId": "api_issue_note_api_v1_finance_notes__note_id__issue_post",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArIssueRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/notes/{note_id}/void": {
+      "post": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Void Note",
+        "operationId": "api_void_note_api_v1_finance_notes__note_id__void_post",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArVoidRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reconciliation/ar-control": {
+      "get": {
+        "tags": [
+          "Finance AR & GST"
+        ],
+        "summary": "Api Get Ar Control Reconciliation",
+        "operationId": "api_get_ar_control_reconciliation_api_v1_finance_reconciliation_ar_control_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArControlReconciliationRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15022,6 +16402,2893 @@
           "expected_version"
         ],
         "title": "ActivityUpdate"
+      },
+      "ArControlReconciliationRead": {
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "ar_control_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ar Control Account Id"
+          },
+          "ar_control_account_code": {
+            "type": "string",
+            "title": "Ar Control Account Code"
+          },
+          "ar_control_account_name": {
+            "type": "string",
+            "title": "Ar Control Account Name"
+          },
+          "issued_invoices_total": {
+            "type": "string",
+            "title": "Issued Invoices Total"
+          },
+          "issued_debit_notes_total": {
+            "type": "string",
+            "title": "Issued Debit Notes Total"
+          },
+          "issued_credit_notes_total": {
+            "type": "string",
+            "title": "Issued Credit Notes Total"
+          },
+          "subledger_balance": {
+            "type": "string",
+            "title": "Subledger Balance"
+          },
+          "gl_control_balance": {
+            "type": "string",
+            "title": "Gl Control Balance"
+          },
+          "ar_module_posted": {
+            "type": "string",
+            "title": "Ar Module Posted"
+          },
+          "manual_or_other": {
+            "type": "string",
+            "title": "Manual Or Other"
+          },
+          "variance": {
+            "type": "string",
+            "title": "Variance"
+          },
+          "is_reconciled": {
+            "type": "boolean",
+            "title": "Is Reconciled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of_date",
+          "currency",
+          "ar_control_account_id",
+          "ar_control_account_code",
+          "ar_control_account_name",
+          "issued_invoices_total",
+          "issued_debit_notes_total",
+          "issued_credit_notes_total",
+          "subledger_balance",
+          "gl_control_balance",
+          "ar_module_posted",
+          "manual_or_other",
+          "variance",
+          "is_reconciled"
+        ],
+        "title": "ArControlReconciliationRead",
+        "description": "Live AR control account tie-out using effective accounting dates."
+      },
+      "ArInvoiceCreate": {
+        "properties": {
+          "crm_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Crm Account Id"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "invoice_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Invoice Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "price_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvoicePriceMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "series_prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Prefix"
+          },
+          "reverse_charge": {
+            "type": "boolean",
+            "title": "Reverse Charge",
+            "default": false
+          },
+          "shipping_address": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Address"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "place_of_supply_rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Rule"
+          },
+          "place_of_supply_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Override Reason"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ArInvoiceLineInput"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "crm_account_id",
+          "invoice_date",
+          "due_date",
+          "lines"
+        ],
+        "title": "ArInvoiceCreate",
+        "description": "Create a manual draft AR invoice (no invoice_number until /issue)."
+      },
+      "ArInvoiceDetailRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Number"
+          },
+          "series_prefix": {
+            "type": "string",
+            "title": "Series Prefix"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "crm_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Crm Account Id"
+          },
+          "customer_name_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name Snapshot"
+          },
+          "sales_order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Order Id"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "fiscal_year_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year Id"
+          },
+          "fiscal_period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Period Id"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "reversal_journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Journal Entry Id"
+          },
+          "invoice_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Invoice Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "supply_type": {
+            "type": "string",
+            "title": "Supply Type"
+          },
+          "price_mode": {
+            "type": "string",
+            "title": "Price Mode"
+          },
+          "is_b2b": {
+            "type": "boolean",
+            "title": "Is B2B"
+          },
+          "reverse_charge": {
+            "type": "boolean",
+            "title": "Reverse Charge"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "place_of_supply_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Rule"
+          },
+          "taxable_subtotal": {
+            "type": "string",
+            "title": "Taxable Subtotal"
+          },
+          "discount_total": {
+            "type": "string",
+            "title": "Discount Total"
+          },
+          "cgst_total": {
+            "type": "string",
+            "title": "Cgst Total"
+          },
+          "sgst_total": {
+            "type": "string",
+            "title": "Sgst Total"
+          },
+          "igst_total": {
+            "type": "string",
+            "title": "Igst Total"
+          },
+          "tax_total": {
+            "type": "string",
+            "title": "Tax Total"
+          },
+          "round_off_amount": {
+            "type": "string",
+            "title": "Round Off Amount"
+          },
+          "grand_total": {
+            "type": "string",
+            "title": "Grand Total"
+          },
+          "amount_paid": {
+            "type": "string",
+            "title": "Amount Paid"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "void_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Date"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "place_of_supply_override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Override Reason"
+          },
+          "supplier_legal_name_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Legal Name Snapshot"
+          },
+          "supplier_gstin_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Gstin Snapshot"
+          },
+          "supplier_state_code_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier State Code Snapshot"
+          },
+          "supplier_address_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Address Snapshot"
+          },
+          "customer_gstin_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Gstin Snapshot"
+          },
+          "customer_tax_reg_type_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Tax Reg Type Snapshot"
+          },
+          "customer_state_code_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer State Code Snapshot"
+          },
+          "billing_address_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Address Snapshot"
+          },
+          "shipping_address_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Address Snapshot"
+          },
+          "einvoice_irn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Einvoice Irn"
+          },
+          "einvoice_ack_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Einvoice Ack No"
+          },
+          "einvoice_ack_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Einvoice Ack At"
+          },
+          "einvoice_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Einvoice Status"
+          },
+          "eway_bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eway Bill Number"
+          },
+          "creator_membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creator Membership Id"
+          },
+          "issued_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued By Membership Id"
+          },
+          "voided_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided By Membership Id"
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ArInvoiceLineRead"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "invoice_number",
+          "series_prefix",
+          "status",
+          "crm_account_id",
+          "customer_name_snapshot",
+          "sales_order_id",
+          "branch_id",
+          "fiscal_year_id",
+          "fiscal_period_id",
+          "journal_entry_id",
+          "reversal_journal_entry_id",
+          "invoice_date",
+          "due_date",
+          "currency",
+          "supply_type",
+          "price_mode",
+          "is_b2b",
+          "reverse_charge",
+          "place_of_supply_state_code",
+          "place_of_supply_rule",
+          "taxable_subtotal",
+          "discount_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "tax_total",
+          "round_off_amount",
+          "grand_total",
+          "amount_paid",
+          "issued_at",
+          "void_date",
+          "voided_at",
+          "void_reason",
+          "version",
+          "created_at",
+          "updated_at",
+          "contact_id",
+          "place_of_supply_override_reason",
+          "supplier_legal_name_snapshot",
+          "supplier_gstin_snapshot",
+          "supplier_state_code_snapshot",
+          "supplier_address_snapshot",
+          "customer_gstin_snapshot",
+          "customer_tax_reg_type_snapshot",
+          "customer_state_code_snapshot",
+          "billing_address_snapshot",
+          "shipping_address_snapshot",
+          "einvoice_irn",
+          "einvoice_ack_no",
+          "einvoice_ack_at",
+          "einvoice_status",
+          "eway_bill_number",
+          "creator_membership_id",
+          "issued_by_membership_id",
+          "voided_by_membership_id",
+          "closed_period_override_reason",
+          "notes",
+          "lines"
+        ],
+        "title": "ArInvoiceDetailRead",
+        "description": "Full AR invoice detail including snapshots and lines."
+      },
+      "ArInvoiceFromOrderLineRequest": {
+        "properties": {
+          "sales_order_line_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Sales Order Line Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Id"
+          },
+          "revenue_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Account Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sales_order_line_id",
+          "quantity"
+        ],
+        "title": "ArInvoiceFromOrderLineRequest",
+        "description": "Optional partial-billing line selection when creating an invoice draft from an SO."
+      },
+      "ArInvoiceFromOrderRequest": {
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "invoice_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Invoice Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "price_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvoicePriceMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "series_prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Prefix"
+          },
+          "shipping_address": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Address"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "place_of_supply_rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Rule"
+          },
+          "place_of_supply_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Override Reason"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ArInvoiceFromOrderLineRequest"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "invoice_date",
+          "due_date"
+        ],
+        "title": "ArInvoiceFromOrderRequest",
+        "description": "Create a draft AR invoice from a confirmed Sales Order (partial or full)."
+      },
+      "ArInvoiceLineInput": {
+        "properties": {
+          "sales_order_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Order Line Id"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "revenue_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Account Id"
+          },
+          "tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Id"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Description"
+          },
+          "product_type": {
+            "type": "string",
+            "enum": [
+              "good",
+              "service"
+            ],
+            "title": "Product Type",
+            "default": "good"
+          },
+          "hsn_sac_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code"
+          },
+          "unit_of_measure": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Unit Of Measure",
+            "default": "unit"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 9999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit Price"
+          },
+          "discount_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Discount Pct",
+            "default": "0.00"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description",
+          "quantity",
+          "unit_price"
+        ],
+        "title": "ArInvoiceLineInput",
+        "description": "Input line for creating or replacing draft AR invoice lines."
+      },
+      "ArInvoiceLineRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "line_number": {
+            "type": "integer",
+            "title": "Line Number"
+          },
+          "sales_order_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Order Line Id"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "revenue_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revenue Account Id"
+          },
+          "tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Id"
+          },
+          "sku_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sku Snapshot"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "product_type_snapshot": {
+            "type": "string",
+            "title": "Product Type Snapshot"
+          },
+          "hsn_sac_code_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code Snapshot"
+          },
+          "unit_of_measure": {
+            "type": "string",
+            "title": "Unit Of Measure"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "type": "string",
+            "title": "Unit Price"
+          },
+          "discount_pct": {
+            "type": "string",
+            "title": "Discount Pct"
+          },
+          "line_gross": {
+            "type": "string",
+            "title": "Line Gross"
+          },
+          "discount_amount": {
+            "type": "string",
+            "title": "Discount Amount"
+          },
+          "taxable_amount": {
+            "type": "string",
+            "title": "Taxable Amount"
+          },
+          "tax_regime_snapshot": {
+            "type": "string",
+            "title": "Tax Regime Snapshot"
+          },
+          "tax_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Tax Rate Pct Snapshot"
+          },
+          "cgst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Cgst Rate Pct Snapshot"
+          },
+          "sgst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Sgst Rate Pct Snapshot"
+          },
+          "igst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Igst Rate Pct Snapshot"
+          },
+          "cgst_amount": {
+            "type": "string",
+            "title": "Cgst Amount"
+          },
+          "sgst_amount": {
+            "type": "string",
+            "title": "Sgst Amount"
+          },
+          "igst_amount": {
+            "type": "string",
+            "title": "Igst Amount"
+          },
+          "tax_amount": {
+            "type": "string",
+            "title": "Tax Amount"
+          },
+          "line_total": {
+            "type": "string",
+            "title": "Line Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "line_number",
+          "sales_order_line_id",
+          "product_id",
+          "revenue_account_id",
+          "tax_rate_id",
+          "sku_snapshot",
+          "description",
+          "product_type_snapshot",
+          "hsn_sac_code_snapshot",
+          "unit_of_measure",
+          "quantity",
+          "unit_price",
+          "discount_pct",
+          "line_gross",
+          "discount_amount",
+          "taxable_amount",
+          "tax_regime_snapshot",
+          "tax_rate_pct_snapshot",
+          "cgst_rate_pct_snapshot",
+          "sgst_rate_pct_snapshot",
+          "igst_rate_pct_snapshot",
+          "cgst_amount",
+          "sgst_amount",
+          "igst_amount",
+          "tax_amount",
+          "line_total"
+        ],
+        "title": "ArInvoiceLineRead",
+        "description": "Serialized AR invoice line."
+      },
+      "ArInvoiceListRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ArInvoiceRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ArInvoiceListRead",
+        "description": "Paginated AR invoice list response."
+      },
+      "ArInvoiceRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "invoice_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Number"
+          },
+          "series_prefix": {
+            "type": "string",
+            "title": "Series Prefix"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "crm_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Crm Account Id"
+          },
+          "customer_name_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name Snapshot"
+          },
+          "sales_order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Order Id"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "fiscal_year_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year Id"
+          },
+          "fiscal_period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Period Id"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "reversal_journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Journal Entry Id"
+          },
+          "invoice_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Invoice Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "supply_type": {
+            "type": "string",
+            "title": "Supply Type"
+          },
+          "price_mode": {
+            "type": "string",
+            "title": "Price Mode"
+          },
+          "is_b2b": {
+            "type": "boolean",
+            "title": "Is B2B"
+          },
+          "reverse_charge": {
+            "type": "boolean",
+            "title": "Reverse Charge"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "place_of_supply_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Rule"
+          },
+          "taxable_subtotal": {
+            "type": "string",
+            "title": "Taxable Subtotal"
+          },
+          "discount_total": {
+            "type": "string",
+            "title": "Discount Total"
+          },
+          "cgst_total": {
+            "type": "string",
+            "title": "Cgst Total"
+          },
+          "sgst_total": {
+            "type": "string",
+            "title": "Sgst Total"
+          },
+          "igst_total": {
+            "type": "string",
+            "title": "Igst Total"
+          },
+          "tax_total": {
+            "type": "string",
+            "title": "Tax Total"
+          },
+          "round_off_amount": {
+            "type": "string",
+            "title": "Round Off Amount"
+          },
+          "grand_total": {
+            "type": "string",
+            "title": "Grand Total"
+          },
+          "amount_paid": {
+            "type": "string",
+            "title": "Amount Paid"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "void_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Date"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "invoice_number",
+          "series_prefix",
+          "status",
+          "crm_account_id",
+          "customer_name_snapshot",
+          "sales_order_id",
+          "branch_id",
+          "fiscal_year_id",
+          "fiscal_period_id",
+          "journal_entry_id",
+          "reversal_journal_entry_id",
+          "invoice_date",
+          "due_date",
+          "currency",
+          "supply_type",
+          "price_mode",
+          "is_b2b",
+          "reverse_charge",
+          "place_of_supply_state_code",
+          "place_of_supply_rule",
+          "taxable_subtotal",
+          "discount_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "tax_total",
+          "round_off_amount",
+          "grand_total",
+          "amount_paid",
+          "issued_at",
+          "void_date",
+          "voided_at",
+          "void_reason",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ArInvoiceRead",
+        "description": "Serialized AR invoice header summary."
+      },
+      "ArInvoiceUpdate": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "invoice_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Date"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "price_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvoicePriceMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "series_prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Prefix"
+          },
+          "reverse_charge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverse Charge"
+          },
+          "shipping_address": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipping Address"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "place_of_supply_rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Rule"
+          },
+          "place_of_supply_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Override Reason"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ArInvoiceLineInput"
+                },
+                "type": "array",
+                "maxItems": 200,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ArInvoiceUpdate",
+        "description": "Update a draft AR invoice; `lines` replaces the full lines array (A13)."
+      },
+      "ArIssueRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ArIssueRequest",
+        "description": "Issue a draft AR invoice or credit/debit note to GL."
+      },
+      "ArNoteCreate": {
+        "properties": {
+          "note_type": {
+            "$ref": "#/components/schemas/NoteType"
+          },
+          "original_invoice_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Invoice Id"
+          },
+          "note_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Note Date"
+          },
+          "series_prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Prefix"
+          },
+          "reason_code": {
+            "$ref": "#/components/schemas/NoteReasonCode"
+          },
+          "reason_text": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason Text"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ArNoteLineInput"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "note_type",
+          "original_invoice_id",
+          "note_date",
+          "reason_code",
+          "reason_text",
+          "lines"
+        ],
+        "title": "ArNoteCreate",
+        "description": "Create a draft AR credit or debit note linked to an issued invoice."
+      },
+      "ArNoteDetailRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "note_type": {
+            "type": "string",
+            "title": "Note Type"
+          },
+          "note_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Number"
+          },
+          "series_prefix": {
+            "type": "string",
+            "title": "Series Prefix"
+          },
+          "original_invoice_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Invoice Id"
+          },
+          "original_invoice_number_snapshot": {
+            "type": "string",
+            "title": "Original Invoice Number Snapshot"
+          },
+          "original_invoice_date_snapshot": {
+            "type": "string",
+            "format": "date",
+            "title": "Original Invoice Date Snapshot"
+          },
+          "crm_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Crm Account Id"
+          },
+          "fiscal_year_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year Id"
+          },
+          "fiscal_period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Period Id"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "reversal_journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Journal Entry Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "note_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Note Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "supply_type": {
+            "type": "string",
+            "title": "Supply Type"
+          },
+          "place_of_supply_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Rule"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "reason_code": {
+            "type": "string",
+            "title": "Reason Code"
+          },
+          "reason_text": {
+            "type": "string",
+            "title": "Reason Text"
+          },
+          "sec_34_time_limit_exceeded": {
+            "type": "boolean",
+            "title": "Sec 34 Time Limit Exceeded"
+          },
+          "taxable_subtotal": {
+            "type": "string",
+            "title": "Taxable Subtotal"
+          },
+          "cgst_total": {
+            "type": "string",
+            "title": "Cgst Total"
+          },
+          "sgst_total": {
+            "type": "string",
+            "title": "Sgst Total"
+          },
+          "igst_total": {
+            "type": "string",
+            "title": "Igst Total"
+          },
+          "tax_total": {
+            "type": "string",
+            "title": "Tax Total"
+          },
+          "round_off_amount": {
+            "type": "string",
+            "title": "Round Off Amount"
+          },
+          "grand_total": {
+            "type": "string",
+            "title": "Grand Total"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "void_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Date"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "creator_membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creator Membership Id"
+          },
+          "issued_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued By Membership Id"
+          },
+          "voided_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided By Membership Id"
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ArNoteLineRead"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "note_type",
+          "note_number",
+          "series_prefix",
+          "original_invoice_id",
+          "original_invoice_number_snapshot",
+          "original_invoice_date_snapshot",
+          "crm_account_id",
+          "fiscal_year_id",
+          "fiscal_period_id",
+          "journal_entry_id",
+          "reversal_journal_entry_id",
+          "status",
+          "note_date",
+          "currency",
+          "supply_type",
+          "place_of_supply_rule",
+          "place_of_supply_state_code",
+          "reason_code",
+          "reason_text",
+          "sec_34_time_limit_exceeded",
+          "taxable_subtotal",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "tax_total",
+          "round_off_amount",
+          "grand_total",
+          "issued_at",
+          "void_date",
+          "voided_at",
+          "void_reason",
+          "version",
+          "created_at",
+          "updated_at",
+          "creator_membership_id",
+          "issued_by_membership_id",
+          "voided_by_membership_id",
+          "closed_period_override_reason",
+          "notes",
+          "lines"
+        ],
+        "title": "ArNoteDetailRead",
+        "description": "Full AR credit/debit note detail including lines."
+      },
+      "ArNoteLineInput": {
+        "properties": {
+          "original_invoice_line_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Invoice Line Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 9999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "original_invoice_line_id",
+          "quantity"
+        ],
+        "title": "ArNoteLineInput",
+        "description": "Input line for an AR credit/debit note referencing `original_invoice_line_id` (A15)."
+      },
+      "ArNoteLineRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "line_number": {
+            "type": "integer",
+            "title": "Line Number"
+          },
+          "original_invoice_line_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Invoice Line Id"
+          },
+          "revenue_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revenue Account Id"
+          },
+          "tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "hsn_sac_code_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code Snapshot"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "type": "string",
+            "title": "Unit Price"
+          },
+          "taxable_amount": {
+            "type": "string",
+            "title": "Taxable Amount"
+          },
+          "tax_regime_snapshot": {
+            "type": "string",
+            "title": "Tax Regime Snapshot"
+          },
+          "tax_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Tax Rate Pct Snapshot"
+          },
+          "cgst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Cgst Rate Pct Snapshot"
+          },
+          "sgst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Sgst Rate Pct Snapshot"
+          },
+          "igst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Igst Rate Pct Snapshot"
+          },
+          "cgst_amount": {
+            "type": "string",
+            "title": "Cgst Amount"
+          },
+          "sgst_amount": {
+            "type": "string",
+            "title": "Sgst Amount"
+          },
+          "igst_amount": {
+            "type": "string",
+            "title": "Igst Amount"
+          },
+          "tax_amount": {
+            "type": "string",
+            "title": "Tax Amount"
+          },
+          "line_total": {
+            "type": "string",
+            "title": "Line Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "line_number",
+          "original_invoice_line_id",
+          "revenue_account_id",
+          "tax_rate_id",
+          "description",
+          "hsn_sac_code_snapshot",
+          "quantity",
+          "unit_price",
+          "taxable_amount",
+          "tax_regime_snapshot",
+          "tax_rate_pct_snapshot",
+          "cgst_rate_pct_snapshot",
+          "sgst_rate_pct_snapshot",
+          "igst_rate_pct_snapshot",
+          "cgst_amount",
+          "sgst_amount",
+          "igst_amount",
+          "tax_amount",
+          "line_total"
+        ],
+        "title": "ArNoteLineRead",
+        "description": "Serialized AR credit/debit note line."
+      },
+      "ArNoteListRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ArNoteRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ArNoteListRead",
+        "description": "Paginated AR credit/debit note list response."
+      },
+      "ArNoteRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "note_type": {
+            "type": "string",
+            "title": "Note Type"
+          },
+          "note_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Number"
+          },
+          "series_prefix": {
+            "type": "string",
+            "title": "Series Prefix"
+          },
+          "original_invoice_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Invoice Id"
+          },
+          "original_invoice_number_snapshot": {
+            "type": "string",
+            "title": "Original Invoice Number Snapshot"
+          },
+          "original_invoice_date_snapshot": {
+            "type": "string",
+            "format": "date",
+            "title": "Original Invoice Date Snapshot"
+          },
+          "crm_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Crm Account Id"
+          },
+          "fiscal_year_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year Id"
+          },
+          "fiscal_period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Period Id"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "reversal_journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Journal Entry Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "note_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Note Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "supply_type": {
+            "type": "string",
+            "title": "Supply Type"
+          },
+          "place_of_supply_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Rule"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "reason_code": {
+            "type": "string",
+            "title": "Reason Code"
+          },
+          "reason_text": {
+            "type": "string",
+            "title": "Reason Text"
+          },
+          "sec_34_time_limit_exceeded": {
+            "type": "boolean",
+            "title": "Sec 34 Time Limit Exceeded"
+          },
+          "taxable_subtotal": {
+            "type": "string",
+            "title": "Taxable Subtotal"
+          },
+          "cgst_total": {
+            "type": "string",
+            "title": "Cgst Total"
+          },
+          "sgst_total": {
+            "type": "string",
+            "title": "Sgst Total"
+          },
+          "igst_total": {
+            "type": "string",
+            "title": "Igst Total"
+          },
+          "tax_total": {
+            "type": "string",
+            "title": "Tax Total"
+          },
+          "round_off_amount": {
+            "type": "string",
+            "title": "Round Off Amount"
+          },
+          "grand_total": {
+            "type": "string",
+            "title": "Grand Total"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "void_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Date"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "note_type",
+          "note_number",
+          "series_prefix",
+          "original_invoice_id",
+          "original_invoice_number_snapshot",
+          "original_invoice_date_snapshot",
+          "crm_account_id",
+          "fiscal_year_id",
+          "fiscal_period_id",
+          "journal_entry_id",
+          "reversal_journal_entry_id",
+          "status",
+          "note_date",
+          "currency",
+          "supply_type",
+          "place_of_supply_rule",
+          "place_of_supply_state_code",
+          "reason_code",
+          "reason_text",
+          "sec_34_time_limit_exceeded",
+          "taxable_subtotal",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "tax_total",
+          "round_off_amount",
+          "grand_total",
+          "issued_at",
+          "void_date",
+          "voided_at",
+          "void_reason",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ArNoteRead",
+        "description": "Serialized AR credit/debit note header summary."
+      },
+      "ArNoteUpdate": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "note_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Date"
+          },
+          "series_prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Prefix"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ArNoteLineInput"
+                },
+                "type": "array",
+                "maxItems": 200,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ArNoteUpdate",
+        "description": "Update a draft AR credit/debit note; `lines` replaces the full lines array."
+      },
+      "ArVoidRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "void_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Void Date"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason"
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version",
+          "void_date",
+          "reason"
+        ],
+        "title": "ArVoidRequest",
+        "description": "Void an issued AR invoice or note within its original fiscal period (A13, A16)."
       },
       "AuditLogRead": {
         "properties": {
@@ -19011,6 +23278,25 @@
         "title": "InvitationRead",
         "description": "Organization invitation record (never returns stored token_hash)."
       },
+      "InvoicePriceMode": {
+        "type": "string",
+        "enum": [
+          "exclusive",
+          "inclusive"
+        ],
+        "title": "InvoicePriceMode",
+        "description": "Line unit-price tax basis."
+      },
+      "InvoiceStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "issued",
+          "void"
+        ],
+        "title": "InvoiceStatus",
+        "description": "Lifecycle states for AR invoices and credit/debit notes."
+      },
       "InvoicingStatus": {
         "type": "string",
         "enum": [
@@ -21230,6 +25516,28 @@
           "updated_at"
         ],
         "title": "NoteRead"
+      },
+      "NoteReasonCode": {
+        "type": "string",
+        "enum": [
+          "sales_return",
+          "price_correction",
+          "deficient_service",
+          "tax_correction",
+          "additional_charge",
+          "other"
+        ],
+        "title": "NoteReasonCode",
+        "description": "Structured reason codes for AR credit/debit notes."
+      },
+      "NoteType": {
+        "type": "string",
+        "enum": [
+          "credit_note",
+          "debit_note"
+        ],
+        "title": "NoteType",
+        "description": "AR adjustment note kinds."
       },
       "NoteUpdate": {
         "properties": {
@@ -30951,6 +35259,627 @@
           "overdue_now_count"
         ],
         "title": "TasksRead"
+      },
+      "TaxRateCreate": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "tax_regime": {
+            "$ref": "#/components/schemas/TaxRegime"
+          },
+          "rate_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Rate Pct"
+          },
+          "cgst_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Cgst Rate Pct",
+            "default": "0.000"
+          },
+          "sgst_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Sgst Rate Pct",
+            "default": "0.000"
+          },
+          "igst_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Igst Rate Pct",
+            "default": "0.000"
+          },
+          "output_cgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Cgst Account Id"
+          },
+          "output_sgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Sgst Account Id"
+          },
+          "output_igst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Igst Account Id"
+          },
+          "input_cgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Cgst Account Id"
+          },
+          "input_sgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Sgst Account Id"
+          },
+          "input_igst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Igst Account Id"
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "effective_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To"
+          },
+          "is_reverse_charge_eligible": {
+            "type": "boolean",
+            "title": "Is Reverse Charge Eligible",
+            "default": false
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "tax_regime",
+          "rate_pct",
+          "effective_from"
+        ],
+        "title": "TaxRateCreate",
+        "description": "Create a tenant-scoped tax or GST rate definition (A20)."
+      },
+      "TaxRateListRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaxRateRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "TaxRateListRead",
+        "description": "Paginated tax rate list response."
+      },
+      "TaxRateRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "tax_regime": {
+            "type": "string",
+            "title": "Tax Regime"
+          },
+          "rate_pct": {
+            "type": "string",
+            "title": "Rate Pct"
+          },
+          "cgst_rate_pct": {
+            "type": "string",
+            "title": "Cgst Rate Pct"
+          },
+          "sgst_rate_pct": {
+            "type": "string",
+            "title": "Sgst Rate Pct"
+          },
+          "igst_rate_pct": {
+            "type": "string",
+            "title": "Igst Rate Pct"
+          },
+          "output_cgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Cgst Account Id"
+          },
+          "output_sgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Sgst Account Id"
+          },
+          "output_igst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Igst Account Id"
+          },
+          "input_cgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Cgst Account Id"
+          },
+          "input_sgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Sgst Account Id"
+          },
+          "input_igst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Igst Account Id"
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "effective_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To"
+          },
+          "is_reverse_charge_eligible": {
+            "type": "boolean",
+            "title": "Is Reverse Charge Eligible"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "tax_regime",
+          "rate_pct",
+          "cgst_rate_pct",
+          "sgst_rate_pct",
+          "igst_rate_pct",
+          "output_cgst_account_id",
+          "output_sgst_account_id",
+          "output_igst_account_id",
+          "input_cgst_account_id",
+          "input_sgst_account_id",
+          "input_igst_account_id",
+          "effective_from",
+          "effective_to",
+          "is_reverse_charge_eligible",
+          "is_active",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "TaxRateRead",
+        "description": "Serialized tax/GST rate definition."
+      },
+      "TaxRateUpdate": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "tax_regime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxRegime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rate_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Pct"
+          },
+          "cgst_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cgst Rate Pct"
+          },
+          "sgst_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sgst Rate Pct"
+          },
+          "igst_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Igst Rate Pct"
+          },
+          "output_cgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Cgst Account Id"
+          },
+          "output_sgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Sgst Account Id"
+          },
+          "output_igst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Igst Account Id"
+          },
+          "input_cgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Cgst Account Id"
+          },
+          "input_sgst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Sgst Account Id"
+          },
+          "input_igst_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Igst Account Id"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "effective_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To"
+          },
+          "is_reverse_charge_eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Reverse Charge Eligible"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "TaxRateUpdate",
+        "description": "Update a tax rate under optimistic concurrency (`expected_version`)."
+      },
+      "TaxRegime": {
+        "type": "string",
+        "enum": [
+          "gst",
+          "generic",
+          "exempt",
+          "nil_rated",
+          "non_gst"
+        ],
+        "title": "TaxRegime",
+        "description": "Classification of a tax rate definition (A20: non-GST/generic positive rates rejected)."
       },
       "TimelineEntryRead": {
         "properties": {
