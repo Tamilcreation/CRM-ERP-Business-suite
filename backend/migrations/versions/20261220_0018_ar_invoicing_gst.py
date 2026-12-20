@@ -381,18 +381,16 @@ def upgrade() -> None:
     )
 
     # 3. Widen sales_orders invoicing_status CHECK for Decision #1 / A2 / A21
-    op.drop_constraint("ck_sales_orders_invoicing_status_valid", "sales_orders", type_="check")
+    op.drop_constraint("invoicing_status_valid", "sales_orders", type_="check")
     op.create_check_constraint(
-        "ck_sales_orders_invoicing_status_valid",
+        "invoicing_status_valid",
         "sales_orders",
         "invoicing_status IN "
         "('not_ready', 'ready_for_invoicing', 'handed_off', 'partially_invoiced', 'invoiced')",
     )
-    op.drop_constraint(
-        "ck_sales_orders_invoicing_handoff_consistency", "sales_orders", type_="check"
-    )
+    op.drop_constraint("invoicing_handoff_consistency", "sales_orders", type_="check")
     op.create_check_constraint(
-        "ck_sales_orders_invoicing_handoff_consistency",
+        "invoicing_handoff_consistency",
         "sales_orders",
         "(invoicing_status IN ('handed_off', 'partially_invoiced', 'invoiced') "
         "AND status = 'confirmed' AND invoicing_handoff_at IS NOT NULL) "
@@ -1467,26 +1465,26 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION IF EXISTS prevent_ar_invoice_mutation();")
 
     # 3. Revert sales_orders widened checks & remove temporary downgrade guard
-    op.drop_constraint("ck_so_no_partially_invoiced_downgrade", "sales_orders", type_="check")
-    op.drop_constraint(
-        "ck_sales_orders_invoicing_handoff_consistency", "sales_orders", type_="check"
+    op.execute(
+        "ALTER TABLE sales_orders DROP CONSTRAINT ck_so_no_partially_invoiced_downgrade;"
     )
+    op.drop_constraint("invoicing_handoff_consistency", "sales_orders", type_="check")
     op.create_check_constraint(
-        "ck_sales_orders_invoicing_handoff_consistency",
+        "invoicing_handoff_consistency",
         "sales_orders",
         "(invoicing_status IN ('handed_off', 'invoiced') "
         "AND status = 'confirmed' AND invoicing_handoff_at IS NOT NULL) "
         "OR (invoicing_status NOT IN ('handed_off', 'invoiced'))",
     )
-    op.drop_constraint("ck_sales_orders_invoicing_status_valid", "sales_orders", type_="check")
+    op.drop_constraint("invoicing_status_valid", "sales_orders", type_="check")
     op.create_check_constraint(
-        "ck_sales_orders_invoicing_status_valid",
+        "invoicing_status_valid",
         "sales_orders",
         "invoicing_status IN ('not_ready', 'ready_for_invoicing', 'handed_off', 'invoiced')",
     )
 
     # 4. Drop additive columns on sales_products, crm_accounts, branches, organization_settings
-    op.drop_constraint("ck_sp_no_tax_rate_downgrade", "sales_products", type_="check")
+    op.execute("ALTER TABLE sales_products DROP CONSTRAINT ck_sp_no_tax_rate_downgrade;")
     op.drop_constraint("fk_sales_products_tenant_tax_rate", "sales_products", type_="foreignkey")
     op.drop_constraint("hsn_sac_code_format", "sales_products", type_="check")
     op.drop_column("sales_products", "default_tax_rate_id")

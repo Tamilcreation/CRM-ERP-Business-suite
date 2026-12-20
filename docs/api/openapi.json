@@ -18908,6 +18908,7 @@
           "not_ready",
           "ready_for_invoicing",
           "handed_off",
+          "partially_invoiced",
           "invoiced"
         ],
         "title": "InvoicingStatus",
