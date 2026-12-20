@@ -247,3 +247,73 @@ async def test_all_backfill_scripts_fail_closed_on_mismatched_target(
             await mod.run_backfill(**kwargs)
     finally:
         get_settings.cache_clear()
+
+
+def test_env_do_run_migrations_does_not_leave_probe_transaction_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ensure the migration guard probe closes its autobegun transaction before Alembic runs."""
+    import importlib.util
+    from pathlib import Path
+    from unittest.mock import MagicMock
+
+    env_path = Path(__file__).resolve().parents[1] / "migrations" / "env.py"
+    spec = importlib.util.spec_from_file_location("alembic_env_probe_test", env_path)
+    assert spec is not None and spec.loader is not None
+    env_mod = importlib.util.module_from_spec(spec)
+
+    mock_ctx = MagicMock()
+    mock_ctx.config = MagicMock()
+    mock_ctx.config.config_file_name = None
+    mock_ctx.is_offline_mode.return_value = True
+    monkeypatch.setattr("alembic.context", mock_ctx)
+
+    # Load module via importlib with patched alembic.context in offline mode to avoid side effects
+    monkeypatch.setenv("QA_MODE", "1")
+    monkeypatch.setenv("DISABLE_DOTENV", "1")
+    monkeypatch.setattr(mock_ctx, "configure", MagicMock())
+    monkeypatch.setattr(mock_ctx, "run_migrations", MagicMock())
+    monkeypatch.setattr(
+        "app.core.config.get_settings",
+        lambda: type(
+            "S",
+            (),
+            {
+                "migration_database_url": (
+                    "postgresql+psycopg://qa_migrator:x@127.0.0.1:5432/business_suite_qa"
+                )
+            },
+        )(),
+    )
+    for k, v in _valid_qa_env().items():
+        monkeypatch.setenv(k, v)
+    spec.loader.exec_module(env_mod)
+
+    conn = MagicMock()
+    conn.dialect.name = "postgresql"
+    conn.in_transaction.return_value = True
+    monkeypatch.setattr(
+        env_mod,
+        "verify_sync_connection_target",
+        lambda c, *, role_kind: {"database": "business_suite_qa", "role_kind": role_kind},
+    )
+
+    tx_events: list[str] = []
+
+    def _begin_tx() -> object:
+        # Assert probe transaction was already closed before Alembic starts its own transaction.
+        assert conn.rollback.called or conn.commit.called
+        tx_events.append("begin")
+
+        class _CM:
+            def __enter__(self) -> None:
+                tx_events.append("enter")
+
+            def __exit__(self, *_: object) -> None:
+                tx_events.append("exit")
+
+        return _CM()
+
+    mock_ctx.begin_transaction = _begin_tx
+    env_mod.do_run_migrations(conn)
+    assert tx_events == ["begin", "enter", "exit"]

@@ -63,6 +63,9 @@ def do_run_migrations(connection: Connection) -> None:
     """Execute migrations synchronously on an open DBAPI connection."""
     if is_target_guard_required():
         verify_sync_connection_target(connection, role_kind="migration")
+        # Close the autobegun read-only probe transaction so Alembic owns and commits the DDL tx.
+        if connection.in_transaction():
+            connection.rollback()
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
