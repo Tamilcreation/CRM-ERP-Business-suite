@@ -759,6 +759,122 @@ PROCUREMENT_3B_PERMISSIONS: tuple[PermissionSpec, ...] = (
 )
 PROCUREMENT_3B_PERMISSION_CODES = frozenset(spec.code for spec in PROCUREMENT_3B_PERMISSIONS)
 
+FINANCE_3C_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "finance:accounts:read",
+        "finance",
+        "accounts",
+        "read",
+        "View the organization chart of accounts.",
+    ),
+    PermissionSpec(
+        "finance:accounts:manage",
+        "finance",
+        "accounts",
+        "manage",
+        "Initialize, create, update, deactivate, and delete unused GL accounts.",
+    ),
+    PermissionSpec(
+        "finance:periods:read",
+        "finance",
+        "periods",
+        "read",
+        "View fiscal years and monthly accounting periods.",
+    ),
+    PermissionSpec(
+        "finance:periods:manage",
+        "finance",
+        "periods",
+        "manage",
+        "Create fiscal years and initialize monthly accounting periods.",
+    ),
+    PermissionSpec(
+        "finance:periods:close",
+        "finance",
+        "periods",
+        "close",
+        "Soft-close or hard-close accounting periods and fiscal years.",
+    ),
+    PermissionSpec(
+        "finance:periods:reopen",
+        "finance",
+        "periods",
+        "reopen",
+        "Reopen soft-closed or hard-closed accounting periods with audit reason.",
+    ),
+    PermissionSpec(
+        "finance:periods:post_closed",
+        "finance",
+        "periods",
+        "post_closed",
+        "Post adjusting journal entries into soft-closed periods with override reason.",
+    ),
+    PermissionSpec(
+        "finance:journals:read",
+        "finance",
+        "journals",
+        "read",
+        "View general ledger journal entries and lines.",
+    ),
+    PermissionSpec(
+        "finance:journals:create",
+        "finance",
+        "journals",
+        "create",
+        "Create draft manual and opening-balance journal entries.",
+    ),
+    PermissionSpec(
+        "finance:journals:update",
+        "finance",
+        "journals",
+        "update",
+        "Edit or soft-delete draft journal entries.",
+    ),
+    PermissionSpec(
+        "finance:journals:post",
+        "finance",
+        "journals",
+        "post",
+        "Post balanced draft journal entries to the general ledger (SoD enforced).",
+    ),
+    PermissionSpec(
+        "finance:journals:reverse",
+        "finance",
+        "journals",
+        "reverse",
+        "Reverse posted journal entries with reciprocal reversal journals.",
+    ),
+    PermissionSpec(
+        "finance:journals:export",
+        "finance",
+        "journals",
+        "export",
+        "Export general ledger journal entries as CSV.",
+    ),
+    PermissionSpec(
+        "finance:reports:read",
+        "finance",
+        "reports",
+        "read",
+        "View trial balance, general ledger, profit & loss, and balance sheet reports.",
+    ),
+    PermissionSpec(
+        "finance:reports:export",
+        "finance",
+        "reports",
+        "export",
+        "Export financial reports as CSV.",
+    ),
+    PermissionSpec(
+        "finance:settings:read",
+        "finance",
+        "settings",
+        "read",
+        "View organization finance and general ledger configuration.",
+    ),
+)
+FINANCE_3C_PERMISSION_CODES = frozenset(spec.code for spec in FINANCE_3C_PERMISSIONS)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
@@ -768,6 +884,7 @@ ALL_PERMISSIONS = (
     + SALES_2E_PERMISSIONS
     + INVENTORY_3A_PERMISSIONS
     + PROCUREMENT_3B_PERMISSIONS
+    + FINANCE_3C_PERMISSIONS
 )
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)

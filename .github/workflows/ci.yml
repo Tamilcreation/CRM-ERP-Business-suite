@@ -141,6 +141,7 @@ jobs:
           python -m app.scripts.backfill_sales_2e --catalog-only
           python -m app.scripts.backfill_inventory_3a --catalog-only
           python -m app.scripts.backfill_procurement_3b --catalog-only
+          python -m app.scripts.backfill_finance_3c --catalog-only
 
       - name: Start Celery worker
         working-directory: backend
