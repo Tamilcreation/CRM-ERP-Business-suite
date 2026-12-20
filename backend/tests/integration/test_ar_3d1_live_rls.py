@@ -588,7 +588,104 @@ async def test_ar_3d1_live_rls_triggers_races_rollback_and_manual_tieout() -> No
             _try_issue(d1.id, f"race-i1-{org_b.id}"),
             _try_issue(d2.id, f"race-i2-{org_b.id}"),
         )
-        assert sorted(results) == ["ok", "over_invoicing_blocked"]
+        assert sorted(results) == ["ok", "order_not_ready_for_invoicing"]
+
+        # 6b. Partial-invoicing over-invoicing race (qty 5: 1 issued -> partially_invoiced,
+        #     then concurrent 3 vs 3 -> winner leaves 4/5 billed, loser hits over_invoicing_blocked)
+        async with factory.begin() as db:
+            await set_tenant_context(db, org_b.id)
+            so_p = SalesOrder(
+                id=uuid.uuid4(),
+                tenant_id=org_b.id,
+                order_number=f"SO-2026-{uuid.uuid4().hex[:6]}",
+                account_id=mh_b.id,
+                status=SalesOrderStatus.CONFIRMED.value,
+                invoicing_status=InvoicingStatus.HANDED_OFF.value,
+                invoicing_handoff_at=mh_b.created_at,
+                currency="INR",
+                subtotal_amount=Decimal("500.00"),
+                discount_total=Decimal("0.00"),
+                grand_total=Decimal("500.00"),
+                confirmed_at=mh_b.created_at,
+            )
+            db.add(so_p)
+            await db.flush()
+            sol_p = SalesOrderLine(
+                id=uuid.uuid4(),
+                tenant_id=org_b.id,
+                order_id=so_p.id,
+                product_id=prod.id,
+                line_number=1,
+                sku_snapshot=prod.sku,
+                name_snapshot=prod.name,
+                unit_of_measure="unit",
+                quantity=Decimal("5.0000"),
+                unit_price=Decimal("100.0000"),
+                discount_pct=Decimal("0.00"),
+                line_total=Decimal("500.00"),
+                currency="INR",
+            )
+            db.add(sol_p)
+            await db.flush()
+            dp0 = await create_invoice_from_order(
+                db,
+                principal=creator_b,
+                order_id=so_p.id,
+                payload=ArInvoiceFromOrderRequest(
+                    invoice_date=date(2026, 4, 20),
+                    due_date=date(2026, 4, 30),
+                    lines=[
+                        ArInvoiceFromOrderLineRequest(
+                            sales_order_line_id=sol_p.id, quantity=Decimal("1")
+                        )
+                    ],
+                ),
+                idempotency_key=f"prace-d0-{org_b.id}",
+            )
+            issued_p0 = await issue_invoice(
+                db,
+                principal=issuer_b,
+                invoice_id=dp0.id,
+                payload=ArIssueRequest(expected_version=1),
+                idempotency_key=f"prace-i0-{org_b.id}",
+            )
+            assert issued_p0.invoice_number == "INV-2627-000002"
+            dp1 = await create_invoice_from_order(
+                db,
+                principal=creator_b,
+                order_id=so_p.id,
+                payload=ArInvoiceFromOrderRequest(
+                    invoice_date=date(2026, 4, 20),
+                    due_date=date(2026, 4, 30),
+                    lines=[
+                        ArInvoiceFromOrderLineRequest(
+                            sales_order_line_id=sol_p.id, quantity=Decimal("3")
+                        )
+                    ],
+                ),
+                idempotency_key=f"prace-d1-{org_b.id}",
+            )
+            dp2 = await create_invoice_from_order(
+                db,
+                principal=creator_b,
+                order_id=so_p.id,
+                payload=ArInvoiceFromOrderRequest(
+                    invoice_date=date(2026, 4, 20),
+                    due_date=date(2026, 4, 30),
+                    lines=[
+                        ArInvoiceFromOrderLineRequest(
+                            sales_order_line_id=sol_p.id, quantity=Decimal("3")
+                        )
+                    ],
+                ),
+                idempotency_key=f"prace-d2-{org_b.id}",
+            )
+
+        p_results = await asyncio.gather(
+            _try_issue(dp1.id, f"prace-i1-{org_b.id}"),
+            _try_issue(dp2.id, f"prace-i2-{org_b.id}"),
+        )
+        assert sorted(p_results) == ["ok", "over_invoicing_blocked"]
 
         # 7. Failed/rolled-back issue + concurrent gapless numbering leave ZERO gaps
         draft_ids: list[uuid.UUID] = []
@@ -629,7 +726,7 @@ async def test_ar_3d1_live_rls_triggers_races_rollback_and_manual_tieout() -> No
                     payload=ArIssueRequest(expected_version=1),
                     idempotency_key=f"seq-rb-{draft_ids[0]}",
                 )
-                assert rolled.invoice_number == "INV-2627-000002"
+                assert rolled.invoice_number == "INV-2627-000004"
                 raise RuntimeError("force_rollback")
 
         async def _issue_seq(inv_id: uuid.UUID, key: str) -> str:
@@ -649,9 +746,9 @@ async def test_ar_3d1_live_rls_triggers_races_rollback_and_manual_tieout() -> No
             *[_issue_seq(did, f"seq-i-{did}") for did in draft_ids]
         )
         assert sorted(nums) == [
-            "INV-2627-000002",
-            "INV-2627-000003",
             "INV-2627-000004",
+            "INV-2627-000005",
+            "INV-2627-000006",
         ]
 
         # 7b. Decreasing date rejected without advancing sequence
@@ -720,7 +817,7 @@ async def test_ar_3d1_live_rls_triggers_races_rollback_and_manual_tieout() -> No
                 payload=ArIssueRequest(expected_version=1),
                 idempotency_key=f"next-i-{org_b.id}",
             )
-            assert next_i.invoice_number == "INV-2627-000005"
+            assert next_i.invoice_number == "INV-2627-000007"
 
         # 8. Backfill COA idempotency
         async with factory.begin() as db:
