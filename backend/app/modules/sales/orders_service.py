@@ -1270,6 +1270,7 @@ async def cancel_order(
         raise ConflictError("Sales order is already cancelled.")
     if order.invoicing_status in (
         InvoicingStatus.HANDED_OFF.value,
+        InvoicingStatus.PARTIALLY_INVOICED.value,
         InvoicingStatus.INVOICED.value,
     ):
         raise ConflictError(
