@@ -26,6 +26,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import Settings, get_settings
 from app.core.database import set_tenant_context
+from app.core.db_target_guard import (
+    DatabaseTargetGuardError,
+    is_dotenv_disabled,
+    is_target_guard_required,
+    validate_single_url_for_role,
+    verify_async_connection_target,
+)
 from app.core.windows_loop import configure_windows_event_loop
 from app.modules.crm.deals_service import seed_default_pipeline
 from app.modules.organizations.models import Organization, OrganizationStatus
@@ -47,14 +54,21 @@ class BackfillError(RuntimeError):
 
 
 async def discover_active_organizations(migration_url: str) -> list[UUID]:
-    settings = DiscoverySettings()
+    settings = DiscoverySettings(_env_file=None) if is_dotenv_disabled() else DiscoverySettings()
     url = make_url(migration_url).set(
         username=settings.POSTGRES_USER,
         password=settings.POSTGRES_PASSWORD.get_secret_value(),
     )
+    guard_required = is_target_guard_required()
+    if guard_required:
+        validate_single_url_for_role(
+            url.render_as_string(hide_password=False), role_kind="discovery"
+        )
     engine = create_async_engine(url)
     try:
         async with engine.begin() as conn:
+            if guard_required:
+                await verify_async_connection_target(conn, role_kind="discovery")
             await conn.execute(text("SET TRANSACTION READ ONLY"))
             # PostgreSQL errors if RLS would filter the query with row_security off.
             await conn.execute(text("SET LOCAL row_security = off"))
@@ -70,6 +84,8 @@ async def discover_active_organizations(migration_url: str) -> list[UUID]:
                     )
                 ).all()
             )
+    except DatabaseTargetGuardError:
+        raise
     except SQLAlchemyError:
         raise BackfillError(
             "Cannot enumerate organizations with --all-orgs. Configure POSTGRES_USER and "

@@ -7,6 +7,11 @@ from alembic import context
 from app.common.models import Base
 from app.core import idempotency as _idempotency_models  # noqa: F401
 from app.core.config import get_settings
+from app.core.db_target_guard import (
+    is_target_guard_required,
+    validate_single_url_for_role,
+    verify_sync_connection_target,
+)
 from app.core.windows_loop import configure_windows_event_loop
 from app.modules.audit import models as _audit_models  # noqa: F401
 from app.modules.authentication import models as _auth_models  # noqa: F401
@@ -31,7 +36,10 @@ target_metadata = Base.metadata
 
 def get_database_url() -> str:
     """Resolve Alembic migration DSN (db_migrator role) from settings."""
-    return get_settings().migration_database_url
+    url = get_settings().migration_database_url
+    if is_target_guard_required():
+        validate_single_url_for_role(url, role_kind="migration")
+    return url
 
 
 def run_migrations_offline() -> None:
@@ -52,6 +60,8 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     """Execute migrations synchronously on an open DBAPI connection."""
+    if is_target_guard_required():
+        verify_sync_connection_target(connection, role_kind="migration")
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

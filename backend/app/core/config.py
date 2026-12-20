@@ -186,5 +186,9 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    """Return cached application settings instance."""
+    """Return cached application settings instance (disabling `.env` in QA/strict mode)."""
+    import os
+
+    if os.getenv("DISABLE_DOTENV") == "1" or os.getenv("QA_MODE") == "1":
+        return Settings(_env_file=None)
     return Settings()
