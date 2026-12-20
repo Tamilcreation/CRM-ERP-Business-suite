@@ -138,6 +138,10 @@ async def create_organization_for_user(
         timezone=payload.timezone,
         allow_negative_stock=False,
         allow_self_approval_procurement=False,
+        gl_posting_enabled=False,
+        allow_self_posting_journal=False,
+        fiscal_year_start_month=1,
+        accounting_basis="accrual",
         default_over_receipt_tolerance_pct=Decimal("0.00"),
         created_by=user_id,
         updated_by=user_id,
@@ -353,6 +357,33 @@ async def update_organization_settings(
             payload.default_over_receipt_tolerance_pct
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         updated_fields.append("default_over_receipt_tolerance_pct")
+    if payload.allow_self_posting_journal is not None:
+        row.allow_self_posting_journal = payload.allow_self_posting_journal
+        updated_fields.append("allow_self_posting_journal")
+    if payload.accounting_basis is not None:
+        row.accounting_basis = payload.accounting_basis
+        updated_fields.append("accounting_basis")
+    if payload.fiscal_year_start_month is not None:
+        if payload.fiscal_year_start_month != row.fiscal_year_start_month:
+            from app.modules.finance.models import FinFiscalYear
+
+            # Lock settings row before reading fiscal years (global lock order).
+            await session.execute(
+                select(OrganizationSetting.id)
+                .where(OrganizationSetting.id == row.id)
+                .with_for_update()
+            )
+            has_fy = await session.scalar(
+                select(FinFiscalYear.id)
+                .where(FinFiscalYear.tenant_id == tenant_id)
+                .limit(1)
+            )
+            if has_fy is not None:
+                raise ConflictError(
+                    "fiscal_year_start_month cannot be changed after fiscal years exist."
+                )
+            row.fiscal_year_start_month = payload.fiscal_year_start_month
+            updated_fields.append("fiscal_year_start_month")
 
     row.updated_by = actor_user_id
     await session.flush()

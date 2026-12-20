@@ -124,6 +124,8 @@ jobs:
         working-directory: backend
         run: |
           alembic upgrade head
+          alembic downgrade 20261215_0016
+          alembic upgrade head
           alembic downgrade 20261214_0015
           alembic upgrade head
           alembic downgrade 20261213_0014

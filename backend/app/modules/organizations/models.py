@@ -1,15 +1,18 @@
 """SQLAlchemy 2.x models for organizations, settings, and branches."""
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    DateTime,
     ForeignKey,
     Index,
     Numeric,
+    SmallInteger,
     String,
     UniqueConstraint,
     Uuid,
@@ -81,6 +84,17 @@ class OrganizationSetting(
             "default_over_receipt_tolerance_pct >= 0 AND default_over_receipt_tolerance_pct <= 100",
             name="default_over_receipt_tolerance_range",
         ),
+        CheckConstraint(
+            "gl_functional_currency IS NULL OR "
+            "(length(gl_functional_currency) = 3 "
+            "AND gl_functional_currency = upper(gl_functional_currency))",
+            name="gl_functional_currency_iso",
+        ),
+        CheckConstraint(
+            "fiscal_year_start_month >= 1 AND fiscal_year_start_month <= 12",
+            name="fiscal_year_start_month_range",
+        ),
+        CheckConstraint("accounting_basis = 'accrual'", name="accounting_basis_accrual_only"),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -110,6 +124,16 @@ class OrganizationSetting(
     default_over_receipt_tolerance_pct: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), nullable=False, default=Decimal("0.00")
     )
+    gl_functional_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    gl_initialized_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    gl_posting_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    allow_self_posting_journal: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    fiscal_year_start_month: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1)
+    accounting_basis: Mapped[str] = mapped_column(String(16), nullable=False, default="accrual")
 
 
 class Branch(

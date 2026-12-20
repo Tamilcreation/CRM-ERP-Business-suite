@@ -16,6 +16,7 @@ from app.core.windows_loop import configure_windows_event_loop
 from app.modules.audit import models as _audit_models  # noqa: F401
 from app.modules.authentication import models as _auth_models  # noqa: F401
 from app.modules.crm import models as _crm_models  # noqa: F401
+from app.modules.finance import models as _finance_models  # noqa: F401
 from app.modules.inventory import models as _inventory_models  # noqa: F401
 from app.modules.organizations import models as _org_models  # noqa: F401
 from app.modules.procurement import models as _procurement_models  # noqa: F401

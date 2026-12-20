@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -67,6 +68,12 @@ class OrganizationSettingRead(BaseSchema):
     allow_negative_stock: bool
     allow_self_approval_procurement: bool
     default_over_receipt_tolerance_pct: Decimal
+    gl_functional_currency: str | None
+    gl_initialized_at: datetime | None
+    gl_posting_enabled: bool
+    allow_self_posting_journal: bool
+    fiscal_year_start_month: int
+    accounting_basis: str
     updated_at: datetime
 
 
@@ -84,6 +91,9 @@ class OrganizationSettingUpdate(BaseSchema):
     default_over_receipt_tolerance_pct: Decimal | None = Field(
         default=None, ge=Decimal("0"), le=Decimal("100"), max_digits=5, decimal_places=2
     )
+    allow_self_posting_journal: bool | None = None
+    fiscal_year_start_month: int | None = Field(default=None, ge=1, le=12)
+    accounting_basis: Literal["accrual"] | None = None
 
 
 class BranchCreate(BaseSchema):
