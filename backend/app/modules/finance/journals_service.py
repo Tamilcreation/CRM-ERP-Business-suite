@@ -163,6 +163,7 @@ async def load_journal_detail(
     period_code: str | None = None,
 ) -> JournalEntryDetailRead:
     """Build a full JournalEntryDetailRead DTO including ordered lines and account labels."""
+    await session.refresh(entry, attribute_names=["updated_at"])
     if period_code is None:
         period_code = await session.scalar(
             select(FinFiscalPeriod.code).where(

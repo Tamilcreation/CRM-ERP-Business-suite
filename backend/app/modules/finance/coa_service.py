@@ -324,6 +324,7 @@ async def _to_account_read(
     parent_map: dict[UUID, tuple[str, str]] | None = None,
     posted_ids: set[UUID] | None = None,
 ) -> AccountRead:
+    await session.refresh(account, attribute_names=["updated_at"])
     p_code: str | None = None
     p_name: str | None = None
     if account.parent_account_id is not None:

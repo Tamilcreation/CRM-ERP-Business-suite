@@ -348,6 +348,7 @@ async def close_fiscal_year(
     fy.version += 1
     fy.updated_by = principal.user_id
     await session.flush()
+    await session.refresh(fy, attribute_names=["updated_at"])
 
     await record_audit_event(
         session,
@@ -486,6 +487,7 @@ async def soft_close_period(
     period.version += 1
     period.updated_by = principal.user_id
     await session.flush()
+    await session.refresh(period, attribute_names=["updated_at"])
 
     await record_audit_event(
         session,
@@ -568,6 +570,7 @@ async def hard_close_period(
     period.version += 1
     period.updated_by = principal.user_id
     await session.flush()
+    await session.refresh(period, attribute_names=["updated_at"])
 
     await record_audit_event(
         session,
@@ -637,6 +640,7 @@ async def reopen_period(
         fy.version += 1
         fy.updated_by = principal.user_id
     await session.flush()
+    await session.refresh(period, attribute_names=["updated_at"])
 
     await record_audit_event(
         session,
