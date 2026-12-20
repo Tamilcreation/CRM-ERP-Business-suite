@@ -20,7 +20,9 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { FINANCE_MONTH_OPTIONS } from "@/components/finance/finance-helpers";
 import { AUTH_QUERY_KEY, useAuth } from "@/hooks/use-auth";
 import {
   useOrganizationSettings,
@@ -46,6 +48,8 @@ export default function OrganizationsSettingsPage() {
   const [statusMessage, setStatusMessage] = useState("");
   const [toleranceDraft, setToleranceDraft] = useState<string | null>(null);
   const [confirmSelfApprovalOpen, setConfirmSelfApprovalOpen] = useState(false);
+  const [fyStartMonthDraft, setFyStartMonthDraft] = useState<string | null>(null);
+  const [confirmSelfPostingOpen, setConfirmSelfPostingOpen] = useState(false);
 
   const canReadBranches = hasPermission("organizations:branches:read");
   const canManageBranches = hasPermission("organizations:branches:manage");
@@ -178,6 +182,52 @@ export default function OrganizationsSettingsPage() {
         err instanceof ApiClientError
           ? err.message
           : "Failed to update default over-receipt tolerance."
+      );
+    }
+  }
+
+  async function handleToggleSelfPosting(nextValue: boolean) {
+    setErrorMessage(null);
+    try {
+      await updateOrgSettingsMutation.mutateAsync({
+        allow_self_posting_journal: nextValue,
+      });
+      const message = nextValue
+        ? "Enabled journal self-posting; creators can post their own draft journals."
+        : "Enforced segregation of duties for journal posting.";
+      setStatusMessage(message);
+      setConfirmSelfPostingOpen(false);
+      toast({ title: message, variant: "success" });
+    } catch (err) {
+      setConfirmSelfPostingOpen(false);
+      setErrorMessage(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to update journal self-posting policy."
+      );
+    }
+  }
+
+  async function handleSaveFyStartMonth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!orgSettingsQuery.data) return;
+    setErrorMessage(null);
+    const nextMonth = Number(
+      fyStartMonthDraft ?? String(orgSettingsQuery.data.fiscal_year_start_month)
+    );
+    try {
+      await updateOrgSettingsMutation.mutateAsync({
+        fiscal_year_start_month: nextMonth,
+      });
+      setFyStartMonthDraft(null);
+      const message = `Updated fiscal year start month to ${nextMonth}.`;
+      setStatusMessage(message);
+      toast({ title: message, variant: "success" });
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to update fiscal year start month."
       );
     }
   }
@@ -651,6 +701,180 @@ export default function OrganizationsSettingsPage() {
         title="Enable procurement self-approval?"
         description="This lets users (including single admins) approve requisitions and purchase orders they created themselves. Changes take effect immediately and are audited."
         confirmLabel="Enable self-approval"
+        variant="danger"
+        loading={updateOrgSettingsMutation.isPending}
+      />
+
+      {canManageOrgSettings ? (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <CardTitle>Finance Policy</CardTitle>
+                <CardDescription>
+                  Functional GL currency, fiscal year start month, accrual basis, and journal posting segregation of duties.
+                </CardDescription>
+              </div>
+              {orgSettingsQuery.data ? (
+                <Badge
+                  variant={
+                    orgSettingsQuery.data.allow_self_posting_journal
+                      ? "warning"
+                      : "success"
+                  }
+                >
+                  {orgSettingsQuery.data.allow_self_posting_journal
+                    ? "Self-posting allowed"
+                    : "SoD enforced"}
+                </Badge>
+              ) : null}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div
+              role="note"
+              className="flex items-start gap-2.5 rounded-lg border border-warning-border bg-warning-subtle p-3.5 text-sm text-warning-subtle-foreground"
+            >
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
+              <p>
+                <strong>Segregation warning:</strong> Keeping{" "}
+                <code>allow_self_posting_journal</code> disabled prevents
+                journal creators from posting their own entries. Enabling this
+                overrides four-eyes GL control and is recorded in the audit log.
+              </p>
+            </div>
+
+            {orgSettingsQuery.isLoading ? (
+              <Skeleton className="h-24 w-full" />
+            ) : orgSettingsQuery.data ? (
+              <div className="space-y-4">
+                <div className="grid gap-4 rounded-lg border border-border bg-surface-subtle p-4 sm:grid-cols-3">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Functional GL Currency</p>
+                    <p className="mt-1 text-sm font-semibold text-foreground tabular-nums">
+                      {orgSettingsQuery.data.gl_functional_currency ?? "Not initialized"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Locked via initialization; cannot change after posted journals exist.
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Accounting Basis</p>
+                    <p className="mt-1 text-sm font-semibold capitalize text-foreground">
+                      {orgSettingsQuery.data.accounting_basis}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Accrual only (cash basis is rejected).
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">GL Posting Status</p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">
+                      {orgSettingsQuery.data.gl_posting_enabled
+                        ? "Initialized & Active"
+                        : "Not Initialized"}
+                    </p>
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={(event) => void handleSaveFyStartMonth(event)}
+                  className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-border bg-surface-subtle p-4"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <Label htmlFor="finance-fy-start-month">
+                      Fiscal year start month
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {orgSettingsQuery.data.gl_initialized_at
+                        ? "Locked after Finance initialization / fiscal year creation."
+                        : "Choose January (1) or April (4), or any month 1–12 before creating fiscal years."}
+                    </p>
+                  </div>
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                    <Select
+                      id="finance-fy-start-month"
+                      value={
+                        fyStartMonthDraft ??
+                        String(orgSettingsQuery.data.fiscal_year_start_month)
+                      }
+                      onChange={(e) => setFyStartMonthDraft(e.target.value)}
+                      disabled={Boolean(orgSettingsQuery.data.gl_initialized_at)}
+                      className="min-h-[44px] w-48 sm:min-h-0"
+                    >
+                      {FINANCE_MONTH_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </Select>
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      className="min-h-[44px] sm:min-h-0"
+                      disabled={
+                        updateOrgSettingsMutation.isPending ||
+                        Boolean(orgSettingsQuery.data.gl_initialized_at)
+                      }
+                    >
+                      Save month
+                    </Button>
+                  </div>
+                </form>
+
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface-subtle p-4">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-sm font-medium text-foreground">
+                      Allow journal self-posting
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      When disabled, journal creators receive HTTP 403 if they attempt to post their own draft entry.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(
+                      orgSettingsQuery.data.allow_self_posting_journal
+                    )}
+                    variant={
+                      orgSettingsQuery.data.allow_self_posting_journal
+                        ? "danger"
+                        : "outline"
+                    }
+                    className="min-h-[44px] sm:min-h-0"
+                    disabled={updateOrgSettingsMutation.isPending}
+                    onClick={() => {
+                      if (orgSettingsQuery.data?.allow_self_posting_journal) {
+                        void handleToggleSelfPosting(false);
+                      } else {
+                        setConfirmSelfPostingOpen(true);
+                      }
+                    }}
+                  >
+                    {updateOrgSettingsMutation.isPending
+                      ? "Updating..."
+                      : orgSettingsQuery.data.allow_self_posting_journal
+                        ? "Disable self-posting"
+                        : "Enable self-posting"}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <ConfirmDialog
+        open={confirmSelfPostingOpen}
+        onClose={() => setConfirmSelfPostingOpen(false)}
+        onConfirm={() => void handleToggleSelfPosting(true)}
+        title="Enable journal self-posting?"
+        description="This lets users (including single admins) post draft journal entries they created themselves. Changes take effect immediately and are recorded in the audit log."
+        confirmLabel="Enable self-posting"
         variant="danger"
         loading={updateOrgSettingsMutation.isPending}
       />
