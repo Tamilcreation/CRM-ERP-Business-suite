@@ -225,6 +225,7 @@ def test_disable_dotenv_prevents_settings_env_file_loading(monkeypatch: pytest.M
         ("app.scripts.backfill_inventory_3a", {"catalog_only": True}),
         ("app.scripts.backfill_procurement_3b", {"catalog_only": True}),
         ("app.scripts.backfill_finance_3c", {"catalog_only": True}),
+        ("app.scripts.backfill_ar_3d1", {"catalog_only": True}),
     ],
 )
 async def test_all_backfill_scripts_fail_closed_on_mismatched_target(

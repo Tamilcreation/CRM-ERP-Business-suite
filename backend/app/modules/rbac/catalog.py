@@ -875,6 +875,108 @@ FINANCE_3C_PERMISSIONS: tuple[PermissionSpec, ...] = (
 )
 FINANCE_3C_PERMISSION_CODES = frozenset(spec.code for spec in FINANCE_3C_PERMISSIONS)
 
+AR_3D1_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "finance:taxes:read",
+        "finance",
+        "taxes",
+        "read",
+        "View tax and GST rate definitions.",
+    ),
+    PermissionSpec(
+        "finance:taxes:manage",
+        "finance",
+        "taxes",
+        "manage",
+        "Create, update, deactivate, and delete unused tax rates.",
+    ),
+    PermissionSpec(
+        "finance:invoices:read",
+        "finance",
+        "invoices",
+        "read",
+        "View AR customer invoices and line details.",
+    ),
+    PermissionSpec(
+        "finance:invoices:create",
+        "finance",
+        "invoices",
+        "create",
+        "Create draft AR invoices manually or from sales orders.",
+    ),
+    PermissionSpec(
+        "finance:invoices:update",
+        "finance",
+        "invoices",
+        "update",
+        "Edit or delete draft AR invoices and override place of supply.",
+    ),
+    PermissionSpec(
+        "finance:invoices:issue",
+        "finance",
+        "invoices",
+        "issue",
+        "Issue balanced AR invoices to GL and allocate Rule 46(b) serial numbers.",
+    ),
+    PermissionSpec(
+        "finance:invoices:void",
+        "finance",
+        "invoices",
+        "void",
+        "Void issued AR invoices within the original fiscal period.",
+    ),
+    PermissionSpec(
+        "finance:invoices:export",
+        "finance",
+        "invoices",
+        "export",
+        "Export AR invoices as CSV.",
+    ),
+    PermissionSpec(
+        "finance:notes:read",
+        "finance",
+        "notes",
+        "read",
+        "View AR credit and debit notes.",
+    ),
+    PermissionSpec(
+        "finance:notes:create",
+        "finance",
+        "notes",
+        "create",
+        "Create draft AR credit and debit notes linked to issued invoices.",
+    ),
+    PermissionSpec(
+        "finance:notes:update",
+        "finance",
+        "notes",
+        "update",
+        "Edit or delete draft AR credit and debit notes.",
+    ),
+    PermissionSpec(
+        "finance:notes:issue",
+        "finance",
+        "notes",
+        "issue",
+        "Issue AR credit and debit notes to GL and allocate serial numbers.",
+    ),
+    PermissionSpec(
+        "finance:notes:void",
+        "finance",
+        "notes",
+        "void",
+        "Void issued AR credit and debit notes within the original fiscal period.",
+    ),
+    PermissionSpec(
+        "finance:reconciliation:read",
+        "finance",
+        "reconciliation",
+        "read",
+        "View AR subledger-to-GL control account reconciliation.",
+    ),
+)
+AR_3D1_PERMISSION_CODES = frozenset(spec.code for spec in AR_3D1_PERMISSIONS)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
@@ -885,6 +987,7 @@ ALL_PERMISSIONS = (
     + INVENTORY_3A_PERMISSIONS
     + PROCUREMENT_3B_PERMISSIONS
     + FINANCE_3C_PERMISSIONS
+    + AR_3D1_PERMISSIONS
 )
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
