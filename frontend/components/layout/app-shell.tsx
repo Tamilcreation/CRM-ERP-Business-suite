@@ -308,11 +308,26 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { sidebarCollapsed, hydrateSidebar, toggleSidebar } = useWorkspaceStore();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const drawer = useRef<HTMLDialogElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const desktopNavRef = useRef<HTMLElement>(null);
+  const scrollPositionsRef = useRef<Map<string, number>>(new Map());
+  const isPopStateRef = useRef(false);
+  const navClickedRef = useRef(false);
+  const prevRouteKeyRef = useRef<string>("");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     hydrateSidebar();
   }, [hydrateSidebar]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      isPopStateRef.current = true;
+      navClickedRef.current = false;
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   useEffect(() => {
     const desktop = window.matchMedia?.("(min-width: 768px)");
@@ -345,6 +360,71 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const organizations = context?.organizations ?? [];
   const activeOrgId = context?.active_organization?.id ?? "";
+  const routeKey = `${activeOrgId}:${pathname}`;
+
+  useEffect(() => {
+    const main = mainRef.current;
+    const prevKey = prevRouteKeyRef.current;
+    prevRouteKeyRef.current = routeKey;
+    if (!main || !prevKey || prevKey === routeKey) {
+      isPopStateRef.current = false;
+      navClickedRef.current = false;
+      return;
+    }
+
+    if (isPopStateRef.current && !navClickedRef.current) {
+      const savedTop = scrollPositionsRef.current.get(routeKey) ?? 0;
+      if (typeof main.scrollTo === "function") {
+        main.scrollTo({ top: savedTop, behavior: "auto" });
+      }
+      main.scrollTop = savedTop;
+    } else {
+      if (typeof main.scrollTo === "function") {
+        main.scrollTo({ top: 0, behavior: "auto" });
+      }
+      main.scrollTop = 0;
+      scrollPositionsRef.current.set(routeKey, 0);
+    }
+
+    isPopStateRef.current = false;
+    navClickedRef.current = false;
+  }, [routeKey]);
+
+  useEffect(() => {
+    const nav = desktopNavRef.current;
+    if (!nav) return;
+    const activeLink = nav.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!activeLink || typeof activeLink.scrollIntoView !== "function") return;
+    const navRect = nav.getBoundingClientRect();
+    const linkRect = activeLink.getBoundingClientRect();
+    if (
+      navRect.height > 0 &&
+      (linkRect.top < navRect.top || linkRect.bottom > navRect.bottom)
+    ) {
+      activeLink.scrollIntoView({ block: "nearest" });
+    }
+  }, [routeKey]);
+
+  function handleMainScroll() {
+    const main = mainRef.current;
+    if (!main) return;
+    scrollPositionsRef.current.set(routeKey, main.scrollTop);
+  }
+
+  function handleNavClick(targetHref: string, closeDrawer?: () => void) {
+    isPopStateRef.current = false;
+    navClickedRef.current = true;
+    closeDrawer?.();
+
+    const main = mainRef.current;
+    if (main && pathname === targetHref) {
+      if (typeof main.scrollTo === "function") {
+        main.scrollTo({ top: 0, behavior: "auto" });
+      }
+      main.scrollTop = 0;
+      scrollPositionsRef.current.set(routeKey, 0);
+    }
+  }
   const userDisplay = context?.user
     ? context.user.profile?.full_name ?? context.user.email
     : "Workspace User";
@@ -391,9 +471,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     },
   ];
 
-  function navigation(collapsed: boolean, onNavigate?: () => void) {
+  function navigation(
+    collapsed: boolean,
+    onNavigate?: () => void,
+    isMobileDrawer = false
+  ) {
     return (
-      <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3" aria-label="Workspace Navigation">
+      <nav
+        ref={isMobileDrawer ? undefined : desktopNavRef}
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain px-2.5 py-3"
+        aria-label="Workspace Navigation"
+      >
         {NAVIGATION_SECTIONS.map((section) => {
           const visibleItems = section.items.filter((item) => {
             if (item.requiredPermission && !hasPermission(item.requiredPermission)) {
@@ -428,7 +516,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={onNavigate}
+                    onClick={() => handleNavClick(item.href, onNavigate)}
                     title={collapsed ? item.label : undefined}
                     aria-label={collapsed ? item.label : undefined}
                     aria-current={isActive ? "page" : undefined}
@@ -458,11 +546,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <aside
         aria-label="Primary Sidebar"
         className={cn(
-          "chrome-sidebar hidden shrink-0 flex-col border-r border-sidebar-border text-sidebar-foreground transition-[width] duration-150 md:flex",
+          "chrome-sidebar hidden h-full min-h-0 shrink-0 flex-col border-r border-sidebar-border text-sidebar-foreground transition-[width] duration-150 md:flex",
           sidebarCollapsed ? "w-sidebar-collapsed" : "w-sidebar"
         )}
       >
@@ -475,6 +563,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {!sidebarCollapsed ? (
             <Link
               href="/dashboard"
+              onClick={() => handleNavClick("/dashboard")}
               className="flex items-center gap-2 rounded-sm font-semibold tracking-tight text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-accent"
             >
               <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
@@ -514,7 +603,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link
             href="/dashboard"
             className="flex items-center gap-2 font-semibold tracking-tight text-sidebar-foreground"
-            onClick={() => drawer.current?.close()}
+            onClick={() =>
+              handleNavClick("/dashboard", () => drawer.current?.close())
+            }
           >
             <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
               <Layers className="h-4 w-4" aria-hidden="true" />
@@ -532,11 +623,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <X className="h-4 w-4" />
           </Button>
         </div>
-        {drawerOpen && navigation(false, () => drawer.current?.close())}
+        {drawerOpen &&
+          navigation(false, () => drawer.current?.close(), true)}
       </dialog>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="chrome-header sticky top-0 z-30 flex min-h-14 items-center justify-between gap-2 border-b border-border px-3 sm:px-6">
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+        <header className="chrome-header relative z-30 flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-3 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <Button
               type="button"
@@ -652,7 +744,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main key={context?.active_organization?.id} className="w-full min-w-0 flex-1 p-3 sm:p-6">
+        <main
+          ref={mainRef}
+          key={context?.active_organization?.id}
+          onScroll={handleMainScroll}
+          className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-6"
+        >
           <div className="mx-auto w-full max-w-content">
             {isSwitchingOrganization ? (
               <p role="status" className="type-body text-muted-foreground">
