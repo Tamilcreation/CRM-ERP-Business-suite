@@ -43,6 +43,7 @@ export function FinanceRouteGuard({
     return (
       <CrmAccessDenied
         title={title}
+        moduleLabel="Finance"
         requiredPermission={
           hasOrg ? label : `${label} (no active organization selected)`
         }

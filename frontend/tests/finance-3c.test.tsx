@@ -306,7 +306,8 @@ describe("Finance 3C frontend workflows, RBAC, exact math, and isolation", () =>
       expect(screen.queryByRole("link", { name: "Journal Entries" })).not.toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "Financial Reports" })).not.toBeInTheDocument();
       expect(screen.queryByText("Secret GL")).not.toBeInTheDocument();
-      expect(screen.getByText(/you do not have access/i)).toBeInTheDocument();
+      expect(screen.getByText(/you do not have access to this finance view/i)).toBeInTheDocument();
+      expect(screen.queryByText(/crm view/i)).not.toBeInTheDocument();
     });
 
     it("supports custom roles with finance:reports:read only", () => {
