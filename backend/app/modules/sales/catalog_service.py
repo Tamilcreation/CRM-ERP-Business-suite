@@ -67,6 +67,8 @@ _PRODUCT_PATCH_FIELDS = (
     "default_unit_price",
     "currency",
     "is_active",
+    "hsn_sac_code",
+    "default_tax_rate_id",
 )
 
 _PRICE_BOOK_PATCH_FIELDS = (
@@ -174,6 +176,19 @@ async def create_product(
     if dup is not None:
         raise ConflictError(f"A catalog product with SKU {payload.sku!r} already exists.")
 
+    if payload.default_tax_rate_id is not None:
+        from app.modules.ar.models import FinTaxRate
+
+        tr_ok = await session.scalar(
+            select(FinTaxRate.id).where(
+                FinTaxRate.tenant_id == tenant_id,
+                FinTaxRate.id == payload.default_tax_rate_id,
+                FinTaxRate.deleted_at.is_(None),
+            )
+        )
+        if tr_ok is None:
+            raise NotFoundError("Default tax rate not found.")
+
     product = SalesProduct(
         tenant_id=tenant_id,
         sku=payload.sku,
@@ -184,6 +199,8 @@ async def create_product(
         default_unit_price=payload.default_unit_price,
         currency=payload.currency,
         is_active=payload.is_active,
+        hsn_sac_code=payload.hsn_sac_code,
+        default_tax_rate_id=payload.default_tax_rate_id,
         created_by=principal.user_id,
         updated_by=principal.user_id,
     )
@@ -267,6 +284,21 @@ async def update_product(
         raise NotFoundError("Product not found.")
 
     changed = apply_patch_fields(product, payload, _PRODUCT_PATCH_FIELDS)
+    if (
+        "default_tax_rate_id" in changed
+        and product.default_tax_rate_id is not None
+    ):
+        from app.modules.ar.models import FinTaxRate
+
+        tr_ok = await session.scalar(
+            select(FinTaxRate.id).where(
+                FinTaxRate.tenant_id == tenant_id,
+                FinTaxRate.id == product.default_tax_rate_id,
+                FinTaxRate.deleted_at.is_(None),
+            )
+        )
+        if tr_ok is None:
+            raise NotFoundError("Default tax rate not found.")
     if isinstance(product.product_type, ProductType):
         product.product_type = product.product_type.value
     product.updated_by = principal.user_id

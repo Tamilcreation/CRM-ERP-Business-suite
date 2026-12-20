@@ -91,6 +91,12 @@ class AccountCreate(BaseSchema):
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     branch_id: UUID | None = None
     owner_membership_id: UUID | None = None
+    tax_id: str | None = Field(default=None, max_length=64)
+    tax_registration_type: (
+        Literal["registered", "unregistered", "composition", "sez", "overseas"] | None
+    ) = None
+    country_code: str | None = Field(default=None, min_length=2, max_length=2)
+    state_code: str | None = Field(default=None, max_length=16)
 
     @field_validator("currency")
     @classmethod
@@ -108,6 +114,12 @@ class AccountUpdate(BaseSchema):
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     status: AccountStatus | None = None
     branch_id: UUID | None = None
+    tax_id: str | None = Field(default=None, max_length=64)
+    tax_registration_type: (
+        Literal["registered", "unregistered", "composition", "sez", "overseas"] | None
+    ) = None
+    country_code: str | None = Field(default=None, min_length=2, max_length=2)
+    state_code: str | None = Field(default=None, max_length=16)
 
     @field_validator("name", "billing_address", "currency", "status", mode="before")
     @classmethod
@@ -133,6 +145,10 @@ class AccountRead(BaseSchema):
     annual_revenue: Decimal | None
     currency: str
     status: str
+    tax_id: str | None
+    tax_registration_type: str | None
+    country_code: str | None
+    state_code: str | None
     created_at: datetime
     updated_at: datetime
 

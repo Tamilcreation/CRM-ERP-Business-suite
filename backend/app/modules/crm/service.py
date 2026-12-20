@@ -371,6 +371,27 @@ async def create_account(
     if payload.branch_id is not None:
         await _validate_branch(session, tenant_id=tenant_id, branch_id=payload.branch_id)
 
+    from app.modules.ar.common import unprocessable_entity
+    from app.modules.ar.gst import validate_gstin, validate_indian_state_code
+
+    norm_country = payload.country_code.strip().upper() if payload.country_code else None
+    norm_state = payload.state_code.strip() if payload.state_code else None
+    norm_tax_id = payload.tax_id.strip().upper() if payload.tax_id else None
+    reg_type = payload.tax_registration_type
+    if reg_type in ("registered", "composition", "sez") and norm_country in (None, "IN"):
+        if norm_state is not None:
+            try:
+                norm_state = validate_indian_state_code(norm_state, field_name="state_code")
+            except ValueError as exc:
+                raise unprocessable_entity(str(exc)) from exc
+        if norm_tax_id is not None:
+            try:
+                norm_tax_id = validate_gstin(
+                    norm_tax_id, expected_state_code=norm_state, field_name="tax_id"
+                )
+            except ValueError as exc:
+                raise unprocessable_entity(str(exc)) from exc
+
     currency = payload.currency or await _default_org_currency(session, tenant_id)
     account = CrmAccount(
         tenant_id=tenant_id,
@@ -384,6 +405,10 @@ async def create_account(
         annual_revenue=payload.annual_revenue,
         currency=currency,
         status=AccountStatus.ACTIVE.value,
+        tax_id=norm_tax_id,
+        tax_registration_type=reg_type,
+        country_code=norm_country,
+        state_code=norm_state,
         created_by=principal.user_id,
         updated_by=principal.user_id,
     )
@@ -433,8 +458,35 @@ async def update_account(
             "annual_revenue",
             "currency",
             "branch_id",
+            "tax_id",
+            "tax_registration_type",
+            "country_code",
+            "state_code",
         ),
     )
+    if (
+        account.tax_registration_type in ("registered", "composition", "sez")
+        and account.country_code in (None, "IN")
+    ):
+        from app.modules.ar.common import unprocessable_entity
+        from app.modules.ar.gst import validate_gstin, validate_indian_state_code
+
+        if account.state_code is not None:
+            try:
+                account.state_code = validate_indian_state_code(
+                    account.state_code, field_name="state_code"
+                )
+            except ValueError as exc:
+                raise unprocessable_entity(str(exc)) from exc
+        if account.tax_id is not None:
+            try:
+                account.tax_id = validate_gstin(
+                    account.tax_id,
+                    expected_state_code=account.state_code,
+                    field_name="tax_id",
+                )
+            except ValueError as exc:
+                raise unprocessable_entity(str(exc)) from exc
     if "status" in payload.model_fields_set and payload.status is not None:
         account.status = payload.status.value
         changed.append("status")

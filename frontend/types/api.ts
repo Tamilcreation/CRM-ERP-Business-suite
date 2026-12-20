@@ -105,6 +105,22 @@ export interface OrganizationSetting {
   allow_self_posting_journal: boolean;
   fiscal_year_start_month: number;
   accounting_basis: string;
+  gst_registered: boolean;
+  is_composition_scheme: boolean;
+  gstin: string | null;
+  gst_state_code: string | null;
+  annual_turnover_over_5cr: boolean;
+  einvoice_applicability: string;
+  tax_inclusive_pricing_default: boolean;
+  invoice_rounding_mode: string;
+  allow_self_issue_invoice: boolean;
+  default_invoice_series_prefix: string;
+  ar_control_account_id: string | null;
+  default_sales_revenue_account_id: string | null;
+  default_service_revenue_account_id: string | null;
+  sales_contra_account_id: string | null;
+  round_off_income_account_id: string | null;
+  round_off_expense_account_id: string | null;
   updated_at: string;
 }
 
@@ -121,6 +137,22 @@ export interface OrganizationSettingUpdatePayload {
   allow_self_posting_journal?: boolean | null;
   fiscal_year_start_month?: number | null;
   accounting_basis?: "accrual" | null;
+  gst_registered?: boolean | null;
+  is_composition_scheme?: boolean | null;
+  gstin?: string | null;
+  gst_state_code?: string | null;
+  annual_turnover_over_5cr?: boolean | null;
+  einvoice_applicability?: "unknown" | "applicable" | "not_applicable" | null;
+  tax_inclusive_pricing_default?: boolean | null;
+  invoice_rounding_mode?: "none" | "rupee_nearest" | null;
+  allow_self_issue_invoice?: boolean | null;
+  default_invoice_series_prefix?: string | null;
+  ar_control_account_id?: string | null;
+  default_sales_revenue_account_id?: string | null;
+  default_service_revenue_account_id?: string | null;
+  sales_contra_account_id?: string | null;
+  round_off_income_account_id?: string | null;
+  round_off_expense_account_id?: string | null;
 }
 
 export interface AuthContextResponse {

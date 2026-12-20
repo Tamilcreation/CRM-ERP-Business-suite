@@ -385,6 +385,103 @@ async def update_organization_settings(
             row.fiscal_year_start_month = payload.fiscal_year_start_month
             updated_fields.append("fiscal_year_start_month")
 
+    # Phase 3D-1 GST / e-invoicing / rounding / SoD / system-account fields (A4, A5, A14, A19, A20)
+    from app.modules.ar.common import (
+        ASSET_TYPES,
+        EXPENSE_TYPES,
+        REVENUE_TYPES,
+        unprocessable_entity,
+        validate_account_for_posting,
+    )
+    from app.modules.ar.gst import validate_gstin, validate_indian_state_code
+
+    fields_set = payload.model_fields_set
+    for bool_field in (
+        "gst_registered",
+        "is_composition_scheme",
+        "annual_turnover_over_5cr",
+        "tax_inclusive_pricing_default",
+        "allow_self_issue_invoice",
+    ):
+        if bool_field in fields_set and getattr(payload, bool_field) is not None:
+            setattr(row, bool_field, getattr(payload, bool_field))
+            updated_fields.append(bool_field)
+    if "einvoice_applicability" in fields_set and payload.einvoice_applicability is not None:
+        row.einvoice_applicability = payload.einvoice_applicability
+        updated_fields.append("einvoice_applicability")
+    if "invoice_rounding_mode" in fields_set and payload.invoice_rounding_mode is not None:
+        row.invoice_rounding_mode = payload.invoice_rounding_mode
+        updated_fields.append("invoice_rounding_mode")
+    if (
+        "default_invoice_series_prefix" in fields_set
+        and payload.default_invoice_series_prefix is not None
+    ):
+        row.default_invoice_series_prefix = payload.default_invoice_series_prefix
+        updated_fields.append("default_invoice_series_prefix")
+
+    eff_state = row.gst_state_code
+    if "gst_state_code" in fields_set:
+        if payload.gst_state_code is not None:
+            try:
+                eff_state = validate_indian_state_code(
+                    payload.gst_state_code, field_name="gst_state_code"
+                )
+            except ValueError as exc:
+                raise unprocessable_entity(str(exc)) from exc
+        else:
+            eff_state = None
+        row.gst_state_code = eff_state
+        updated_fields.append("gst_state_code")
+
+    if "gstin" in fields_set:
+        if payload.gstin is not None:
+            try:
+                row.gstin = validate_gstin(
+                    payload.gstin, expected_state_code=eff_state, field_name="gstin"
+                )
+            except ValueError as exc:
+                raise unprocessable_entity(str(exc)) from exc
+        else:
+            row.gstin = None
+        updated_fields.append("gstin")
+    elif "gst_state_code" in fields_set and row.gstin is not None and eff_state is not None:
+        try:
+            validate_gstin(row.gstin, expected_state_code=eff_state, field_name="gstin")
+        except ValueError as exc:
+            raise unprocessable_entity(str(exc)) from exc
+
+    acct_specs = (
+        ("ar_control_account_id", ASSET_TYPES, False),
+        ("default_sales_revenue_account_id", REVENUE_TYPES, False),
+        ("default_service_revenue_account_id", REVENUE_TYPES, False),
+        ("sales_contra_account_id", REVENUE_TYPES, True),
+        ("round_off_income_account_id", REVENUE_TYPES, False),
+        ("round_off_expense_account_id", EXPENSE_TYPES, False),
+    )
+    for field_name, exp_types, req_contra in acct_specs:
+        if field_name in fields_set:
+            acct_id = getattr(payload, field_name)
+            if acct_id is not None:
+                from app.modules.finance.models import FinAccount
+
+                acct = (
+                    await session.execute(
+                        select(FinAccount).where(
+                            FinAccount.tenant_id == tenant_id,
+                            FinAccount.id == acct_id,
+                            FinAccount.deleted_at.is_(None),
+                        )
+                    )
+                ).scalar_one_or_none()
+                validate_account_for_posting(
+                    acct,
+                    expected_types=exp_types,
+                    label=field_name,
+                    require_contra=req_contra,
+                )
+            setattr(row, field_name, acct_id)
+            updated_fields.append(field_name)
+
     row.updated_by = actor_user_id
     await session.flush()
     await record_audit_event(
@@ -436,6 +533,22 @@ async def create_branch(
     request: Request | None = None,
 ) -> Branch:
     """Create a branch within the active tenant."""
+    from app.modules.ar.common import unprocessable_entity
+    from app.modules.ar.gst import validate_gstin, validate_indian_state_code
+
+    b_state: str | None = None
+    if payload.state_code is not None:
+        try:
+            b_state = validate_indian_state_code(payload.state_code, field_name="state_code")
+        except ValueError as exc:
+            raise unprocessable_entity(str(exc)) from exc
+    b_gstin: str | None = None
+    if payload.gstin is not None:
+        try:
+            b_gstin = validate_gstin(payload.gstin, expected_state_code=b_state, field_name="gstin")
+        except ValueError as exc:
+            raise unprocessable_entity(str(exc)) from exc
+
     branch = Branch(
         tenant_id=tenant_id,
         code=payload.code.strip().upper(),
@@ -443,6 +556,9 @@ async def create_branch(
         is_headquarters=payload.is_headquarters,
         is_active=True,
         address=payload.address,
+        gstin=b_gstin,
+        state_code=b_state,
+        billing_address=payload.billing_address,
         created_by=actor_user_id,
         updated_by=actor_user_id,
     )
@@ -497,6 +613,39 @@ async def update_branch(
         branch.is_active = payload.is_active
     if payload.address is not None:
         branch.address = payload.address
+    from app.modules.ar.common import unprocessable_entity
+    from app.modules.ar.gst import validate_gstin, validate_indian_state_code
+
+    b_fields = payload.model_fields_set
+    eff_b_state = branch.state_code
+    if "state_code" in b_fields:
+        if payload.state_code is not None:
+            try:
+                eff_b_state = validate_indian_state_code(
+                    payload.state_code, field_name="state_code"
+                )
+            except ValueError as exc:
+                raise unprocessable_entity(str(exc)) from exc
+        else:
+            eff_b_state = None
+        branch.state_code = eff_b_state
+    if "gstin" in b_fields:
+        if payload.gstin is not None:
+            try:
+                branch.gstin = validate_gstin(
+                    payload.gstin, expected_state_code=eff_b_state, field_name="gstin"
+                )
+            except ValueError as exc:
+                raise unprocessable_entity(str(exc)) from exc
+        else:
+            branch.gstin = None
+    elif "state_code" in b_fields and branch.gstin is not None and eff_b_state is not None:
+        try:
+            validate_gstin(branch.gstin, expected_state_code=eff_b_state, field_name="gstin")
+        except ValueError as exc:
+            raise unprocessable_entity(str(exc)) from exc
+    if "billing_address" in b_fields:
+        branch.billing_address = payload.billing_address
     branch.updated_by = actor_user_id
 
     await session.flush()

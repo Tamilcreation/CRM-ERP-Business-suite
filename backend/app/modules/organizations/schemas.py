@@ -74,6 +74,22 @@ class OrganizationSettingRead(BaseSchema):
     allow_self_posting_journal: bool
     fiscal_year_start_month: int
     accounting_basis: str
+    gst_registered: bool
+    is_composition_scheme: bool
+    gstin: str | None
+    gst_state_code: str | None
+    annual_turnover_over_5cr: bool
+    einvoice_applicability: str
+    tax_inclusive_pricing_default: bool
+    invoice_rounding_mode: str
+    allow_self_issue_invoice: bool
+    default_invoice_series_prefix: str
+    ar_control_account_id: UUID | None
+    default_sales_revenue_account_id: UUID | None
+    default_service_revenue_account_id: UUID | None
+    sales_contra_account_id: UUID | None
+    round_off_income_account_id: UUID | None
+    round_off_expense_account_id: UUID | None
     updated_at: datetime
 
 
@@ -94,6 +110,24 @@ class OrganizationSettingUpdate(BaseSchema):
     allow_self_posting_journal: bool | None = None
     fiscal_year_start_month: int | None = Field(default=None, ge=1, le=12)
     accounting_basis: Literal["accrual"] | None = None
+    gst_registered: bool | None = None
+    is_composition_scheme: bool | None = None
+    gstin: str | None = Field(default=None, max_length=15)
+    gst_state_code: str | None = Field(default=None, max_length=2)
+    annual_turnover_over_5cr: bool | None = None
+    einvoice_applicability: Literal["unknown", "applicable", "not_applicable"] | None = None
+    tax_inclusive_pricing_default: bool | None = None
+    invoice_rounding_mode: Literal["none", "rupee_nearest"] | None = None
+    allow_self_issue_invoice: bool | None = None
+    default_invoice_series_prefix: str | None = Field(
+        default=None, min_length=1, max_length=4, pattern=r"^[A-Z0-9]{1,4}$"
+    )
+    ar_control_account_id: UUID | None = None
+    default_sales_revenue_account_id: UUID | None = None
+    default_service_revenue_account_id: UUID | None = None
+    sales_contra_account_id: UUID | None = None
+    round_off_income_account_id: UUID | None = None
+    round_off_expense_account_id: UUID | None = None
 
 
 class BranchCreate(BaseSchema):
@@ -103,6 +137,9 @@ class BranchCreate(BaseSchema):
     name: str = Field(min_length=2, max_length=160)
     is_headquarters: bool = False
     address: dict[str, object] = Field(default_factory=dict)
+    gstin: str | None = Field(default=None, max_length=15)
+    state_code: str | None = Field(default=None, max_length=2)
+    billing_address: dict[str, object] | None = None
 
 
 class BranchUpdate(BaseSchema):
@@ -112,6 +149,9 @@ class BranchUpdate(BaseSchema):
     is_headquarters: bool | None = None
     is_active: bool | None = None
     address: dict[str, object] | None = None
+    gstin: str | None = Field(default=None, max_length=15)
+    state_code: str | None = Field(default=None, max_length=2)
+    billing_address: dict[str, object] | None = None
 
 
 class BranchRead(BaseSchema):
@@ -124,5 +164,8 @@ class BranchRead(BaseSchema):
     is_headquarters: bool
     is_active: bool
     address: dict[str, object]
+    gstin: str | None
+    state_code: str | None
+    billing_address: dict[str, object] | None
     created_at: datetime
     updated_at: datetime

@@ -80,6 +80,8 @@ class ProductCreate(BaseSchema):
     default_unit_price: UnitPriceDecimal = Decimal("0.0000")
     currency: str
     is_active: bool = True
+    hsn_sac_code: str | None = Field(default=None, pattern=r"^[0-9]{4,8}$")
+    default_tax_rate_id: UUID | None = None
 
     @field_validator("sku", "name", "unit_of_measure")
     @classmethod
@@ -117,6 +119,8 @@ class ProductUpdate(BaseSchema):
     ] = None
     currency: Annotated[str | None, AfterValidator(_reject_explicit_null)] = None
     is_active: Annotated[bool | None, AfterValidator(_reject_explicit_null)] = None
+    hsn_sac_code: str | None = Field(default=None, pattern=r"^[0-9]{4,8}$")
+    default_tax_rate_id: UUID | None = None
 
     @field_validator("sku", "name", "unit_of_measure")
     @classmethod
@@ -143,6 +147,8 @@ class ProductRead(BaseSchema):
     default_unit_price: UnitPriceDecimal
     currency: str
     is_active: bool
+    hsn_sac_code: str | None
+    default_tax_rate_id: UUID | None
     created_at: datetime
     updated_at: datetime
 

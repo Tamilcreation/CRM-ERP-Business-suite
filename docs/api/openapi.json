@@ -15412,6 +15412,42 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Address"
+          },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 15
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
+          },
+          "state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Code"
+          },
+          "billing_address": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Address"
           }
         },
         "type": "object",
@@ -15455,6 +15491,40 @@
             "type": "object",
             "title": "Address"
           },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
+          },
+          "state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Code"
+          },
+          "billing_address": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Address"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -15475,6 +15545,9 @@
           "is_headquarters",
           "is_active",
           "address",
+          "gstin",
+          "state_code",
+          "billing_address",
           "created_at",
           "updated_at"
         ],
@@ -15529,6 +15602,42 @@
               }
             ],
             "title": "Address"
+          },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 15
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
+          },
+          "state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Code"
+          },
+          "billing_address": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Address"
           }
         },
         "type": "object",
@@ -21343,6 +21452,132 @@
             "type": "string",
             "title": "Accounting Basis"
           },
+          "gst_registered": {
+            "type": "boolean",
+            "title": "Gst Registered"
+          },
+          "is_composition_scheme": {
+            "type": "boolean",
+            "title": "Is Composition Scheme"
+          },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
+          },
+          "gst_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gst State Code"
+          },
+          "annual_turnover_over_5cr": {
+            "type": "boolean",
+            "title": "Annual Turnover Over 5Cr"
+          },
+          "einvoice_applicability": {
+            "type": "string",
+            "title": "Einvoice Applicability"
+          },
+          "tax_inclusive_pricing_default": {
+            "type": "boolean",
+            "title": "Tax Inclusive Pricing Default"
+          },
+          "invoice_rounding_mode": {
+            "type": "string",
+            "title": "Invoice Rounding Mode"
+          },
+          "allow_self_issue_invoice": {
+            "type": "boolean",
+            "title": "Allow Self Issue Invoice"
+          },
+          "default_invoice_series_prefix": {
+            "type": "string",
+            "title": "Default Invoice Series Prefix"
+          },
+          "ar_control_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ar Control Account Id"
+          },
+          "default_sales_revenue_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Sales Revenue Account Id"
+          },
+          "default_service_revenue_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Service Revenue Account Id"
+          },
+          "sales_contra_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Contra Account Id"
+          },
+          "round_off_income_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Off Income Account Id"
+          },
+          "round_off_expense_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Off Expense Account Id"
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time",
@@ -21368,6 +21603,22 @@
           "allow_self_posting_journal",
           "fiscal_year_start_month",
           "accounting_basis",
+          "gst_registered",
+          "is_composition_scheme",
+          "gstin",
+          "gst_state_code",
+          "annual_turnover_over_5cr",
+          "einvoice_applicability",
+          "tax_inclusive_pricing_default",
+          "invoice_rounding_mode",
+          "allow_self_issue_invoice",
+          "default_invoice_series_prefix",
+          "ar_control_account_id",
+          "default_sales_revenue_account_id",
+          "default_service_revenue_account_id",
+          "sales_contra_account_id",
+          "round_off_income_account_id",
+          "round_off_expense_account_id",
           "updated_at"
         ],
         "title": "OrganizationSettingRead",
@@ -21524,6 +21775,202 @@
               }
             ],
             "title": "Accounting Basis"
+          },
+          "gst_registered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gst Registered"
+          },
+          "is_composition_scheme": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Composition Scheme"
+          },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 15
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
+          },
+          "gst_state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gst State Code"
+          },
+          "annual_turnover_over_5cr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annual Turnover Over 5Cr"
+          },
+          "einvoice_applicability": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "unknown",
+                  "applicable",
+                  "not_applicable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Einvoice Applicability"
+          },
+          "tax_inclusive_pricing_default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Inclusive Pricing Default"
+          },
+          "invoice_rounding_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "rupee_nearest"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Rounding Mode"
+          },
+          "allow_self_issue_invoice": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Self Issue Invoice"
+          },
+          "default_invoice_series_prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4,
+                "minLength": 1,
+                "pattern": "^[A-Z0-9]{1,4}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Invoice Series Prefix"
+          },
+          "ar_control_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ar Control Account Id"
+          },
+          "default_sales_revenue_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Sales Revenue Account Id"
+          },
+          "default_service_revenue_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Service Revenue Account Id"
+          },
+          "sales_contra_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Contra Account Id"
+          },
+          "round_off_income_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Off Income Account Id"
+          },
+          "round_off_expense_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Off Expense Account Id"
           }
         },
         "type": "object",
@@ -23559,6 +24006,30 @@
             "type": "boolean",
             "title": "Is Active",
             "default": true
+          },
+          "hsn_sac_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4,8}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code"
+          },
+          "default_tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Tax Rate Id"
           }
         },
         "type": "object",
@@ -23616,6 +24087,29 @@
             "type": "boolean",
             "title": "Is Active"
           },
+          "hsn_sac_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code"
+          },
+          "default_tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Tax Rate Id"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -23638,6 +24132,8 @@
           "default_unit_price",
           "currency",
           "is_active",
+          "hsn_sac_code",
+          "default_tax_rate_id",
           "created_at",
           "updated_at"
         ],
@@ -23753,6 +24249,30 @@
               }
             ],
             "title": "Is Active"
+          },
+          "hsn_sac_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4,8}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code"
+          },
+          "default_tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Tax Rate Id"
           }
         },
         "type": "object",
@@ -31269,6 +31789,61 @@
               }
             ],
             "title": "Owner Membership Id"
+          },
+          "tax_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Id"
+          },
+          "tax_registration_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "registered",
+                  "unregistered",
+                  "composition",
+                  "sez",
+                  "overseas"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Registration Type"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Code"
           }
         },
         "type": "object",
@@ -31374,6 +31949,50 @@
             "type": "string",
             "title": "Status"
           },
+          "tax_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Id"
+          },
+          "tax_registration_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Registration Type"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Code"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -31399,6 +32018,10 @@
           "annual_revenue",
           "currency",
           "status",
+          "tax_id",
+          "tax_registration_type",
+          "country_code",
+          "state_code",
           "created_at",
           "updated_at"
         ],
@@ -31516,6 +32139,61 @@
               }
             ],
             "title": "Branch Id"
+          },
+          "tax_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Id"
+          },
+          "tax_registration_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "registered",
+                  "unregistered",
+                  "composition",
+                  "sez",
+                  "overseas"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Registration Type"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Code"
           }
         },
         "type": "object",
