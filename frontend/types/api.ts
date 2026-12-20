@@ -99,6 +99,12 @@ export interface OrganizationSetting {
   allow_negative_stock: boolean;
   allow_self_approval_procurement: boolean;
   default_over_receipt_tolerance_pct: string;
+  gl_functional_currency: string | null;
+  gl_initialized_at: string | null;
+  gl_posting_enabled: boolean;
+  allow_self_posting_journal: boolean;
+  fiscal_year_start_month: number;
+  accounting_basis: string;
   updated_at: string;
 }
 
@@ -112,6 +118,9 @@ export interface OrganizationSettingUpdatePayload {
   allow_negative_stock?: boolean | null;
   allow_self_approval_procurement?: boolean | null;
   default_over_receipt_tolerance_pct?: string | number | null;
+  allow_self_posting_journal?: boolean | null;
+  fiscal_year_start_month?: number | null;
+  accounting_basis?: "accrual" | null;
 }
 
 export interface AuthContextResponse {

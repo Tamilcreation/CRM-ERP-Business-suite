@@ -268,6 +268,12 @@ describe("Procurement 3B RBAC navigation, permissions and settings policy", () =
           allow_negative_stock: false,
           allow_self_approval_procurement: selfApproval,
           default_over_receipt_tolerance_pct: "5.00",
+          gl_functional_currency: null,
+          gl_initialized_at: null,
+          gl_posting_enabled: false,
+          allow_self_posting_journal: false,
+          fiscal_year_start_month: 1,
+          accounting_basis: "accrual",
           updated_at: "2026-12-16T00:00:00Z",
         });
       }
@@ -285,6 +291,12 @@ describe("Procurement 3B RBAC navigation, permissions and settings policy", () =
           allow_negative_stock: false,
           allow_self_approval_procurement: true,
           default_over_receipt_tolerance_pct: "5.00",
+          gl_functional_currency: null,
+          gl_initialized_at: null,
+          gl_posting_enabled: false,
+          allow_self_posting_journal: false,
+          fiscal_year_start_month: 1,
+          accounting_basis: "accrual",
           updated_at: "2026-12-16T00:00:00Z",
         });
       }

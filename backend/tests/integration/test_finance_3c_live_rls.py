@@ -59,12 +59,17 @@ async def _seed_live_tenant(
     start_month: int = 1,
 ) -> tuple[Organization, TenantPrincipalContext, TenantPrincipalContext, dict[str, uuid.UUID]]:
     async with factory.begin() as db:
-        u1 = User(email=f"c-{uuid.uuid4().hex[:8]}@fin.test", password_hash="$stub")
-        u2 = User(email=f"p-{uuid.uuid4().hex[:8]}@fin.test", password_hash="$stub")
-        org = Organization(name=f"Live Fin {currency}", slug=f"lf-{uuid.uuid4().hex[:8]}")
+        org_id = uuid.uuid4()
+        u1_id = uuid.uuid4()
+        u2_id = uuid.uuid4()
+        await set_tenant_context(db, org_id)
+        u1 = User(id=u1_id, email=f"c-{uuid.uuid4().hex[:8]}@fin.test", password_hash="$stub")
+        u2 = User(id=u2_id, email=f"p-{uuid.uuid4().hex[:8]}@fin.test", password_hash="$stub")
+        org = Organization(
+            id=org_id, name=f"Live Fin {currency}", slug=f"lf-{uuid.uuid4().hex[:8]}"
+        )
         db.add_all([u1, u2, org])
         await db.flush()
-        await set_tenant_context(db, org.id)
         db.add(OrganizationSetting(tenant_id=org.id, default_currency=currency))
         m1 = OrganizationMembership(tenant_id=org.id, user_id=u1.id, status="active")
         m2 = OrganizationMembership(tenant_id=org.id, user_id=u2.id, status="active")
