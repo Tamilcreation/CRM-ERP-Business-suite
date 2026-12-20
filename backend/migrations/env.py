@@ -13,6 +13,7 @@ from app.core.db_target_guard import (
     verify_sync_connection_target,
 )
 from app.core.windows_loop import configure_windows_event_loop
+from app.modules.ar import models as _ar_models  # noqa: F401
 from app.modules.audit import models as _audit_models  # noqa: F401
 from app.modules.authentication import models as _auth_models  # noqa: F401
 from app.modules.crm import models as _crm_models  # noqa: F401

@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Numeric,
     SmallInteger,
@@ -95,6 +96,62 @@ class OrganizationSetting(
             name="fiscal_year_start_month_range",
         ),
         CheckConstraint("accounting_basis = 'accrual'", name="accounting_basis_accrual_only"),
+        CheckConstraint(
+            "gstin IS NULL OR length(gstin) = 15",
+            name="org_settings_gstin_len",
+        ),
+        CheckConstraint(
+            "gst_state_code IS NULL OR length(gst_state_code) = 2",
+            name="org_settings_gst_state_len",
+        ),
+        CheckConstraint(
+            "einvoice_applicability IN ('unknown', 'applicable', 'not_applicable')",
+            name="org_settings_einvoice_applicability_valid",
+        ),
+        CheckConstraint(
+            "invoice_rounding_mode IN ('none', 'rupee_nearest')",
+            name="org_settings_invoice_rounding_mode_valid",
+        ),
+        CheckConstraint(
+            "length(default_invoice_series_prefix) BETWEEN 1 AND 4",
+            name="org_settings_default_inv_prefix_len",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "ar_control_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_ar_ctrl_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "default_sales_revenue_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_sales_rev_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "default_service_revenue_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_svc_rev_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "sales_contra_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_sales_contra_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "round_off_income_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_round_inc_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "round_off_expense_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_round_exp_acct",
+            ondelete="RESTRICT",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -134,6 +191,40 @@ class OrganizationSetting(
     )
     fiscal_year_start_month: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1)
     accounting_basis: Mapped[str] = mapped_column(String(16), nullable=False, default="accrual")
+    gst_registered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_composition_scheme: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    gstin: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    gst_state_code: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    annual_turnover_over_5cr: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    einvoice_applicability: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unknown"
+    )
+    tax_inclusive_pricing_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    invoice_rounding_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
+    allow_self_issue_invoice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    default_invoice_series_prefix: Mapped[str] = mapped_column(
+        String(4), nullable=False, default="INV"
+    )
+    ar_control_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    default_sales_revenue_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    default_service_revenue_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    sales_contra_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    round_off_income_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    round_off_expense_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
 
 
 class Branch(
@@ -171,3 +262,6 @@ class Branch(
     is_headquarters: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     address: Mapped[dict[str, object]] = mapped_column(JSONBType, nullable=False, default=dict)
+    gstin: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    state_code: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    billing_address: Mapped[dict[str, object] | None] = mapped_column(JSONBType, nullable=True)

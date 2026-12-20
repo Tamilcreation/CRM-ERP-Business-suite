@@ -16,8 +16,10 @@ os.environ.setdefault("LOG_FORMAT", "console")
 from app.core.config import get_settings  # noqa: E402
 from app.core.database import set_tenant_context  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.modules.ar import models as _ar_models  # noqa: E402, F401
 from app.modules.audit.models import AuditLog  # noqa: E402
 from app.modules.crm.models import CrmPipelineStage  # noqa: E402
+from app.modules.finance import models as _finance_models  # noqa: E402, F401
 from app.modules.inventory import models as _inventory_models  # noqa: E402, F401
 from app.modules.procurement import models as _procurement_models  # noqa: E402, F401
 from app.modules.sales import models as _sales_models  # noqa: E402, F401

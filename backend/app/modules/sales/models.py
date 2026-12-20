@@ -83,6 +83,7 @@ class InvoicingStatus(StrEnum):
     NOT_READY = "not_ready"
     READY_FOR_INVOICING = "ready_for_invoicing"
     HANDED_OFF = "handed_off"
+    PARTIALLY_INVOICED = "partially_invoiced"
     INVOICED = "invoiced"
 
 
@@ -146,6 +147,16 @@ class SalesProduct(
             name="default_unit_price_range",
         ),
         CheckConstraint("length(currency) = 3 AND currency = upper(currency)", name="currency_iso"),
+        CheckConstraint(
+            "hsn_sac_code IS NULL OR length(hsn_sac_code) BETWEEN 4 AND 8",
+            name="hsn_sac_code_len",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "default_tax_rate_id"],
+            ["fin_tax_rates.tenant_id", "fin_tax_rates.id"],
+            name="fk_sales_products_tenant_tax_rate",
+            ondelete="RESTRICT",
+        ),
         Index(
             "uq_sales_products_tenant_lower_sku",
             "tenant_id",
@@ -182,6 +193,8 @@ class SalesProduct(
     )
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    hsn_sac_code: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    default_tax_rate_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
 
 
 class SalesPriceBook(
@@ -705,7 +718,8 @@ class SalesOrder(
         ),
         CheckConstraint("status IN ('draft', 'confirmed', 'cancelled')", name="status_valid"),
         CheckConstraint(
-            "invoicing_status IN ('not_ready', 'ready_for_invoicing', 'handed_off', 'invoiced')",
+            "invoicing_status IN "
+            "('not_ready', 'ready_for_invoicing', 'handed_off', 'partially_invoiced', 'invoiced')",
             name="invoicing_status_valid",
         ),
         CheckConstraint(
@@ -739,9 +753,9 @@ class SalesOrder(
             name="cancelled_consistency",
         ),
         CheckConstraint(
-            "(invoicing_status IN ('handed_off', 'invoiced') "
+            "(invoicing_status IN ('handed_off', 'partially_invoiced', 'invoiced') "
             "AND status = 'confirmed' AND invoicing_handoff_at IS NOT NULL) "
-            "OR (invoicing_status NOT IN ('handed_off', 'invoiced'))",
+            "OR (invoicing_status NOT IN ('handed_off', 'partially_invoiced', 'invoiced'))",
             name="invoicing_handoff_consistency",
         ),
         CheckConstraint("notes IS NULL OR length(notes) <= 10000", name="notes_len"),

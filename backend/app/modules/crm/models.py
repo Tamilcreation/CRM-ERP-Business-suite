@@ -133,6 +133,11 @@ class CrmAccount(
             "annual_revenue IS NULL OR annual_revenue >= 0",
             name="annual_revenue_non_negative",
         ),
+        CheckConstraint(
+            "tax_registration_type IS NULL OR tax_registration_type IN "
+            "('registered', 'unregistered', 'composition', 'sez', 'overseas')",
+            name="tax_registration_type_valid",
+        ),
         ForeignKeyConstraint(
             ["tenant_id", "owner_membership_id"],
             ["organization_memberships.tenant_id", "organization_memberships.id"],
@@ -174,6 +179,10 @@ class CrmAccount(
     status: Mapped[str] = mapped_column(
         String(24), nullable=False, default=AccountStatus.ACTIVE.value
     )
+    tax_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    tax_registration_type: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    country_code: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    state_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
 class CrmContact(
