@@ -123,6 +123,13 @@ Uses the configured application font stack with numeric alignment where financia
 - Shared Procurement helpers (`components/procurement/procurement-helpers.tsx`): `{currency} {amount}` formatting via `formatMoney` with strict per-currency summary grouping (`groupTotalsByCurrency`), explicit `"Service — Not receivable"` badges on service lines inside POs and GRN modals, inline per-SKU over-receipt `409` alerts inside GRN creation, explicit `403` Segregation of Duties guidance when self-approval is disabled, and immutable posted GRN banners alongside inline Return-to-Supplier (`RTS`) commercial vs valuation cost breakdowns.
 - Live Chromium QA across Light/Dark themes and `1920`, `1440`, `1280`, and `390 px` viewports (`40/40` checks) verified zero horizontal overflow, clean modal legibility, and `>= 44 px` interactive controls ([Phase 3B Live QA Report](../qa/phase3b-live-qa-report.md)).
 
+### Finance & General Ledger Workflows (3C — LIVE QA PENDING)
+
+- General Ledger routes (`/finance`, `/finance/coa`, `/finance/periods`, `/finance/journals`, `/finance/journals/[id]`, `/finance/reports`) plus the Organization Settings `"Finance Policy"` card (`/settings/organizations`) reuse R1/R2 primitives (`PageHeader`, `Breadcrumbs`, `Card`, `Badge`, `SegmentedControl`, `Modal`, `ConfirmDialog`, `Pagination`, `DateInput`, `Skeleton`, `EmptyState`, `ErrorState`, `Toast`) with zero new CSS tokens or npm dependencies.
+- Exact decimal arithmetic (`components/finance/finance-helpers.tsx`): all client-side journal totals and overflow checks use `BigInt` integer minor-unit arithmetic (`parseMoneyToCents`, `formatCents`, `computeJournalTotalsExact`, aligned to `NUMERIC(18, 2)` bounds `MAX_LINE_AMOUNT_CENTS` and `MAX_JOURNAL_TOTAL_CENTS`), never floating-point math. Financial report totals are strictly API-authoritative.
+- Navigation & safety patterns: `FinanceRouteGuard` enforces all 16 `FINANCE_PERMS` (hiding the `"Finance"` sidebar group completely for default non-Admin roles while supporting custom role grants); `JournalLinesEditor` and detail views enforce live balance validation, `expected_version` `409` reload/reset discarding stale local edits, immutable posted/reversed banners with reciprocal original ↔ reversal links, and `403` Segregation of Duties guidance.
+- Responsive & theme compliance: all interactive Finance controls specify `min-h-[44px] sm:min-h-0`, wide tables wrap in `overflow-x-auto`, and colors reference semantic Light/Dark tokens exclusively. **Live Chromium Light/Dark and `1920/1440/1280/390 px` viewport verification is pending.**
+
 ## 5. Usage Rules
 
 1. Never use raw hex colors inside components; add or reuse a semantic token in `styles/tokens.css`.
