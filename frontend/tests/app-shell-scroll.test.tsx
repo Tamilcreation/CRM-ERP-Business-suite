@@ -326,4 +326,44 @@ describe("AppShell independent scrolling and route scroll behavior", () => {
     );
     expect(scrollIntoViewMock).not.toHaveBeenCalled();
   });
+
+  it("preserves saved scroll offset on back navigation even if DOM shrink fires scroll=0 before route change completes", () => {
+    mockPathname = "/finance/coa";
+    const { container, rerender } = render(
+      <AppShell>
+        <div>Chart of Accounts</div>
+      </AppShell>
+    );
+
+    const main = container.querySelector("main") as HTMLElement;
+    main.scrollTop = 600;
+    fireEvent.scroll(main);
+
+    // Click Overview & Setup; simulate browser clamping scrollTop to 0 during transition before routeKey updates.
+    fireEvent.click(
+      within(screen.getByLabelText("Primary Sidebar")).getByRole("link", {
+        name: "Overview & Setup",
+      })
+    );
+    main.scrollTop = 0;
+    fireEvent.scroll(main);
+
+    mockPathname = "/finance";
+    rerender(
+      <AppShell>
+        <div>Finance Overview</div>
+      </AppShell>
+    );
+    expect(main.scrollTop).toBe(0);
+
+    // Navigate back via popstate -> must still restore 600, NOT clobbered 0.
+    fireEvent(window, new PopStateEvent("popstate"));
+    mockPathname = "/finance/coa";
+    rerender(
+      <AppShell>
+        <div>Chart of Accounts</div>
+      </AppShell>
+    );
+    expect(main.scrollTop).toBe(600);
+  });
 });

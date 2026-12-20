@@ -313,6 +313,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const scrollPositionsRef = useRef<Map<string, number>>(new Map());
   const isPopStateRef = useRef(false);
   const navClickedRef = useRef(false);
+  const suppressScrollSaveRef = useRef(false);
   const prevRouteKeyRef = useRef<string>("");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -369,25 +370,48 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (!main || !prevKey || prevKey === routeKey) {
       isPopStateRef.current = false;
       navClickedRef.current = false;
+      suppressScrollSaveRef.current = false;
       return;
     }
 
-    if (isPopStateRef.current && !navClickedRef.current) {
-      const savedTop = scrollPositionsRef.current.get(routeKey) ?? 0;
-      if (typeof main.scrollTo === "function") {
-        main.scrollTo({ top: savedTop, behavior: "auto" });
-      }
-      main.scrollTop = savedTop;
-    } else {
-      if (typeof main.scrollTo === "function") {
-        main.scrollTo({ top: 0, behavior: "auto" });
-      }
-      main.scrollTop = 0;
+    const restoringPopState = isPopStateRef.current && !navClickedRef.current;
+    isPopStateRef.current = false;
+    navClickedRef.current = false;
+
+    const targetTop = restoringPopState
+      ? (scrollPositionsRef.current.get(routeKey) ?? 0)
+      : 0;
+
+    if (!restoringPopState) {
       scrollPositionsRef.current.set(routeKey, 0);
     }
 
-    isPopStateRef.current = false;
-    navClickedRef.current = false;
+    const applyScroll = () => {
+      if (typeof main.scrollTo === "function") {
+        main.scrollTo({ top: targetTop, behavior: "auto" });
+      }
+      main.scrollTop = targetTop;
+    };
+
+    suppressScrollSaveRef.current = true;
+    applyScroll();
+    const rafId =
+      typeof window.requestAnimationFrame === "function"
+        ? window.requestAnimationFrame(() => {
+            if (restoringPopState && main.scrollTop !== targetTop) {
+              applyScroll();
+            }
+            suppressScrollSaveRef.current = false;
+          })
+        : null;
+    if (rafId === null) {
+      suppressScrollSaveRef.current = false;
+    }
+    return () => {
+      if (rafId !== null && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
   }, [routeKey]);
 
   useEffect(() => {
@@ -407,7 +431,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   function handleMainScroll() {
     const main = mainRef.current;
-    if (!main) return;
+    if (!main || suppressScrollSaveRef.current || prevRouteKeyRef.current !== routeKey) {
+      return;
+    }
     scrollPositionsRef.current.set(routeKey, main.scrollTop);
   }
 
@@ -417,12 +443,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     closeDrawer?.();
 
     const main = mainRef.current;
-    if (main && pathname === targetHref) {
+    if (!main) return;
+    if (pathname === targetHref) {
       if (typeof main.scrollTo === "function") {
         main.scrollTo({ top: 0, behavior: "auto" });
       }
       main.scrollTop = 0;
       scrollPositionsRef.current.set(routeKey, 0);
+    } else {
+      // Preserve the outgoing route's scroll offset before DOM swaps clamp scrollTop to 0.
+      scrollPositionsRef.current.set(routeKey, main.scrollTop);
+      suppressScrollSaveRef.current = true;
     }
   }
   const userDisplay = context?.user
