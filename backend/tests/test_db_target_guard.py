@@ -211,3 +211,39 @@ def test_disable_dotenv_prevents_settings_env_file_loading(monkeypatch: pytest.M
         assert settings.POSTGRES_DB == "explicit_qa_db"
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("module_path", "kwargs"),
+    [
+        ("app.scripts.backfill_crm_2a", {"tenant_ids": []}),
+        ("app.scripts.backfill_crm_2b", {"tenant_ids": [], "all_orgs": False}),
+        ("app.scripts.backfill_crm_2c", {"tenant_ids": [], "all_orgs": False}),
+        ("app.scripts.backfill_crm_2d", {"catalog_only": True}),
+        ("app.scripts.backfill_sales_2e", {"catalog_only": True}),
+        ("app.scripts.backfill_inventory_3a", {"catalog_only": True}),
+        ("app.scripts.backfill_procurement_3b", {"catalog_only": True}),
+        ("app.scripts.backfill_finance_3c", {"catalog_only": True}),
+    ],
+)
+async def test_all_backfill_scripts_fail_closed_on_mismatched_target(
+    monkeypatch: pytest.MonkeyPatch,
+    module_path: str,
+    kwargs: dict[str, object],
+) -> None:
+    import importlib
+
+    env = _valid_qa_env()
+    env["MIGRATION_DATABASE_URL"] = (
+        "postgresql+psycopg://qa_migrator:secret-mig@127.0.0.1:5432/wrong_database"
+    )
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    get_settings.cache_clear()
+    try:
+        mod = importlib.import_module(module_path)
+        with pytest.raises(DatabaseTargetGuardError, match="database mismatch"):
+            await mod.run_backfill(**kwargs)
+    finally:
+        get_settings.cache_clear()

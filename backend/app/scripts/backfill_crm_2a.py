@@ -14,6 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import get_settings
 from app.core.database import set_tenant_context
+from app.core.db_target_guard import (
+    DatabaseTargetGuardError,
+    is_target_guard_required,
+    validate_single_url_for_role,
+    verify_async_connection_target,
+)
 from app.core.windows_loop import configure_windows_event_loop
 from app.modules.crm.service import seed_default_lead_sources
 from app.modules.rbac.catalog import ALL_PERMISSIONS
@@ -54,7 +60,11 @@ async def run_backfill(*, tenant_ids: list[UUID]) -> dict[str, int]:
     in its own transaction so one failure does not abort the rest.
     """
     settings = get_settings()
-    engine = create_async_engine(settings.migration_database_url)
+    migration_url = settings.migration_database_url
+    guard_required = is_target_guard_required()
+    if guard_required:
+        validate_single_url_for_role(migration_url, role_kind="migration")
+    engine = create_async_engine(migration_url)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
     totals = {
         "permissions_added": 0,
@@ -63,6 +73,9 @@ async def run_backfill(*, tenant_ids: list[UUID]) -> dict[str, int]:
         "lead_sources_seeded": 0,
     }
     try:
+        if guard_required:
+            async with engine.connect() as probe_conn:
+                await verify_async_connection_target(probe_conn, role_kind="migration")
         # The global permission catalog is not RLS-protected; seed it once.
         async with factory() as session:
             async with session.begin():
@@ -96,7 +109,10 @@ def main() -> None:
     args = parser.parse_args()
     tenant_ids = [UUID(t) for t in args.tenant_id]
     configure_windows_event_loop()
-    result = asyncio.run(run_backfill(tenant_ids=tenant_ids))
+    try:
+        result = asyncio.run(run_backfill(tenant_ids=tenant_ids))
+    except DatabaseTargetGuardError as exc:
+        parser.exit(1, f"Backfill 2A failed: {exc}\n")
     print(f"Backfill complete: {result}")
 
 

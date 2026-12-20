@@ -10,6 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import get_settings
 from app.core.database import set_tenant_context
+from app.core.db_target_guard import (
+    DatabaseTargetGuardError,
+    is_target_guard_required,
+    validate_single_url_for_role,
+    verify_async_connection_target,
+)
 from app.core.exceptions import ConflictError
 from app.core.windows_loop import configure_windows_event_loop
 from app.modules.inventory.common import quantize_qty
@@ -145,6 +151,9 @@ async def run_backfill(
         raise BackfillError("Choose exactly one backfill mode.")
 
     url = get_settings().migration_database_url
+    guard_required = is_target_guard_required()
+    if guard_required:
+        validate_single_url_for_role(url, role_kind="migration")
     ids = await discover_active_organizations(url) if all_orgs else list(dict.fromkeys(tenant_ids))
     engine = create_async_engine(url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -158,6 +167,9 @@ async def run_backfill(
     )
     failures: list[str] = []
     try:
+        if guard_required:
+            async with engine.connect() as probe_conn:
+                await verify_async_connection_target(probe_conn, role_kind="migration")
         async with factory.begin() as session:
             if catalog_only:
                 totals["permissions_added"] = await seed_global_permissions(
@@ -217,7 +229,7 @@ def main() -> None:
                 all_orgs=args.all_orgs,
             )
         )
-    except BackfillError as exc:
+    except (BackfillError, DatabaseTargetGuardError) as exc:
         parser.exit(1, f"Backfill 3B failed: {exc}\n")
     print(f"Backfill 3B complete: {result}")
 
