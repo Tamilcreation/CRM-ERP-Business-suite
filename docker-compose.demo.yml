@@ -106,6 +106,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB=business_suite_demo in .env.demo}
       APP_DB_USER: ${APP_DB_USER:-app_runtime}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env.demo}
+      TENANT_DISCOVERY_DB_USER: ${TENANT_DISCOVERY_DB_USER:-tenant_discovery}
+      TENANT_DISCOVERY_DB_PASSWORD: ${TENANT_DISCOVERY_DB_PASSWORD:?Set TENANT_DISCOVERY_DB_PASSWORD in .env.demo}
       DATABASE_URL: ""
       MIGRATION_DATABASE_URL: ""
       REDIS_URL: redis://redis:6379/0
