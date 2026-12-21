@@ -18,7 +18,7 @@ import {
 import { FinanceRouteGuard } from "@/components/finance/finance-route-guard";
 import { TaxGstPolicyCard } from "@/components/finance/tax-gst-policy-card";
 import { useIdempotencyIntent } from "@/components/sales/sales-helpers";
-import { arQueryKeys } from "@/hooks/use-ar";
+import { arQueryKeys, fetchAllPages } from "@/hooks/use-ar";
 import { ApiClientError } from "@/services/api-client";
 import type { OrganizationSetting } from "@/types/api";
 
@@ -354,5 +354,42 @@ describe("AR 3D-1 role gating, org-switch cache isolation, and double-click idem
         expect(Number(m[2])).toBeLessThanOrEqual(100);
       }
     }
+  });
+
+  test("AR account selectors paginate beyond 100 eligible accounts and filter liability server-side", async () => {
+    const mockFetch = jest.fn(async (limit: number, offset: number) => {
+      const total = 125;
+      const count = Math.max(0, Math.min(limit, total - offset));
+      return {
+        items: Array.from({ length: count }, (_, idx) => ({ id: `acct-${offset + idx}` })),
+        meta: { total, limit, offset },
+      };
+    });
+    const combined = await fetchAllPages(mockFetch);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch).toHaveBeenNthCalledWith(1, 100, 0, undefined);
+    expect(mockFetch).toHaveBeenNthCalledWith(2, 100, 100, undefined);
+    expect(combined.items).toHaveLength(125);
+    expect(combined.items[124]?.id).toBe("acct-124");
+
+    const taxesSrc = fs.readFileSync(
+      path.resolve(__dirname, "../app/(dashboard)/finance/taxes/page.tsx"),
+      "utf-8"
+    );
+    expect(taxesSrc).toContain("useAllFinanceAccounts");
+    expect(taxesSrc).toMatch(/useAllFinanceAccounts\(\s*\{[^}]*account_type:\s*"liability"/);
+
+    const newInvSrc = fs.readFileSync(
+      path.resolve(__dirname, "../app/(dashboard)/finance/invoices/new/page.tsx"),
+      "utf-8"
+    );
+    expect(newInvSrc).toContain("useAllCrmAccounts");
+    expect(newInvSrc).toContain("useAllFinanceAccounts");
+
+    const detailInvSrc = fs.readFileSync(
+      path.resolve(__dirname, "../app/(dashboard)/finance/invoices/[id]/page.tsx"),
+      "utf-8"
+    );
+    expect(detailInvSrc).toContain("useAllFinanceAccounts");
   });
 });

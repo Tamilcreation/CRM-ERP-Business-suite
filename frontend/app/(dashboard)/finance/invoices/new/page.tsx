@@ -24,13 +24,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import {
+  useAllCrmAccounts,
+  useAllFinanceAccounts,
   useCreateArInvoice,
   useCreateArInvoiceFromOrder,
   useTaxRates,
 } from "@/hooks/use-ar";
 import { useAuth } from "@/hooks/use-auth";
-import { useAccounts } from "@/hooks/use-crm";
-import { useFinanceAccounts, useFinanceSettings } from "@/hooks/use-finance";
+import { useFinanceSettings } from "@/hooks/use-finance";
 import { useSalesOrder } from "@/hooks/use-sales";
 import { toast } from "@/stores/toast-store";
 import type {
@@ -57,10 +58,10 @@ function NewArInvoiceInner() {
   const canReadOrders = hasPermission("sales:orders:read");
 
   const finSettingsQuery = useFinanceSettings(canReadSettings);
-  const crmAccountsQuery = useAccounts({ limit: 100 }, canReadCrm && !isFromOrder);
+  const crmAccountsQuery = useAllCrmAccounts({}, canReadCrm && !isFromOrder);
   const taxRatesQuery = useTaxRates({ is_active: true, limit: 200 }, canReadTaxes);
-  const glAccountsQuery = useFinanceAccounts(
-    { account_type: "revenue", is_group: false, is_active: true, limit: 100 },
+  const glAccountsQuery = useAllFinanceAccounts(
+    { account_type: "revenue", is_group: false, is_active: true },
     canReadAccts
   );
   const salesOrderQuery = useSalesOrder(orderId, isFromOrder && canReadOrders);

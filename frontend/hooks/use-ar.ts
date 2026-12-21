@@ -3,6 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveTenantId } from "@/hooks/use-crm";
+import { listAccounts as listCrmAccounts } from "@/services/crm";
+import { listAccounts as listFinanceAccounts } from "@/services/finance";
+import type { PaginatedResponse } from "@/types/api";
+import type { AccountListParams as CrmAccountListParams, CrmAccount } from "@/types/crm";
+import type {
+  AccountListParams as FinanceAccountListParams,
+  AccountRead as FinanceAccountRead,
+} from "@/types/finance";
 import {
   createArInvoice,
   createArInvoiceFromOrder,
@@ -399,5 +407,69 @@ export function useArControlReconciliation(asOfDate: string, enabled = true) {
     queryKey: arQueryKeys.reconciliation(tenantId, asOfDate),
     queryFn: ({ signal }) => getArControlReconciliation(asOfDate, signal),
     enabled: Boolean(tenantId && asOfDate && enabled),
+  });
+}
+
+// --- Paginated Account Lookups (> 100 eligible accounts) ---
+
+const LOOKUP_PAGE_SIZE = 100;
+const LOOKUP_MAX_PAGES = 50;
+
+export async function fetchAllPages<T>(
+  fetchPage: (limit: number, offset: number, signal?: AbortSignal) => Promise<PaginatedResponse<T>>,
+  signal?: AbortSignal
+): Promise<PaginatedResponse<T>> {
+  const items: T[] = [];
+  let offset = 0;
+  let total = 0;
+
+  for (let page = 0; page < LOOKUP_MAX_PAGES; page += 1) {
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    const res = await fetchPage(LOOKUP_PAGE_SIZE, offset, signal);
+    items.push(...res.items);
+    total = res.meta.total;
+    offset += res.items.length;
+    if (res.items.length < LOOKUP_PAGE_SIZE || offset >= total) {
+      break;
+    }
+  }
+
+  return {
+    items,
+    meta: { total, limit: LOOKUP_PAGE_SIZE, offset: 0 },
+  };
+}
+
+export function useAllFinanceAccounts(
+  params: Omit<FinanceAccountListParams, "limit" | "offset"> = {},
+  enabled = true
+) {
+  const tenantId = useActiveTenantId();
+  return useQuery({
+    queryKey: ["finance", tenantId ?? "none", "accounts-all", params] as const,
+    queryFn: ({ signal }) =>
+      fetchAllPages<FinanceAccountRead>(
+        (limit, offset, sig) => listFinanceAccounts({ ...params, limit, offset }, sig),
+        signal
+      ),
+    enabled: Boolean(tenantId && enabled),
+  });
+}
+
+export function useAllCrmAccounts(
+  params: Omit<CrmAccountListParams, "limit" | "offset"> = {},
+  enabled = true
+) {
+  const tenantId = useActiveTenantId();
+  return useQuery({
+    queryKey: ["crm", tenantId ?? "none", "accounts-all", params] as const,
+    queryFn: ({ signal }) =>
+      fetchAllPages<CrmAccount>(
+        (limit, offset) => listCrmAccounts({ ...params, limit, offset }),
+        signal
+      ),
+    enabled: Boolean(tenantId && enabled),
   });
 }

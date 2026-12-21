@@ -24,13 +24,13 @@ import { ConfirmDialog, Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  useAllFinanceAccounts,
   useCreateTaxRate,
   useDeleteTaxRate,
   useTaxRates,
   useUpdateTaxRate,
 } from "@/hooks/use-ar";
 import { useAuth } from "@/hooks/use-auth";
-import { useFinanceAccounts } from "@/hooks/use-finance";
 import { toast } from "@/stores/toast-store";
 import type { TaxRateRead, TaxRegime } from "@/types/ar";
 
@@ -72,8 +72,8 @@ export default function TaxRatesPage() {
     is_active: activeFilter === "" ? undefined : activeFilter === "active",
     limit: 100,
   });
-  const accountsQuery = useFinanceAccounts(
-    { is_group: false, is_active: true, limit: 100 },
+  const accountsQuery = useAllFinanceAccounts(
+    { account_type: "liability", is_group: false, is_active: true },
     canReadAccounts && modalOpen
   );
   const createMutation = useCreateTaxRate();

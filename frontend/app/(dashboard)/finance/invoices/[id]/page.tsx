@@ -32,6 +32,7 @@ import { ConfirmDialog, Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  useAllFinanceAccounts,
   useArInvoice,
   useDeleteArInvoice,
   useIssueArInvoice,
@@ -40,7 +41,6 @@ import {
   useVoidArInvoice,
 } from "@/hooks/use-ar";
 import { useAuth } from "@/hooks/use-auth";
-import { useFinanceAccounts } from "@/hooks/use-finance";
 import { toast } from "@/stores/toast-store";
 import type { InvoicePriceMode, SupplyType } from "@/types/ar";
 
@@ -63,8 +63,8 @@ export default function ArInvoiceDetailPage() {
 
   const invoiceQuery = useArInvoice(invoiceId);
   const taxRatesQuery = useTaxRates({ is_active: true, limit: 200 }, canReadTaxes);
-  const glAccountsQuery = useFinanceAccounts(
-    { account_type: "revenue", is_group: false, is_active: true, limit: 100 },
+  const glAccountsQuery = useAllFinanceAccounts(
+    { account_type: "revenue", is_group: false, is_active: true },
     canReadAccts
   );
 
