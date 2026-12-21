@@ -105,12 +105,10 @@ export const TAX_REGISTRATION_OPTIONS: Array<{
 
 export const NOTE_REASON_OPTIONS: Array<{ value: NoteReasonCode; label: string }> = [
   { value: "sales_return", label: "Sales Return" },
-  { value: "post_sale_discount", label: "Post-Sale Discount" },
+  { value: "price_correction", label: "Price Correction" },
   { value: "deficient_service", label: "Deficient Service" },
-  { value: "price_correction_down", label: "Price Correction (Down)" },
-  { value: "price_correction_up", label: "Price Correction (Up)" },
-  { value: "quantity_short", label: "Quantity Short" },
-  { value: "tax_rate_correction", label: "Tax Rate Correction" },
+  { value: "tax_correction", label: "Tax Correction" },
+  { value: "additional_charge", label: "Additional Charge" },
   { value: "other", label: "Other" },
 ];
 

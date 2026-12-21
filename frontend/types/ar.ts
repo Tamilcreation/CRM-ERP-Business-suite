@@ -25,12 +25,10 @@ export type NoteType = "credit_note" | "debit_note";
 
 export type NoteReasonCode =
   | "sales_return"
-  | "post_sale_discount"
+  | "price_correction"
   | "deficient_service"
-  | "price_correction_down"
-  | "price_correction_up"
-  | "quantity_short"
-  | "tax_rate_correction"
+  | "tax_correction"
+  | "additional_charge"
   | "other";
 
 export type TaxRegistrationType =

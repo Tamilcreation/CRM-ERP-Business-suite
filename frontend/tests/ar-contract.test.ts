@@ -218,6 +218,19 @@ describe("AR 3D-1 live app.openapi() <-> TypeScript AST contract", () => {
     }
   });
 
+  test("NoteReasonCode options match OpenAPI enum verbatim", () => {
+    const schema = doc.components.schemas.NoteReasonCode as { enum?: string[] } | undefined;
+    const expected = [...(schema?.enum ?? [])].sort();
+    expect(expected.length).toBeGreaterThan(0);
+    const helpersSrc = fs.readFileSync(
+      path.resolve(__dirname, "../components/finance/ar-helpers.tsx"),
+      "utf-8"
+    );
+    const block = /NOTE_REASON_OPTIONS[\s\S]*?\[([\s\S]*?)\];/.exec(helpersSrc)?.[1] ?? "";
+    const actual = Array.from(block.matchAll(/value:\s*"([^"]+)"/g), (m) => m[1]).sort();
+    expect(actual).toEqual(expected);
+  });
+
   test("notes schema never reintroduces affects_billed_qty (A2) and requires original_invoice_line_id (A15)", () => {
     const noteLineCreate = doc.components.schemas.ArNoteLineInput;
     expect(noteLineCreate?.properties?.affects_billed_qty).toBeUndefined();
