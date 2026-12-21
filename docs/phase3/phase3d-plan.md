@@ -1,8 +1,8 @@
 # Phase 3 — Sub-Phase 3D Implementation Plan: AR/AP, Invoicing, Tax/GST, Payments & Reconciliation
 
-> **Status:** **APPROVED WITH AMENDMENTS (A1–A23) — `3D-1` Backend Implementation Authorized.** **Requires CA review before production use.** No frontend or Phase `3D-2` work is authorized in this step.
+> **Current Status (21 December 2026):** **Phase `3D-1` (AR Invoicing, Tax/GST & Credit/Debit Notes) is DONE — requires qualified CA review before production use.** See [Project Status](../PROJECT_STATUS.md) and [Phase 3D-1 Live QA Report](../qa/phase3d1-live-qa-report.md). **`3D-2` and `3D-3` are NOT started.**
 >
-> **Verified Baseline:** `bbd9bf0` on `main`, [CI run 50643695584](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/50643695584) green across all 3 jobs, Alembic head `20261216_0017` ([`20261216_0017_finance_gl_core.py`](../../backend/migrations/versions/20261216_0017_finance_gl_core.py)).
+> **Historical Approval Baseline (20 December 2026):** Approved with Amendments **A1–A23** at `bbd9bf0` on `main` ([CI run 50643695584](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/50643695584) green across all 3 jobs; pre-3D-1 Alembic head `20261216_0017`, [migration `20261216_0017_finance_gl_core.py`](../../backend/migrations/versions/20261216_0017_finance_gl_core.py)). Current schema head is `20261220_0018` (`20261220_0018_ar_invoicing_gst.py`).
 >
 > **Migration ID (A23):** **`20261220_0018`** (`20261220_0018_ar_invoicing_gst.py`, verified no existing `0018` migration on `main`).
 >

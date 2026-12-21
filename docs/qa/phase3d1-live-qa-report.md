@@ -99,8 +99,28 @@ Tested on fresh organizations:
 | `2026-04-18` | `1307.99` | `0.00` | `0.00` |
 | `2026-12-21` (live UI screenshot) | `1706.99` (`1883.99 + 59.00 - 236.00`) | `0.00` | `0.00` |
 
-**Trial Balance (`2026-04-30`, balanced):** `1200` Dr `1661.99`, `2310` Cr `111.13`, `2320` Cr `111.12`, `2330` Cr `5.00`, `4100` Cr `1335.23`, `4300` Dr `200.00`, `4950` Cr `0.00`, `5950` Dr `0.49`.  
-**P&L Net Income:** `1134.74`. **Balance Sheet:** `is_balanced = true`.
+**Trial Balance (`2026-04-01` to `2026-04-30`, reconciled to independent PostgreSQL `fin_journal_lines`, `is_balanced = true`):**
+
+> **Discrepancy Investigation Closure:** An earlier summary omitted account **`4200` (Service Revenue, closing Cr `300.00`)** and mixed the `2026-04-18` P&L Net Income (`1134.74`, prior to `INV-2627-000007` on `2026-04-20`) with the `2026-04-30` Trial Balance. Re-exporting the full April 30 Trial Balance (JSON + `/finance/reports/trial-balance/export` CSV) and reconciling every account against posted/reversed journal lines in `business_suite_qa` confirmed **zero accounting bug** — it was purely a documentation omission.
+
+| Code | Account | Period Dr | Period Cr | Closing Dr | Closing Cr | DB Match |
+| --- | --- | ---: | ---: | ---: | ---: | :---: |
+| `1200` | Accounts Receivable | `2252.99` | `591.00` | `1661.99` | `0.00` | Yes |
+| `2310` | Output CGST | `45.04` | `156.17` | `0.00` | `111.13` | Yes |
+| `2320` | Output SGST | `45.04` | `156.16` | `0.00` | `111.12` | Yes |
+| `2330` | Output IGST | `0.00` | `5.00` | `0.00` | `5.00` | Yes |
+| `4100` | Sales Revenue | `100.42` | `1435.65` | `0.00` | `1335.23` | Yes |
+| `4200` | Service Revenue | `200.00` | `500.00` | `0.00` | `300.00` | Yes |
+| `4300` | Sales Discounts & Returns | `200.00` | `0.00` | `200.00` | `0.00` | Yes |
+| `4950` | Round-Off Income | `0.50` | `0.50` | `0.00` | `0.00` | Yes |
+| `5950` | Round-Off Expense | `0.49` | `0.00` | `0.49` | `0.00` | Yes |
+| **Total** | | **`2844.48`** | **`2844.48`** | **`1862.48`** | **`1862.48`** | **Yes** |
+
+- **P&L (`2026-04-01` to `2026-04-18`, prior to `INV-2627-000007`):** Revenue `1135.23` (`4100` `1335.23` − `4300` `200.00`), Expense `0.49` (`5950`), **Net Income `1134.74`**.
+- **P&L (`2026-04-01` to `2026-04-30`, full period):** Revenue `1435.23` (`4100` `1335.23` + `4200` `300.00` − `4300` `200.00`), Expense `0.49` (`5950`), **Net Income `1434.74`**.
+- **Balance Sheet (`2026-04-30`):** Assets `1661.99` (`1200`), Liabilities `227.25` (`2310` `111.13` + `2320` `111.12` + `2330` `5.00`), Equity `1434.74` (`current_year_net_income`), **`is_balanced = true`**.
+- **AR Control Reconciliation (`2026-04-30`):** `issued_invoices_total = 1838.99`, `issued_debit_notes_total = 59.00`, `issued_credit_notes_total = 236.00`, `subledger_balance = gl_control_balance = 1661.99`, `manual_or_other = 0.00`, `variance = 0.00`, `is_reconciled = true`.
+- **CSV Export Verified (`GET /finance/reports/trial-balance/export`):** Header + all 9 account rows matched API JSON and PostgreSQL `fin_journal_lines` verbatim.
 
 ---
 
@@ -133,9 +153,24 @@ Stored under [docs/qa/screenshots/phase3d1/](screenshots/phase3d1/) (24 PNGs):
 | --- | --- | --- |
 | **Low (Cosmetic)** | Draft invoices show default badge `Intra-State (CGST+SGST)` even for SEZ/overseas buyers until `/issue` rejects them. | Non-blocking; backend strictly blocks issuance (`409`/`422`). |
 | **Info (Screenshot)** | `settings-gst-light-1440.png` captured the top of `/settings/organizations` above the scrolled `TaxGstPolicyCard`. | Layout and responsiveness passed across all viewports; visual crop only. |
-| **Info (QA Script)** | `/sales/orders/{id}/handoff-to-invoicing` returned `404` during script probing (different endpoint path on Sales 2E). | `from-order` succeeded cleanly on confirmed orders and `SalesOrderArPanel` rendered `External invoice ref: INV-2627-000007` and `partially_invoiced`. |
-| **Info (Unit-Only)** | Same-tab live organization switch and legacy externally-invoiced SO (`order_invoiced_externally`) were covered by Jest (`ar-3d1.test.tsx`) and backend lifecycle tests (`test_ar_3d1_lifecycle.py`) rather than re-seeded manually in the live browser script. | Cross-org isolation was additionally verified live in separate `Org A` and `Org B` browser contexts. |
+| **Info (Resolved QA Probe)** | Initial QA probe used `/sales/orders/{id}/handoff-to-invoicing` (`404`); actual Phase 2E route is `POST /sales/orders/{id}/handoff-invoice`, verified `200` during targeted closure QA. | No backend bug. |
 | **Gate (Production)** | Statutory GST logic requires qualified CA sign-off before production deployment. | Open release gate — do not enable for production tax compliance without CA review. |
+
+---
+
+## 6A. Targeted QA Closure Verification (21 December 2026)
+
+- **Independent DB persistence after real HTTP requests:** Tax rate `POST`/`PATCH`/`DELETE`, invoice draft `POST`/`PATCH`/stale `409`, `POST /finance/invoices/{id}/issue` (`INV-2627-000014`), `Idempotency-Key` replay, and `POST /finance/invoices/{id}/void` were each verified via fresh independent PostgreSQL `qa_runtime` connections (`db_target_guard` enforced).
+- **Forced rollback numbering evidence:** Sequence `INV/2627` started at `last_number = 13`. A backdated `/issue` (`409 invoice_date_before_last_issued`) and a direct PostgreSQL rollback after `UPDATE ar_number_sequences SET last_number = last_number + 1` both left `last_number = 13`. The next valid `/issue` allocated **`INV-2627-000014`** with **zero gap**.
+- **Legacy externally-invoiced Sales Order (`1feacdd9-86a4-4ec0-97bc-7638abc006ca`, `EXT-LEGACY-F75AF6`):** `POST /sales/orders/{id}/handoff-invoice` returned `200`; after simulating legacy `invoicing_status='invoiced'` with zero AR invoices, `POST /finance/invoices/from-order/{id}` returned `409 order_invoiced_externally`, and live Chromium verified `SalesOrderArPanel` displays the legacy warning, `409 order_invoiced_externally`, and hides `"Create invoice draft"` ([`legacy-external-so-dark-1440.png`](screenshots/phase3d1/legacy-external-so-dark-1440.png)).
+- **Live same-session organization switch:** Switching `AR QA A` (`INV-2627-000014`) → `AR QA Overflow` in one single browser tab via the header `<select>` cleared `AR QA A` rows immediately (`leaked_org_a_after_switch = false`).
+- **Live `> 100` eligible accounts verification (`AR QA Overflow`, `60a206d6-119d-4394-99b2-00c29a041823`):** After fixing the single-page `limit: 100` bug (`fetchAllPages` / `useAllFinanceAccounts` / `useAllCrmAccounts` + server-side `account_type: "liability"` filter), Chromium confirmed `/finance/invoices/new` rendered `106` customer options (`Overflow Customer 105` selectable) and `111` revenue options (`Overflow Revenue 105` selectable), and `/finance/taxes` modal rendered `115` liability options (`Overflow Liability 105` selectable) ([`overflow-accounts-dark-1440.png`](screenshots/phase3d1/overflow-accounts-dark-1440.png)).
+- **Live duplicate-click submit guard:** Two synchronous rapid clicks on `/finance/invoices/new` submit fired **exact `1`** `POST /api/v1/finance/invoices` request.
+- **Live two-tab stale-version `409` recovery:** After fixing the draft PoS override bug (where auto-resolved `place_of_supply_state_code` filled `editPosState` without an override reason, triggering native `required` validation on `Override Reason *`), Tab 1 saved `v1 -> v2`, Tab 2 hit `409` (`"AR invoice was modified concurrently. Reload and retry."` + `Reload latest`), and clicking `Reload latest` reset `#draftNotes` to `"Tab 1 saved v2"` ([`stale-version-409-dark-1440.png`](screenshots/phase3d1/stale-version-409-dark-1440.png)).
+- **Browser runtime errors:** `console: []`, `page: []`, `http_5xx: []`.
+- **Two additional bugs found & fixed during closure QA (TDD, zero migration/RLS changes):**
+  1. [`626f4a5`](https://github.com/Tamilcreation/CRM-ERP-Business-suite/commit/626f4a5) — `fix(ar-ui): paginate account lookups beyond 100 eligible accounts` (`useAllFinanceAccounts`, `useAllCrmAccounts`, `fetchAllPages`, server-side `account_type: "liability"` in `/finance/taxes`).
+  2. [`19e748b`](https://github.com/Tamilcreation/CRM-ERP-Business-suite/commit/19e748b) — `fix(ar-ui): keep auto-resolved PoS empty in draft override selector` (`invoices/[id]/page.tsx` only populates `editPosState` when `place_of_supply_override_reason` is set).
 
 ---
 
