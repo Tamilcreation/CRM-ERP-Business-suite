@@ -73,7 +73,7 @@ export default function TaxRatesPage() {
     limit: 100,
   });
   const accountsQuery = useFinanceAccounts(
-    { is_group: false, is_active: true, limit: 200 },
+    { is_group: false, is_active: true, limit: 100 },
     canReadAccounts && modalOpen
   );
   const createMutation = useCreateTaxRate();

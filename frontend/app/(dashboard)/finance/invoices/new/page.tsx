@@ -57,10 +57,10 @@ function NewArInvoiceInner() {
   const canReadOrders = hasPermission("sales:orders:read");
 
   const finSettingsQuery = useFinanceSettings(canReadSettings);
-  const crmAccountsQuery = useAccounts({ limit: 200 }, canReadCrm && !isFromOrder);
+  const crmAccountsQuery = useAccounts({ limit: 100 }, canReadCrm && !isFromOrder);
   const taxRatesQuery = useTaxRates({ is_active: true, limit: 200 }, canReadTaxes);
   const glAccountsQuery = useFinanceAccounts(
-    { account_type: "revenue", is_group: false, is_active: true, limit: 200 },
+    { account_type: "revenue", is_group: false, is_active: true, limit: 100 },
     canReadAccts
   );
   const salesOrderQuery = useSalesOrder(orderId, isFromOrder && canReadOrders);

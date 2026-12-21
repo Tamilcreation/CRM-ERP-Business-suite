@@ -338,4 +338,21 @@ describe("AR 3D-1 role gating, org-switch cache isolation, and double-click idem
     rerender(<ArFeedback error={bizErr} fallback="failed" onReload={onReload} />);
     expect(screen.queryByRole("button", { name: /Reload latest/i })).not.toBeInTheDocument();
   });
+
+  test("AR pages never pass limit > 100 to /finance/accounts or /crm/accounts", () => {
+    const fs = require("node:fs") as typeof import("node:fs");
+    const path = require("node:path") as typeof import("node:path");
+    const files = [
+      "../app/(dashboard)/finance/taxes/page.tsx",
+      "../app/(dashboard)/finance/invoices/new/page.tsx",
+      "../app/(dashboard)/finance/invoices/[id]/page.tsx",
+    ];
+    for (const rel of files) {
+      const src = fs.readFileSync(path.resolve(__dirname, rel), "utf-8");
+      const matches = src.matchAll(/(useFinanceAccounts|useAccounts)\([^)]*limit:\s*(\d+)/g);
+      for (const m of matches) {
+        expect(Number(m[2])).toBeLessThanOrEqual(100);
+      }
+    }
+  });
 });

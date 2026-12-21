@@ -64,7 +64,7 @@ export default function ArInvoiceDetailPage() {
   const invoiceQuery = useArInvoice(invoiceId);
   const taxRatesQuery = useTaxRates({ is_active: true, limit: 200 }, canReadTaxes);
   const glAccountsQuery = useFinanceAccounts(
-    { account_type: "revenue", is_group: false, is_active: true, limit: 200 },
+    { account_type: "revenue", is_group: false, is_active: true, limit: 100 },
     canReadAccts
   );
 
