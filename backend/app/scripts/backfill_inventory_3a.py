@@ -17,6 +17,7 @@ from app.core.db_target_guard import (
 )
 from app.core.exceptions import ConflictError
 from app.core.windows_loop import configure_windows_event_loop
+from app.modules.finance import models as _finance_models  # noqa: F401
 from app.modules.inventory.models import InvWarehouse
 from app.modules.inventory.seeding import seed_default_warehouse
 from app.modules.organizations.models import Organization, OrganizationSetting, OrganizationStatus
