@@ -687,3 +687,100 @@ async def test_backfill_reports_coa_code_collisions_and_skips_rates() -> None:
             _ = added
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("gst_registered", "customer_is_b2b", "applicability", "expected_code"),
+    [
+        # Non-GST org is NEVER blocked (B2B or B2C, any applicability)
+        (False, False, "unknown", None),
+        (False, False, "applicable", None),
+        (False, False, "not_applicable", None),
+        (False, True, "unknown", None),
+        (False, True, "applicable", None),
+        (False, True, "not_applicable", None),
+        # GST org B2C is NEVER blocked (any applicability)
+        (True, False, "unknown", None),
+        (True, False, "applicable", None),
+        (True, False, "not_applicable", None),
+        # GST org B2B enforces fail-closed attestation (A5 / A20)
+        (True, True, "unknown", "einvoice_applicability_unknown"),
+        (True, True, "applicable", "einvoice_required_not_supported"),
+        (True, True, "not_applicable", None),
+    ],
+)
+async def test_einvoicing_decision_matrix(
+    gst_registered: bool,
+    customer_is_b2b: bool,
+    applicability: str,
+    expected_code: str | None,
+) -> None:
+    """Verify every (gst_registered, B2B/B2C, applicability) combination (A5/A20)."""
+    factory, engine, org, creator, issuer, accts, b2b_buyer, tr = await _bootstrap_gst_org(
+        gst_registered=gst_registered,
+        einvoice_applicability=applicability,
+    )
+    try:
+        async with factory.begin() as db:
+            if customer_is_b2b:
+                buyer_id = b2b_buyer.id
+            else:
+                b2c_buyer = CrmAccount(
+                    id=uuid.uuid4(),
+                    tenant_id=org.id,
+                    name="Retail B2C Customer",
+                    currency="INR",
+                    tax_registration_type="unregistered",
+                    tax_id=None,
+                    country_code="IN",
+                    state_code="27",
+                    billing_address={"state_code": "27"},
+                )
+                db.add(b2c_buyer)
+                await db.flush()
+                buyer_id = b2c_buyer.id
+
+            draft = await create_invoice(
+                db,
+                principal=creator,
+                payload=ArInvoiceCreate(
+                    crm_account_id=buyer_id,
+                    invoice_date=date(2026, 4, 15),
+                    due_date=date(2026, 4, 30),
+                    lines=[
+                        ArInvoiceLineInput(
+                            tax_rate_id=tr.id if gst_registered else None,
+                            revenue_account_id=accts["4100"],
+                            description="Matrix item",
+                            product_type="service",
+                            hsn_sac_code="9983" if gst_registered else None,
+                            quantity=Decimal("1"),
+                            unit_price=Decimal("100.00"),
+                        )
+                    ],
+                ),
+                idempotency_key=f"mat-{gst_registered}-{customer_is_b2b}-{applicability}",
+            )
+
+            if expected_code is None:
+                issued = await issue_invoice(
+                    db,
+                    principal=issuer,
+                    invoice_id=draft.id,
+                    payload=ArIssueRequest(expected_version=1),
+                    idempotency_key=f"mat-i-{gst_registered}-{customer_is_b2b}-{applicability}",
+                )
+                assert issued.invoice_number is not None
+            else:
+                with pytest.raises(AppError) as exc:
+                    await issue_invoice(
+                        db,
+                        principal=issuer,
+                        invoice_id=draft.id,
+                        payload=ArIssueRequest(expected_version=1),
+                        idempotency_key=f"mat-i-{gst_registered}-{customer_is_b2b}-{applicability}",
+                    )
+                assert exc.value.code == expected_code
+    finally:
+        await engine.dispose()  # type: ignore[attr-defined]
