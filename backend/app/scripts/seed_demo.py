@@ -425,7 +425,7 @@ async def _seed_apex_domain_data(
 
         existing_contact = await db.scalar(
             select(CrmContact).where(
-                CrmContact.tenant_id == apex_id, CrmContact.email == "anita@bharat-demo.local"
+                CrmContact.tenant_id == apex_id, CrmContact.email == "anita@bharat-demo.app"
             )
         )
         if existing_contact is None:
@@ -436,14 +436,14 @@ async def _seed_apex_domain_data(
                     account_id=mh_buyer.id,
                     first_name="Anita",
                     last_name="Deshmukh",
-                    email="anita@bharat-demo.local",
+                    email="anita@bharat-demo.app",
                 )
             )
             await db.flush()
 
         existing_lead = await db.scalar(
             select(CrmLead).where(
-                CrmLead.tenant_id == apex_id, CrmLead.email == "vikram@horizon-demo.local"
+                CrmLead.tenant_id == apex_id, CrmLead.email == "vikram@horizon-demo.app"
             )
         )
         if existing_lead is None:
@@ -454,7 +454,7 @@ async def _seed_apex_domain_data(
                     first_name="Vikram",
                     last_name="Rao",
                     company_name="Horizon Fabrication (Demo)",
-                    email="vikram@horizon-demo.local",
+                    email="vikram@horizon-demo.app",
                     status="new",
                     source_id=src.id,
                     owner_membership_id=admin_mem.id,
@@ -559,7 +559,7 @@ async def _seed_apex_domain_data(
                     name="Western Alloys & Fittings (Demo)",
                     is_active=True,
                     currency="INR",
-                    email="orders@western-demo.local",
+                    email="orders@western-demo.app",
                 )
             )
             await db.flush()
@@ -827,35 +827,38 @@ async def seed_demo() -> None:
                 ),
             )
             admin_u = await _ensure_user(
-                db, email="admin@demo.local", full_name="Demo Admin", password_hash=pw_hash
+                db,
+                email="admin@demo.businesssuite.app",
+                full_name="Demo Admin",
+                password_hash=pw_hash,
             )
             sm_u = await _ensure_user(
                 db,
-                email="sales.manager@demo.local",
+                email="sales.manager@demo.businesssuite.app",
                 full_name="Demo Sales Manager",
                 password_hash=pw_hash,
             )
             sr_u = await _ensure_user(
                 db,
-                email="sales.rep@demo.local",
+                email="sales.rep@demo.businesssuite.app",
                 full_name="Demo Sales Rep",
                 password_hash=pw_hash,
             )
             ro_u = await _ensure_user(
                 db,
-                email="readonly@demo.local",
+                email="readonly@demo.businesssuite.app",
                 full_name="Demo Read Only",
                 password_hash=pw_hash,
             )
             bill_u = await _ensure_user(
                 db,
-                email="billing@demo.local",
+                email="billing@demo.businesssuite.app",
                 full_name="Demo Billing Clerk",
                 password_hash=pw_hash,
             )
             acct_u = await _ensure_user(
                 db,
-                email="accountant@demo.local",
+                email="accountant@demo.businesssuite.app",
                 full_name="Demo Accountant",
                 password_hash=pw_hash,
             )
@@ -912,8 +915,9 @@ async def seed_demo() -> None:
         print(
             "Demo seed complete (synthetic data only; CA review required before production use). "
             f"Organizations: '{APEX_SLUG}', '{NORTHWIND_SLUG}'. "
-            "Accounts: admin@demo.local, sales.manager@demo.local, sales.rep@demo.local, "
-            "readonly@demo.local, billing@demo.local, accountant@demo.local.",
+            "Accounts: admin@demo.businesssuite.app, sales.manager@demo.businesssuite.app, "
+            "sales.rep@demo.businesssuite.app, readonly@demo.businesssuite.app, "
+            "billing@demo.businesssuite.app, accountant@demo.businesssuite.app.",
             flush=True,
         )
     finally:

@@ -36,12 +36,12 @@
 ```
 
 ### Demo Accounts (Password stored in `.env.demo` under `DEMO_USER_PASSWORD`)
-- `admin@demo.local` (`Organization Admin` in **Apex Industrial Demo** [INR/GST] & **Northwind Services Demo** [USD/non-GST])
-- `sales.manager@demo.local` (`Sales Manager`)
-- `sales.rep@demo.local` (`Sales Rep`)
-- `readonly@demo.local` (`Read-Only`)
-- `billing@demo.local` (`Billing Clerk` — creates/edits drafts, cannot issue)
-- `accountant@demo.local` (`Accountant` — posts/issues/voids, respects SoD)
+- `admin@demo.businesssuite.app` (`Organization Admin` in **Apex Industrial Demo** [INR/GST] & **Northwind Services Demo** [USD/non-GST])
+- `sales.manager@demo.businesssuite.app` (`Sales Manager`)
+- `sales.rep@demo.businesssuite.app` (`Sales Rep`)
+- `readonly@demo.businesssuite.app` (`Read-Only`)
+- `billing@demo.businesssuite.app` (`Billing Clerk` — creates/edits drafts, cannot issue)
+- `accountant@demo.businesssuite.app` (`Accountant` — posts/issues/voids, respects SoD)
 
 ---
 
