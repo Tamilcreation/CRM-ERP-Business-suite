@@ -65,7 +65,7 @@ from app.modules.procurement.models import ProcSupplier
 from app.modules.rbac.catalog import ALL_PERMISSIONS
 from app.modules.rbac.models import MembershipRoleAssignment, Permission, Role, RolePermission
 from app.modules.sales.models import ProductType, SalesProduct
-from app.modules.users.models import OrganizationMembership, User
+from app.modules.users.models import OrganizationMembership, User, UserProfile
 
 DEMO_DATABASE_NAME = "business_suite_demo"
 APEX_SLUG = "apex-industrial-demo"
@@ -166,11 +166,13 @@ async def _ensure_user(
         user = User(
             id=uuid.uuid4(),
             email=email,
-            full_name=full_name,
             password_hash=password_hash,
-            is_active=True,
+            status="active",
+            is_email_verified=True,
         )
         session.add(user)
+        await session.flush()
+        session.add(UserProfile(id=uuid.uuid4(), user_id=user.id, full_name=full_name))
         await session.flush()
     return user
 
@@ -455,7 +457,7 @@ async def _seed_apex_domain_data(
                     email="vikram@horizon-demo.local",
                     status="new",
                     source_id=src.id,
-                    owner_user_id=admin_user.id,
+                    owner_membership_id=admin_mem.id,
                 )
             )
             await db.flush()
@@ -475,7 +477,7 @@ async def _seed_apex_domain_data(
                 product_type=ProductType.GOOD.value,
                 unit_of_measure="unit",
                 hsn_sac_code="8481",
-                default_currency="INR",
+                currency="INR",
                 default_unit_price=Decimal("1250.00"),
                 is_active=True,
             )
@@ -496,7 +498,7 @@ async def _seed_apex_domain_data(
                 product_type=ProductType.SERVICE.value,
                 unit_of_measure="service",
                 hsn_sac_code="9987",
-                default_currency="INR",
+                currency="INR",
                 default_unit_price=Decimal("5000.00"),
                 is_active=True,
             )
@@ -555,8 +557,8 @@ async def _seed_apex_domain_data(
                     tenant_id=apex_id,
                     code="SUP-DEMO-01",
                     name="Western Alloys & Fittings (Demo)",
-                    status="active",
-                    default_currency="INR",
+                    is_active=True,
+                    currency="INR",
                     email="orders@western-demo.local",
                 )
             )
