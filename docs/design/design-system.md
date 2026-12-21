@@ -1,4 +1,4 @@
-# Business Suite Design System (R1 + R2a Foundation)
+# Business Suite Design System
 
 Centralized design tokens, light/dark themes, typography scale, application shell, and shared primitives for the Business Suite ERP + CRM frontend.
 
@@ -69,7 +69,7 @@ Uses the configured application font stack with numeric alignment where financia
 ## 4. Shared Component Inventory (`frontend/components/`)
 
 ### Layout
-- `AppShell` (`layout/app-shell.tsx`): `.chrome-sidebar` frosted navy/graphite desktop sidebar (`w-sidebar` expanded / `w-sidebar-collapsed` collapsed with persisted `localStorage` state) and mobile `<dialog id="mobile-navigation">` drawer below `md`; includes permission-gated `Workspace`, `CRM`, `Sales` (`Products`, `Price Books`, `Quotations`, `Sales Orders`), and `Administration` navigation groups; sticky `.chrome-header` with constrained `Active Organization` switcher (`390 px` overflow-safe), `Theme` dropdown menu (`Light`, `Dark`, `System` — compact icon-only touch target below `sm`), `Account menu` dropdown, and always-visible `Sign Out`; `max-w-content` opaque workspace container. No unbacked notification bell or global search bar is rendered.
+- `AppShell` (`layout/app-shell.tsx`): `.chrome-sidebar` frosted navy/graphite desktop sidebar (`w-sidebar` expanded / `w-sidebar-collapsed` collapsed with persisted `localStorage` state) and mobile `<dialog id="mobile-navigation">` drawer below `md`; includes permission-gated `Platform`, `CRM`, `Sales` (`Products`, `Price Books`, `Quotations`, `Sales Orders`), `Inventory`, `Procurement`, and `Finance` navigation groups; sticky `.chrome-header` with constrained `Active Organization` switcher (`390 px` overflow-safe), `Theme` dropdown menu (`Light`, `Dark`, `System` — compact icon-only touch target below `sm`), `Account menu` dropdown, and always-visible `Sign Out`; `max-w-content` opaque workspace container. No unbacked notification bell or global search bar is rendered.
 - `PageHeader` (`layout/page-header.tsx`): Optional `breadcrumbs`, `.type-page-title`, supporting description, and wrapping action slot.
 
 ### Controls & Inputs (`ui/`)
@@ -130,12 +130,12 @@ Uses the configured application font stack with numeric alignment where financia
 - Navigation, scrolling & safety patterns: `AppShell` (`layout/app-shell.tsx`) uses a viewport-bounded flex shell (`h-dvh overflow-hidden`) with independent desktop sidebar `<nav>` and `<main>` vertical scroll containers, pinned header (`relative z-30 shrink-0`), route scroll reset on forward navigation (preserving desktop sidebar position), and tenant-scoped capture-phase `popstate` restoration. `FinanceRouteGuard` enforces all 16 `FINANCE_PERMS` with generalized `moduleLabel="Finance"` denied messaging (`You do not have access to this Finance view`).
 - Live Chromium QA across Light/Dark themes and `1920`, `1440`, `1280`, and `390 px` viewports (`48/48` overflow checks, `0` console/page/`5xx` errors) verified zero horizontal overflow, independent scrolling, `popstate` restoration, and mobile drawer behavior ([Phase 3C Live QA Report](../qa/phase3c-live-qa-report.md)). Shared `<Breadcrumbs>` and inline text links remain `< 40 px` on mobile (non-blocking); all Finance buttons, selects, and inputs use `min-h-[44px] sm:min-h-0`.
 
-### AR Invoicing, Tax/GST & Credit/Debit Notes (3D-1 — IMPLEMENTED, LIVE QA PENDING)
+### AR Invoicing, Tax/GST & Credit/Debit Notes (3D-1 — DONE, REQUIRES CA REVIEW BEFORE PRODUCTION)
 
 - New routes (`/finance/taxes`, `/finance/invoices`, `/finance/invoices/new`, `/finance/invoices/[id]`, `/finance/notes`, `/finance/notes/new`, `/finance/notes/[id]`, `/finance/reconciliation`) plus `TaxGstPolicyCard` (`/settings/organizations`), Product HSN/SAC & gated default tax rate (`/sales/products`), CRM Account GSTIN/state/country fields (`/crm/accounts`, `/crm/accounts/[id]`), and `SalesOrderArPanel` (`/sales/orders/[id]`) reuse existing R1/R2 primitives and tokens with zero new dependencies.
 - Exact `BigInt` tax preview (`components/finance/ar-helpers.tsx`: `computeArLineAmountsExact`, `computeArDocumentTotalsExact`) mirrors `backend/app/modules/ar/money.py` (`ROUND_HALF_UP`, inclusive odd-paisa split with zero drift, CGST Section 170 `-0.49..+0.50` rounding); server totals remain authoritative.
 - Error recovery strictly distinguishes stale-version `409` conflicts (`isArVersionConflictError` → shows `Reload latest`) from business-rule `409` errors (`einvoice_required_not_supported`, `einvoice_applicability_unknown`, `void_outside_original_period`, `over_invoicing_blocked`, `order_invoiced_externally`, `invoice_date_before_last_issued`, `period_closed`, etc. → preserves unsaved user input).
-- Live Chromium QA (Light/Dark, `1920/1440/1280/390 px`) is **pending**; do not mark `3D-1` DONE until browser QA passes. Requires CA review before production use.
+- Live Chromium QA across Light/Dark themes and `1920`, `1440`, `1280`, and `390 px` viewports (`96/96` responsive checks, `{}` `< 44 px` mobile controls on `main` buttons/selects/inputs, `0` console/page/`5xx` errors) passed on `business_suite_qa` ([Phase 3D-1 Live QA Report](../qa/phase3d1-live-qa-report.md)). **Requires qualified CA review before production use.**
 
 ## 5. Usage Rules
 
