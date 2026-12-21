@@ -103,7 +103,11 @@ export default function ArInvoiceDetailPage() {
     setEditInvoiceDate(invoice.invoice_date);
     setEditDueDate(invoice.due_date);
     setEditPriceMode((invoice.price_mode as InvoicePriceMode) || "exclusive");
-    setEditPosState(invoice.place_of_supply_state_code ?? "");
+    setEditPosState(
+      invoice.place_of_supply_override_reason
+        ? (invoice.place_of_supply_state_code ?? "")
+        : ""
+    );
     setEditPosReason(invoice.place_of_supply_override_reason ?? "");
     setEditNotes(invoice.notes ?? "");
     setEditLines(
@@ -140,7 +144,11 @@ export default function ArInvoiceDetailPage() {
       setEditInvoiceDate(refreshed.data.invoice_date);
       setEditDueDate(refreshed.data.due_date);
       setEditPriceMode((refreshed.data.price_mode as InvoicePriceMode) || "exclusive");
-      setEditPosState(refreshed.data.place_of_supply_state_code ?? "");
+      setEditPosState(
+        refreshed.data.place_of_supply_override_reason
+          ? (refreshed.data.place_of_supply_state_code ?? "")
+          : ""
+      );
       setEditPosReason(refreshed.data.place_of_supply_override_reason ?? "");
       setEditNotes(refreshed.data.notes ?? "");
       setEditLines(

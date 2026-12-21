@@ -392,4 +392,20 @@ describe("AR 3D-1 role gating, org-switch cache isolation, and double-click idem
     );
     expect(detailInvSrc).toContain("useAllFinanceAccounts");
   });
+
+  test("draft invoice editor treats auto-resolved PoS as empty override unless override reason exists", () => {
+    const detailInvSrc = fs.readFileSync(
+      path.resolve(__dirname, "../app/(dashboard)/finance/invoices/[id]/page.tsx"),
+      "utf-8"
+    );
+    expect(detailInvSrc).not.toMatch(
+      /setEditPosState\((invoice|refreshed\.data)\.place_of_supply_state_code\s*\?\?\s*""\)/
+    );
+    expect(detailInvSrc).toMatch(
+      /invoice\.place_of_supply_override_reason\s*\?\s*\(invoice\.place_of_supply_state_code/
+    );
+    expect(detailInvSrc).toMatch(
+      /refreshed\.data\.place_of_supply_override_reason\s*\?\s*\(refreshed\.data\.place_of_supply_state_code/
+    );
+  });
 });
