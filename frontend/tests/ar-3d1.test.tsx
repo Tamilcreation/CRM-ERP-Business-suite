@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -340,8 +342,6 @@ describe("AR 3D-1 role gating, org-switch cache isolation, and double-click idem
   });
 
   test("AR pages never pass limit > 100 to /finance/accounts or /crm/accounts", () => {
-    const fs = require("node:fs") as typeof import("node:fs");
-    const path = require("node:path") as typeof import("node:path");
     const files = [
       "../app/(dashboard)/finance/taxes/page.tsx",
       "../app/(dashboard)/finance/invoices/new/page.tsx",
