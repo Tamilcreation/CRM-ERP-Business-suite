@@ -1,0 +1,248 @@
+# ==============================================================================
+# Business Suite - Portable Interview Demo Stack (Isolated Project: bs-demo)
+# ==============================================================================
+# Always invoke with:
+#   docker compose -p bs-demo -f docker-compose.demo.yml --env-file .env.demo ...
+#
+# Default slim profile: postgres, redis, bootstrap (one-shot), backend, frontend.
+# Optional profiles: worker, proxy (nginx), storage (minio), mail (mailpit).
+# NEVER uses local .env, business_suite, or business_suite_qa.
+
+name: bs-demo
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB=business_suite_demo in .env.demo}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.demo}
+      MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:?Set MIGRATION_DB_PASSWORD in .env.demo}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env.demo}
+      TENANT_DISCOVERY_DB_PASSWORD: ${TENANT_DISCOVERY_DB_PASSWORD:?Set TENANT_DISCOVERY_DB_PASSWORD in .env.demo}
+    ports:
+      - "127.0.0.1:${DEMO_POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - bs_demo_postgres_data:/var/lib/postgresql/data
+      - ./database/schemas/001_extensions_and_roles.sql:/opt/db-init/001_extensions_and_roles.sql:ro
+      - ./database/schemas/001_init_roles.sh:/docker-entrypoint-initdb.d/001_init_roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:?missing}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${DEMO_REDIS_PORT:-16379}:6379"
+    volumes:
+      - bs_demo_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  bootstrap:
+    image: bs-demo-backend:${DEMO_IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/backend.Dockerfile
+    environment:
+      APP_ENV: development
+      DEBUG: "false"
+      DISABLE_DOTENV: "1"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB=business_suite_demo in .env.demo}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.demo}
+      MIGRATION_DB_USER: ${MIGRATION_DB_USER:-db_migrator}
+      MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:?Set MIGRATION_DB_PASSWORD in .env.demo}
+      APP_DB_USER: ${APP_DB_USER:-app_runtime}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env.demo}
+      TENANT_DISCOVERY_DB_USER: ${TENANT_DISCOVERY_DB_USER:-tenant_discovery}
+      TENANT_DISCOVERY_DB_PASSWORD: ${TENANT_DISCOVERY_DB_PASSWORD:?Set TENANT_DISCOVERY_DB_PASSWORD in .env.demo}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?Set DEMO_USER_PASSWORD in .env.demo}
+    volumes:
+      - ./scripts/provision-tenant-discovery.sql:/opt/db-init/provision-tenant-discovery.sql:ro
+    command: ["python", "-m", "app.scripts.seed_demo", "--bootstrap"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    image: bs-demo-backend:${DEMO_IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/backend.Dockerfile
+    environment:
+      APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Business Suite}
+      APP_ENV: development
+      DEBUG: "false"
+      DISABLE_DOTENV: "1"
+      LOG_LEVEL: INFO
+      LOG_FORMAT: json
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env.demo}
+      JWT_ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: "30"
+      REFRESH_TOKEN_EXPIRE_DAYS: "7"
+      COOKIE_SECURE: "false"
+      COOKIE_SAMESITE: lax
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-["http://127.0.0.1:13000","http://localhost:13000","http://127.0.0.1:18080"]}
+      TRUSTED_PROXY_CIDRS: '["127.0.0.1/32","::1/128","172.29.0.0/24"]'
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB=business_suite_demo in .env.demo}
+      APP_DB_USER: ${APP_DB_USER:-app_runtime}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env.demo}
+      DATABASE_URL: ""
+      MIGRATION_DATABASE_URL: ""
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      EMAIL_BACKEND: ${DEMO_EMAIL_BACKEND:-console}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://127.0.0.1:13000}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_USE_TLS: "false"
+      SMTP_FROM_EMAIL: demo-noreply@business-suite.local
+    ports:
+      - "127.0.0.1:${DEMO_BACKEND_PORT:-18000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=4); sys.exit(0 if r.status==200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  frontend:
+    image: bs-demo-frontend:${DEMO_IMAGE_TAG:-latest}
+    build:
+      context: ./frontend
+      dockerfile: ../infrastructure/docker/frontend.Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://127.0.0.1:18000}
+        NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Business Suite}
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://127.0.0.1:18000}
+      NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Business Suite}
+    ports:
+      - "127.0.0.1:${DEMO_FRONTEND_PORT:-13000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    image: bs-demo-backend:${DEMO_IMAGE_TAG:-latest}
+    profiles: ["worker"]
+    command: ["celery", "-A", "app.core.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=1"]
+    environment:
+      APP_ENV: development
+      DEBUG: "false"
+      DISABLE_DOTENV: "1"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB=business_suite_demo in .env.demo}
+      APP_DB_USER: ${APP_DB_USER:-app_runtime}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env.demo}
+      TENANT_DISCOVERY_DB_USER: ${TENANT_DISCOVERY_DB_USER:-tenant_discovery}
+      TENANT_DISCOVERY_DB_PASSWORD: ${TENANT_DISCOVERY_DB_PASSWORD:?Set TENANT_DISCOVERY_DB_PASSWORD in .env.demo}
+      DATABASE_URL: ""
+      MIGRATION_DATABASE_URL: ""
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      TRUSTED_PROXY_CIDRS: '["127.0.0.1/32","::1/128","172.29.0.0/24"]'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    profiles: ["proxy"]
+    ports:
+      - "127.0.0.1:${DEMO_PROXY_PORT:-18080}:80"
+    volumes:
+      - ./infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    profiles: ["storage"]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-bsdemo_minio}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-change-me-in-env-demo}
+    ports:
+      - "127.0.0.1:${DEMO_MINIO_PORT:-19000}:9000"
+      - "127.0.0.1:${DEMO_MINIO_CONSOLE_PORT:-19001}:9001"
+    volumes:
+      - bs_demo_minio_data:/data
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["mail"]
+    ports:
+      - "127.0.0.1:${DEMO_SMTP_PORT:-11025}:1025"
+      - "127.0.0.1:${DEMO_MAILPIT_PORT:-18025}:8025"
+    restart: unless-stopped
+
+volumes:
+  bs_demo_postgres_data:
+  bs_demo_redis_data:
+  bs_demo_minio_data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
