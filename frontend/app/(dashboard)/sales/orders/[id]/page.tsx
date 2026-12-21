@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import { SalesOrderArPanel } from "@/components/finance/sales-order-ar-panel";
 import {
   INVENTORY_PERMS,
   InventoryFeedback,
@@ -131,7 +132,9 @@ function SalesOrderDetailContent() {
   const isCancelled = order?.status === "cancelled";
   const canEditDraft = Boolean(isDraft && canUpdate);
   const alreadyHandedOff =
-    order?.invoicing_status === "handed_off" || order?.invoicing_status === "invoiced";
+    order?.invoicing_status === "handed_off" ||
+    order?.invoicing_status === "partially_invoiced" ||
+    order?.invoicing_status === "invoiced";
 
   function reload() {
     setActionError(null);
@@ -500,6 +503,8 @@ function SalesOrderDetailContent() {
               </CardContent>
             </Card>
           ) : null}
+
+          <SalesOrderArPanel order={order} />
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <Card className="lg:col-span-4">
