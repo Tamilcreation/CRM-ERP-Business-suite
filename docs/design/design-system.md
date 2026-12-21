@@ -130,6 +130,13 @@ Uses the configured application font stack with numeric alignment where financia
 - Navigation, scrolling & safety patterns: `AppShell` (`layout/app-shell.tsx`) uses a viewport-bounded flex shell (`h-dvh overflow-hidden`) with independent desktop sidebar `<nav>` and `<main>` vertical scroll containers, pinned header (`relative z-30 shrink-0`), route scroll reset on forward navigation (preserving desktop sidebar position), and tenant-scoped capture-phase `popstate` restoration. `FinanceRouteGuard` enforces all 16 `FINANCE_PERMS` with generalized `moduleLabel="Finance"` denied messaging (`You do not have access to this Finance view`).
 - Live Chromium QA across Light/Dark themes and `1920`, `1440`, `1280`, and `390 px` viewports (`48/48` overflow checks, `0` console/page/`5xx` errors) verified zero horizontal overflow, independent scrolling, `popstate` restoration, and mobile drawer behavior ([Phase 3C Live QA Report](../qa/phase3c-live-qa-report.md)). Shared `<Breadcrumbs>` and inline text links remain `< 40 px` on mobile (non-blocking); all Finance buttons, selects, and inputs use `min-h-[44px] sm:min-h-0`.
 
+### AR Invoicing, Tax/GST & Credit/Debit Notes (3D-1 — IMPLEMENTED, LIVE QA PENDING)
+
+- New routes (`/finance/taxes`, `/finance/invoices`, `/finance/invoices/new`, `/finance/invoices/[id]`, `/finance/notes`, `/finance/notes/new`, `/finance/notes/[id]`, `/finance/reconciliation`) plus `TaxGstPolicyCard` (`/settings/organizations`), Product HSN/SAC & gated default tax rate (`/sales/products`), CRM Account GSTIN/state/country fields (`/crm/accounts`, `/crm/accounts/[id]`), and `SalesOrderArPanel` (`/sales/orders/[id]`) reuse existing R1/R2 primitives and tokens with zero new dependencies.
+- Exact `BigInt` tax preview (`components/finance/ar-helpers.tsx`: `computeArLineAmountsExact`, `computeArDocumentTotalsExact`) mirrors `backend/app/modules/ar/money.py` (`ROUND_HALF_UP`, inclusive odd-paisa split with zero drift, CGST Section 170 `-0.49..+0.50` rounding); server totals remain authoritative.
+- Error recovery strictly distinguishes stale-version `409` conflicts (`isArVersionConflictError` → shows `Reload latest`) from business-rule `409` errors (`einvoice_required_not_supported`, `einvoice_applicability_unknown`, `void_outside_original_period`, `over_invoicing_blocked`, `order_invoiced_externally`, `invoice_date_before_last_issued`, `period_closed`, etc. → preserves unsaved user input).
+- Live Chromium QA (Light/Dark, `1920/1440/1280/390 px`) is **pending**; do not mark `3D-1` DONE until browser QA passes. Requires CA review before production use.
+
 ## 5. Usage Rules
 
 1. Never use raw hex colors inside components; add or reuse a semantic token in `styles/tokens.css`.
