@@ -8,6 +8,11 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { CrmRouteGuard } from "@/components/crm/crm-route-guard";
 import { CrmStatusBadge, CrmTagChip } from "@/components/crm/status-badge";
+import {
+  checkGstinHint,
+  INDIAN_GST_STATES,
+  TAX_REGISTRATION_OPTIONS,
+} from "@/components/finance/ar-helpers";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -71,6 +76,12 @@ export default function CrmAccountDetailPage() {
   const [annualRevenue, setAnnualRevenue] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [status, setStatus] = useState<AccountStatus>("active");
+  const [taxRegType, setTaxRegType] = useState("");
+  const [taxId, setTaxId] = useState("");
+  const [countryCode, setCountryCode] = useState("");
+  const [stateCode, setStateCode] = useState("");
+  const gstinHint =
+    taxRegType === "registered" ? checkGstinHint(taxId, stateCode || null) : null;
 
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -87,6 +98,10 @@ export default function CrmAccountDetailPage() {
     setAnnualRevenue(acc.annual_revenue ?? "");
     setCurrency(acc.currency);
     setStatus((acc.status as AccountStatus) || "active");
+    setTaxRegType(acc.tax_registration_type ?? "");
+    setTaxId(acc.tax_id ?? "");
+    setCountryCode(acc.country_code ?? "");
+    setStateCode(acc.state_code ?? "");
   }, [accountQuery.data]);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -103,6 +118,16 @@ export default function CrmAccountDetailPage() {
         annual_revenue: annualRevenue.trim() || null,
         currency: currency.trim().toUpperCase(),
         status,
+        tax_registration_type: (taxRegType || null) as
+          | "registered"
+          | "unregistered"
+          | "composition"
+          | "sez"
+          | "overseas"
+          | null,
+        tax_id: taxId.trim() ? taxId.trim().toUpperCase() : null,
+        country_code: countryCode.trim() ? countryCode.trim().toUpperCase() : null,
+        state_code: stateCode.trim() || null,
       });
       setEditing(false);
       setStatusMessage("Company updated.");
@@ -298,6 +323,65 @@ export default function CrmAccountDetailPage() {
                     onChange={(e) => setCurrency(e.target.value.toUpperCase())}
                   />
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="editAccTaxReg">Tax Registration Type</Label>
+                  <Select
+                    id="editAccTaxReg"
+                    value={taxRegType}
+                    onChange={(e) => setTaxRegType(e.target.value)}
+                  >
+                    <option value="">Not specified</option>
+                    {TAX_REGISTRATION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="editAccStateCode">GST State / UT Code</Label>
+                  <Select
+                    id="editAccStateCode"
+                    value={stateCode}
+                    onChange={(e) => setStateCode(e.target.value)}
+                  >
+                    <option value="">Not specified</option>
+                    {INDIAN_GST_STATES.map((s) => (
+                      <option key={s.code} value={s.code}>
+                        {s.code} — {s.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="editAccCountryCode">Country (ISO-2)</Label>
+                  <Input
+                    id="editAccCountryCode"
+                    maxLength={2}
+                    placeholder="IN"
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
+                  />
+                </div>
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label htmlFor="editAccTaxId">Tax ID / GSTIN</Label>
+                  <Input
+                    id="editAccTaxId"
+                    maxLength={64}
+                    placeholder="27AAPFU0939F1ZV"
+                    value={taxId}
+                    onChange={(e) => setTaxId(e.target.value.toUpperCase())}
+                  />
+                  {gstinHint?.hint ? (
+                    <p
+                      className={
+                        gstinHint.valid ? "text-xs text-success" : "text-xs text-danger"
+                      }
+                    >
+                      {gstinHint.hint}
+                    </p>
+                  ) : null}
+                </div>
               </CardContent>
               <CardFooter className="justify-end">
                 <Button type="button" variant="outline" size="sm" onClick={() => setEditing(false)}>
@@ -340,6 +424,26 @@ export default function CrmAccountDetailPage() {
                       {account.annual_revenue
                         ? `${account.currency} ${account.annual_revenue}`
                         : account.currency}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-supporting">Tax Registration</dt>
+                    <dd className="mt-0.5 font-medium capitalize text-foreground">
+                      {account.tax_registration_type ?? "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-supporting">Tax ID / GSTIN</dt>
+                    <dd className="mt-0.5 font-mono font-medium text-foreground">
+                      {account.tax_id ?? "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="type-supporting">State / Country</dt>
+                    <dd className="mt-0.5 font-medium text-foreground">
+                      {account.state_code || account.country_code
+                        ? `${account.state_code ?? "—"} / ${account.country_code ?? "—"}`
+                        : "—"}
                     </dd>
                   </div>
                 </dl>

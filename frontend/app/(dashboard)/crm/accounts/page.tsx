@@ -6,6 +6,11 @@ import { useState, type FormEvent } from "react";
 
 import { CrmRouteGuard } from "@/components/crm/crm-route-guard";
 import { CrmStatusBadge } from "@/components/crm/status-badge";
+import {
+  checkGstinHint,
+  INDIAN_GST_STATES,
+  TAX_REGISTRATION_OPTIONS,
+} from "@/components/finance/ar-helpers";
 import { PageHeader } from "@/components/layout/page-header";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { Button } from "@/components/ui/button";
@@ -62,6 +67,12 @@ export default function CrmAccountsPage() {
   const [phone, setPhone] = useState("");
   const [annualRevenue, setAnnualRevenue] = useState("");
   const [currency, setCurrency] = useState("");
+  const [taxRegType, setTaxRegType] = useState("");
+  const [taxId, setTaxId] = useState("");
+  const [countryCode, setCountryCode] = useState("");
+  const [stateCode, setStateCode] = useState("");
+  const gstinHint =
+    taxRegType === "registered" ? checkGstinHint(taxId, stateCode || null) : null;
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -101,6 +112,16 @@ export default function CrmAccountsPage() {
         phone: phone.trim() || null,
         annual_revenue: annualRevenue.trim() || null,
         currency: currency.trim() ? currency.trim().toUpperCase() : null,
+        tax_registration_type: (taxRegType || null) as
+          | "registered"
+          | "unregistered"
+          | "composition"
+          | "sez"
+          | "overseas"
+          | null,
+        tax_id: taxId.trim() ? taxId.trim().toUpperCase() : null,
+        country_code: countryCode.trim() ? countryCode.trim().toUpperCase() : null,
+        state_code: stateCode.trim() || null,
       });
       setName("");
       setIndustry("");
@@ -108,6 +129,10 @@ export default function CrmAccountsPage() {
       setPhone("");
       setAnnualRevenue("");
       setCurrency("");
+      setTaxRegType("");
+      setTaxId("");
+      setCountryCode("");
+      setStateCode("");
       setShowCreateForm(false);
       setStatusMessage("Company created.");
       toast({ title: "Company created.", variant: "success" });
@@ -303,6 +328,65 @@ export default function CrmAccountsPage() {
                   {fieldErrors.currency ? (
                     <p className="text-xs text-destructive" role="alert">
                       {fieldErrors.currency}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountTaxReg">Tax Registration Type</Label>
+                  <Select
+                    id="accountTaxReg"
+                    value={taxRegType}
+                    onChange={(e) => setTaxRegType(e.target.value)}
+                  >
+                    <option value="">Not specified</option>
+                    {TAX_REGISTRATION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountStateCode">GST State / UT Code</Label>
+                  <Select
+                    id="accountStateCode"
+                    value={stateCode}
+                    onChange={(e) => setStateCode(e.target.value)}
+                  >
+                    <option value="">Not specified</option>
+                    {INDIAN_GST_STATES.map((s) => (
+                      <option key={s.code} value={s.code}>
+                        {s.code} — {s.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountCountryCode">Country (ISO-2)</Label>
+                  <Input
+                    id="accountCountryCode"
+                    maxLength={2}
+                    placeholder="IN"
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
+                  />
+                </div>
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label htmlFor="accountTaxId">Tax ID / GSTIN</Label>
+                  <Input
+                    id="accountTaxId"
+                    maxLength={64}
+                    placeholder="27AAPFU0939F1ZV"
+                    value={taxId}
+                    onChange={(e) => setTaxId(e.target.value.toUpperCase())}
+                  />
+                  {gstinHint?.hint ? (
+                    <p
+                      className={
+                        gstinHint.valid ? "text-xs text-success" : "text-xs text-danger"
+                      }
+                    >
+                      {gstinHint.hint}
                     </p>
                   ) : null}
                 </div>

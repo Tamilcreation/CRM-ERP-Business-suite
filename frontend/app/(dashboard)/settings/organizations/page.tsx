@@ -23,6 +23,7 @@ import { ConfirmDialog } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FINANCE_MONTH_OPTIONS } from "@/components/finance/finance-helpers";
+import { TaxGstPolicyCard } from "@/components/finance/tax-gst-policy-card";
 import { AUTH_QUERY_KEY, useAuth } from "@/hooks/use-auth";
 import {
   useOrganizationSettings,
@@ -866,6 +867,15 @@ export default function OrganizationsSettingsPage() {
             ) : null}
           </CardContent>
         </Card>
+      ) : null}
+
+      {canManageOrgSettings && orgSettingsQuery.data ? (
+        <TaxGstPolicyCard
+          key={orgSettingsQuery.data.updated_at ?? orgSettingsQuery.data.id}
+          settings={orgSettingsQuery.data}
+          saving={updateOrgSettingsMutation.isPending}
+          onUpdate={(payload) => updateOrgSettingsMutation.mutateAsync(payload)}
+        />
       ) : null}
 
       <ConfirmDialog

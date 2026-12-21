@@ -3,6 +3,7 @@
 import { Package, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
+import { AR_PERMS } from "@/components/finance/ar-helpers";
 import { PageHeader } from "@/components/layout/page-header";
 import {
   SALES_PERMS,
@@ -24,6 +25,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { SearchField } from "@/components/ui/search-field";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useTaxRates } from "@/hooks/use-ar";
 import { useAuth } from "@/hooks/use-auth";
 import {
   useCreateProduct,
@@ -57,7 +59,14 @@ function ProductFormModal({ open, editing, onClose }: ProductFormModalProps) {
   const [defaultUnitPrice, setDefaultUnitPrice] = useState(editing?.default_unit_price ?? "0.0000");
   const [currency, setCurrency] = useState(editing?.currency ?? "USD");
   const [description, setDescription] = useState(editing?.description ?? "");
+  const [hsnSacCode, setHsnSacCode] = useState(editing?.hsn_sac_code ?? "");
+  const [defaultTaxRateId, setDefaultTaxRateId] = useState(
+    editing?.default_tax_rate_id ?? ""
+  );
   const [isActive, setIsActive] = useState(editing?.is_active ?? true);
+  const { hasPermission } = useAuth();
+  const canReadTaxes = hasPermission(AR_PERMS.TAXES_READ);
+  const taxRatesQuery = useTaxRates({ is_active: true, limit: 200 }, canReadTaxes);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -78,6 +87,10 @@ function ProductFormModal({ open, editing, onClose }: ProductFormModalProps) {
           default_unit_price: defaultUnitPrice.trim(),
           currency: currency.trim().toUpperCase(),
           description: description.trim() === "" ? null : description.trim(),
+          hsn_sac_code: hsnSacCode.trim() === "" ? null : hsnSacCode.trim(),
+          default_tax_rate_id: canReadTaxes
+            ? defaultTaxRateId || null
+            : editing.default_tax_rate_id ?? null,
           is_active: isActive,
         });
         toast({ title: `Updated product ${sku.trim()}.`, variant: "success" });
@@ -91,6 +104,8 @@ function ProductFormModal({ open, editing, onClose }: ProductFormModalProps) {
             default_unit_price: defaultUnitPrice.trim(),
             currency: currency.trim().toUpperCase(),
             description: description.trim() === "" ? null : description.trim(),
+            hsn_sac_code: hsnSacCode.trim() === "" ? null : hsnSacCode.trim(),
+            default_tax_rate_id: canReadTaxes ? defaultTaxRateId || null : null,
             is_active: isActive,
           },
           idempotencyKey: idempotency.getKey(),
@@ -224,6 +239,42 @@ function ProductFormModal({ open, editing, onClose }: ProductFormModalProps) {
               <p className="text-xs text-destructive">{fieldErrors.currency}</p>
             ) : null}
           </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="prod-hsn">HSN / SAC Code (4–8 digits)</Label>
+            <Input
+              id="prod-hsn"
+              inputMode="numeric"
+              maxLength={8}
+              value={hsnSacCode}
+              onChange={(e) => setHsnSacCode(e.target.value.replace(/[^0-9]/g, ""))}
+              placeholder={productType === "service" ? "998314" : "847130"}
+              aria-invalid={Boolean(fieldErrors.hsn_sac_code)}
+            />
+            {fieldErrors.hsn_sac_code ? (
+              <p className="text-xs text-destructive">{fieldErrors.hsn_sac_code}</p>
+            ) : null}
+          </div>
+
+          {canReadTaxes ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="prod-tax-rate">Default Tax / GST Rate</Label>
+              <Select
+                id="prod-tax-rate"
+                value={defaultTaxRateId}
+                onChange={(e) => setDefaultTaxRateId(e.target.value)}
+              >
+                <option value="">None / choose on invoice</option>
+                {(taxRatesQuery.data?.items ?? []).map((rate) => (
+                  <option key={rate.id} value={rate.id}>
+                    {rate.code} — {rate.name} ({rate.rate_pct}%)
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-1.5">
