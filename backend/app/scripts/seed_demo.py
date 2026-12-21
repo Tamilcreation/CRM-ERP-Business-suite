@@ -178,9 +178,11 @@ async def _ensure_user(
 async def _ensure_org(
     session: AsyncSession, *, name: str, slug: str, default_currency: str
 ) -> Organization:
-    org = await session.scalar(select(Organization).where(Organization.slug == slug))
+    org_id = uuid.uuid5(uuid.NAMESPACE_DNS, f"business-suite.demo.{slug}")
+    await set_tenant_context(session, org_id)
+    org = await session.scalar(select(Organization).where(Organization.id == org_id))
     if org is None:
-        org = Organization(id=uuid.uuid4(), name=name, slug=slug, status="active")
+        org = Organization(id=org_id, name=name, slug=slug, status="active")
         session.add(org)
         await session.flush()
         session.add(OrganizationSetting(tenant_id=org.id, default_currency=default_currency))
