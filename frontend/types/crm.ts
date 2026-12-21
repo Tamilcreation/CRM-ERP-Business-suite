@@ -43,6 +43,10 @@ export interface CrmAccount {
   annual_revenue: string | null;
   currency: string;
   status: AccountStatus | string;
+  tax_id?: string | null;
+  tax_registration_type?: string | null;
+  country_code?: string | null;
+  state_code?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -57,6 +61,10 @@ export interface AccountCreatePayload {
   currency?: string | null;
   branch_id?: string | null;
   owner_membership_id?: string | null;
+  tax_id?: string | null;
+  tax_registration_type?: "registered" | "unregistered" | "composition" | "sez" | "overseas" | null;
+  country_code?: string | null;
+  state_code?: string | null;
 }
 
 export interface AccountUpdatePayload {
@@ -69,6 +77,10 @@ export interface AccountUpdatePayload {
   currency?: string | null;
   status?: AccountStatus;
   branch_id?: string | null;
+  tax_id?: string | null;
+  tax_registration_type?: "registered" | "unregistered" | "composition" | "sez" | "overseas" | null;
+  country_code?: string | null;
+  state_code?: string | null;
 }
 
 export interface CrmContact {

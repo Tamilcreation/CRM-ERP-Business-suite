@@ -85,6 +85,8 @@ export interface SalesProduct {
   default_unit_price: string;
   currency: string;
   is_active: boolean;
+  hsn_sac_code?: string | null;
+  default_tax_rate_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -107,6 +109,8 @@ export interface ProductCreatePayload {
   default_unit_price?: string;
   currency: string;
   is_active?: boolean;
+  hsn_sac_code?: string | null;
+  default_tax_rate_id?: string | null;
 }
 
 export interface ProductUpdatePayload {
@@ -118,6 +122,8 @@ export interface ProductUpdatePayload {
   default_unit_price?: string;
   currency?: string;
   is_active?: boolean;
+  hsn_sac_code?: string | null;
+  default_tax_rate_id?: string | null;
 }
 
 // --- Price Books & Entries ---
