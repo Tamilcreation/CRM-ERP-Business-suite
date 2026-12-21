@@ -100,13 +100,15 @@ async def api_create_tax_rate(
     principal: TenantPrincipalContext = Depends(require_permission("finance:taxes:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> TaxRateRead:
-    return await create_tax_rate(
+    result = await create_tax_rate(
         session,
         principal=principal,
         payload=payload,
         idempotency_key=idempotency_key,
         request=request,
     )
+    await session.commit()
+    return result
 
 
 @router.patch(
@@ -121,9 +123,11 @@ async def api_update_tax_rate(
     principal: TenantPrincipalContext = Depends(require_permission("finance:taxes:manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> TaxRateRead:
-    return await update_tax_rate(
+    result = await update_tax_rate(
         session, principal=principal, rate_id=rate_id, payload=payload, request=request
     )
+    await session.commit()
+    return result
 
 
 @router.delete(
@@ -145,6 +149,7 @@ async def api_delete_tax_rate(
         expected_version=expected_version,
         request=request,
     )
+    await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -195,6 +200,7 @@ async def api_export_invoices_csv(
         date_to=date_to,
         request=request,
     )
+    await session.commit()
     return Response(
         content=csv_text,
         media_type="text/csv; charset=utf-8",
@@ -215,13 +221,15 @@ async def api_create_invoice(
     principal: TenantPrincipalContext = Depends(require_permission("finance:invoices:create")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArInvoiceDetailRead:
-    return await create_invoice(
+    result = await create_invoice(
         session,
         principal=principal,
         payload=payload,
         idempotency_key=idempotency_key,
         request=request,
     )
+    await session.commit()
+    return result
 
 
 @router.post(
@@ -238,7 +246,7 @@ async def api_create_invoice_from_order(
     principal: TenantPrincipalContext = Depends(require_permission("finance:invoices:create")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArInvoiceDetailRead:
-    return await create_invoice_from_order(
+    result = await create_invoice_from_order(
         session,
         principal=principal,
         order_id=order_id,
@@ -246,6 +254,8 @@ async def api_create_invoice_from_order(
         idempotency_key=idempotency_key,
         request=request,
     )
+    await session.commit()
+    return result
 
 
 @router.get("/invoices/{invoice_id}", response_model=ArInvoiceDetailRead)
@@ -269,9 +279,11 @@ async def api_update_invoice(
     principal: TenantPrincipalContext = Depends(require_permission("finance:invoices:update")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArInvoiceDetailRead:
-    return await update_invoice(
+    result = await update_invoice(
         session, principal=principal, invoice_id=invoice_id, payload=payload, request=request
     )
+    await session.commit()
+    return result
 
 
 @router.delete(
@@ -293,6 +305,7 @@ async def api_delete_invoice(
         expected_version=expected_version,
         request=request,
     )
+    await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -309,7 +322,7 @@ async def api_issue_invoice(
     principal: TenantPrincipalContext = Depends(require_permission("finance:invoices:issue")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArInvoiceDetailRead:
-    return await issue_invoice(
+    result = await issue_invoice(
         session,
         principal=principal,
         invoice_id=invoice_id,
@@ -317,6 +330,8 @@ async def api_issue_invoice(
         idempotency_key=idempotency_key,
         request=request,
     )
+    await session.commit()
+    return result
 
 
 @router.post(
@@ -332,7 +347,7 @@ async def api_void_invoice(
     principal: TenantPrincipalContext = Depends(require_permission("finance:invoices:void")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArInvoiceDetailRead:
-    return await void_invoice(
+    result = await void_invoice(
         session,
         principal=principal,
         invoice_id=invoice_id,
@@ -340,6 +355,8 @@ async def api_void_invoice(
         idempotency_key=idempotency_key,
         request=request,
     )
+    await session.commit()
+    return result
 
 
 # --- AR Credit / Debit Notes ---
@@ -379,13 +396,15 @@ async def api_create_note(
     principal: TenantPrincipalContext = Depends(require_permission("finance:notes:create")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArNoteDetailRead:
-    return await create_note(
+    result = await create_note(
         session,
         principal=principal,
         payload=payload,
         idempotency_key=idempotency_key,
         request=request,
     )
+    await session.commit()
+    return result
 
 
 @router.get("/notes/{note_id}", response_model=ArNoteDetailRead)
@@ -409,9 +428,11 @@ async def api_update_note(
     principal: TenantPrincipalContext = Depends(require_permission("finance:notes:update")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArNoteDetailRead:
-    return await update_note(
+    result = await update_note(
         session, principal=principal, note_id=note_id, payload=payload, request=request
     )
+    await session.commit()
+    return result
 
 
 @router.delete(
@@ -433,6 +454,7 @@ async def api_delete_note(
         expected_version=expected_version,
         request=request,
     )
+    await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -449,7 +471,7 @@ async def api_issue_note(
     principal: TenantPrincipalContext = Depends(require_permission("finance:notes:issue")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArNoteDetailRead:
-    return await issue_note(
+    result = await issue_note(
         session,
         principal=principal,
         note_id=note_id,
@@ -457,6 +479,8 @@ async def api_issue_note(
         idempotency_key=idempotency_key,
         request=request,
     )
+    await session.commit()
+    return result
 
 
 @router.post(
@@ -472,7 +496,7 @@ async def api_void_note(
     principal: TenantPrincipalContext = Depends(require_permission("finance:notes:void")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArNoteDetailRead:
-    return await void_note(
+    result = await void_note(
         session,
         principal=principal,
         note_id=note_id,
@@ -480,6 +504,8 @@ async def api_void_note(
         idempotency_key=idempotency_key,
         request=request,
     )
+    await session.commit()
+    return result
 
 
 # --- Reconciliation ---
@@ -492,6 +518,8 @@ async def api_get_ar_control_reconciliation(
     principal: TenantPrincipalContext = Depends(require_permission("finance:reconciliation:read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ArControlReconciliationRead:
-    return await get_ar_control_reconciliation(
+    result = await get_ar_control_reconciliation(
         session, principal=principal, as_of_date=as_of_date, request=request
     )
+    await session.commit()
+    return result
