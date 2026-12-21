@@ -205,6 +205,19 @@ describe("AR 3D-1 live app.openapi() <-> TypeScript AST contract", () => {
     }
   );
 
+  test("AR list schemas return { items, total, limit, offset } matching ArListResponse", () => {
+    for (const listName of ["TaxRateListRead", "ArInvoiceListRead", "ArNoteListRead"]) {
+      const schema = doc.components.schemas[listName];
+      expect(schema).toBeDefined();
+      expect(Object.keys(schema?.properties ?? {}).sort()).toEqual([
+        "items",
+        "limit",
+        "offset",
+        "total",
+      ]);
+    }
+  });
+
   test("notes schema never reintroduces affects_billed_qty (A2) and requires original_invoice_line_id (A15)", () => {
     const noteLineCreate = doc.components.schemas.ArNoteLineInput;
     expect(noteLineCreate?.properties?.affects_billed_qty).toBeUndefined();

@@ -1,3 +1,14 @@
+export interface ArListResponse<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export type TaxRateListRead = ArListResponse<TaxRateRead>;
+export type ArInvoiceListRead = ArListResponse<ArInvoiceRead>;
+export type ArNoteListRead = ArListResponse<ArNoteRead>;
+
 export type TaxRegime = "gst" | "generic" | "exempt" | "nil_rated" | "non_gst";
 
 export type InvoiceStatus = "draft" | "issued" | "void";

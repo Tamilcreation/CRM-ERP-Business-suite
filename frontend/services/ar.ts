@@ -1,6 +1,5 @@
 import { apiRequest } from "@/services/api-client";
 import { buildQueryString, idempotencyHeaders } from "@/services/sales";
-import type { PaginatedResponse } from "@/types/api";
 import type {
   ArControlReconciliationRead,
   ArInvoiceCreatePayload,
@@ -8,17 +7,18 @@ import type {
   ArInvoiceExportParams,
   ArInvoiceFromOrderPayload,
   ArInvoiceListParams,
-  ArInvoiceRead,
+  ArInvoiceListRead,
   ArInvoiceUpdatePayload,
   ArIssuePayload,
   ArNoteCreatePayload,
   ArNoteDetailRead,
   ArNoteListParams,
-  ArNoteRead,
+  ArNoteListRead,
   ArNoteUpdatePayload,
   ArVoidPayload,
   TaxRateCreatePayload,
   TaxRateListParams,
+  TaxRateListRead,
   TaxRateRead,
   TaxRateUpdatePayload,
 } from "@/types/ar";
@@ -28,9 +28,9 @@ import type {
 export function listTaxRates(
   params: TaxRateListParams = {},
   signal?: AbortSignal
-): Promise<PaginatedResponse<TaxRateRead>> {
+): Promise<TaxRateListRead> {
   const qs = buildQueryString(params);
-  return apiRequest<PaginatedResponse<TaxRateRead>>(`/finance/tax-rates${qs}`, {
+  return apiRequest<TaxRateListRead>(`/finance/tax-rates${qs}`, {
     signal,
   });
 }
@@ -71,9 +71,9 @@ export function deleteTaxRate(
 export function listArInvoices(
   params: ArInvoiceListParams = {},
   signal?: AbortSignal
-): Promise<PaginatedResponse<ArInvoiceRead>> {
+): Promise<ArInvoiceListRead> {
   const qs = buildQueryString(params);
-  return apiRequest<PaginatedResponse<ArInvoiceRead>>(`/finance/invoices${qs}`, {
+  return apiRequest<ArInvoiceListRead>(`/finance/invoices${qs}`, {
     signal,
   });
 }
@@ -175,9 +175,9 @@ export function voidArInvoice(
 export function listArNotes(
   params: ArNoteListParams = {},
   signal?: AbortSignal
-): Promise<PaginatedResponse<ArNoteRead>> {
+): Promise<ArNoteListRead> {
   const qs = buildQueryString(params);
-  return apiRequest<PaginatedResponse<ArNoteRead>>(`/finance/notes${qs}`, {
+  return apiRequest<ArNoteListRead>(`/finance/notes${qs}`, {
     signal,
   });
 }
