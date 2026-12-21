@@ -572,3 +572,28 @@ Under accrual accounting, **issuing an AR invoice alone must NOT automatically d
 - **3D-3:** Customer/supplier payments, multi-doc allocations, advances, AR/AP aging reports, CSV bank statement import & bank reconciliation.
 - **Separate Track:** Physical Delivery Notes / Fulfillment dispatch & automated WAC COGS GL posting (`Dr 5100 / Cr 1300`).
 - **Compliance / Beyond 3D:** E-invoicing (`IRN`/QR), E-Way Bill (`Rule 138`), GSTR-1/2B/3B filing, TDS/TCS, Compensation Cess, Composition/Export/SEZ LUT, multi-currency FX conversion & revaluation, and automated PDF/email dispatch.
+
+### 6.4 Final Amendments A15–A23 (Verbatim)
+
+| ID | Verbatim Amendment | One-Line Reason |
+| :---: | :--- | :--- |
+| **A15** | Credit/debit note lines must reference `original_invoice_line_id` and inherit original tax-rate, supply-type and place-of-supply snapshots. Enforce cumulative credit quantity, taxable value and tax-component caps under row locks. No override. Notes never change SO billed quantity. | Prevents orphaned/over-credited notes, tax-rate drift, and unintended SO unbilling under concurrency. |
+| **A16** | Void is allowed only within the invoice's original fiscal period, subject to existing 3C period permissions, with `void_date >= invoice_date` and no non-void notes or payments. Otherwise require a credit note. Internal reversal is not statutory GST cancellation. | Keeps prior closed periods intact and aligns internal reversals with GST credit-note practice. |
+| **A17** | Schedule Delivery Note and automated COGS after 3D-2 inventory-to-GL posting and opening-stock valuation. Verify existing GRN behavior in code. Mark goods-seller gross margin as incomplete until then. | Prevents double/unbalanced COGS entries before inventory assets reconcile to GL. |
+| **A18** | Allocate invoice numbers last, after GL posting, within the same transaction. Add `last_issued_date` to the sequence row and reject decreasing invoice dates within a series with `409 invoice_date_before_last_issued`. | Minimizes lock hold time, eliminates gaps on rollback, and preserves chronological Rule 46(b) numbering. |
+| **A19** | Reuse stable 3C system-account identifiers or settings mappings. Never rely solely on editable account codes. Backfill reports COA code collisions. Return a clean `409` for missing GL initialization or invalid account mappings. | Ensures tenant-renamed COA codes never break GL posting or silently misroute balances. |
+| **A20** | Remove header `supply_type='exempt'`; exemption is line-level. Reject positive-rate generic non-GST tax in 3D-1. Validate Indian state codes using authoritative master data. Unknown e-invoicing applicability must not bypass issuance restrictions. | Supports mixed taxable/exempt invoices accurately, rejects invalid state codes (`25`/`28`), and fails closed on e-invoicing. |
+| **A21** | Inspect actual Sales Order lifecycle and invoicing status enums. Ensure subsequent partial invoices remain possible. Do not invent status values. Stop if incompatible existing behavior requires an unapproved change. | Guarantees AR fits the real Phase 2E Sales Order state machine without breaking existing flows. |
+| **A22** | Reconciliation uses effective accounting dates consistently for invoices, notes, reversals and GL entries. Add historical as-of tests covering each event. | Ensures point-in-time AR subledger balances always tie exactly to GL control account `1200`. |
+| **A23** | Use migration identifier `20261220_0018` consistently, as previously approved, unless already allocated in main. Never create two competing 0018 migrations. | Prevents Alembic head conflicts and keeps schema history linear and unambiguous. |
+
+### 6.5 Backend Rules Reference (E-Invoicing, Void & Backdate)
+
+- **E-invoicing matrix (`POST /finance/invoices/{id}/issue`):**
+  - `gst_registered = false`: **never blocked** (B2B or B2C, any `einvoice_applicability`).
+  - `gst_registered = true`, B2C (`tax_registration_type != 'registered'` or empty `tax_id`): **never blocked**.
+  - `gst_registered = true`, B2B, `einvoice_applicability = 'not_applicable'`: **allowed**.
+  - `gst_registered = true`, B2B, `einvoice_applicability = 'applicable'`: **`409 einvoice_required_not_supported`**.
+  - `gst_registered = true`, B2B, `einvoice_applicability = 'unknown'`: **`409 einvoice_applicability_unknown`**.
+- **Void rules (`POST /finance/invoices/{id}/void`):** Allowed only when `status = 'issued'`, `expected_version` matches, `amount_paid = 0` (`409 invoice_has_payments`), zero non-void credit/debit notes (`409 invoice_has_active_notes`), `void_date >= invoice_date` (`422`), `void_period.id == invoice.fiscal_period_id` (**`409 void_outside_original_period`** — *"Issue a credit note instead."*), and period is postable under 3C period rules.
+- **Backdate rule (`invoice_date_before_last_issued`):** Scoped per `(tenant_id, doc_type, series_prefix, fiscal_year_id)`. Returns HTTP `409` with message `"Document date {doc_date} precedes last issued date {last_date} in series '{norm_prefix}-{fy_short}'."` **No Admin override exists.**
