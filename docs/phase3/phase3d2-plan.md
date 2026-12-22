@@ -1,6 +1,22 @@
 # Phase 3 — Sub-Phase 3D-2 Implementation Plan: AP, Supplier Bills, 3-Way Matching & Procurement/Inventory-to-GL Integration
 
-> **Status:** **PLAN ONLY — awaiting approval before implementation.** Zero application code, migrations, or RLS policies written. **Phase `3D-3` is NOT started.**
+> **Status:** **`3D-2a` APPROVED FOR BACKEND-ONLY IMPLEMENTATION** (with Amendments **A1–A9** & Additional Safeguards below). **`3D-2b`, `3D-3`, frontend UI, and live browser QA are NOT started.**
+>
+> **Approved Decisions (22 December 2026):**
+> - **Split `3D-2a` / `3D-2b`** (Decisions 4, 5, 6, 9, 10 deferred to `3D-2b`).
+> - **GRNI (`2150`)** accounting; fail closed on incomplete/uninitialized WAC; separate **`1310 Inventory in Transit`** account; new **`TRANSFER_CANCEL_IN`** movement type (leaving historical `inv_stock_ledger` rows unchanged); **`5600 Inventory Adjustment Expense`** promoted to `is_system=true` via backfill.
+>
+> **Mandatory Amendments for `3D-2a` (Override Plan Body Where Different):**
+> - **A1:** Activation posts the **difference** between target value and current GL balance of `1300`, `1310`, and `2150`, offset to `3300`. Preview shows `current`, `target`, and `delta`.
+> - **A2:** Activation locks `organization_settings FOR UPDATE`. **Every** stock-changing path takes `FOR SHARE` on `organization_settings` before reading `inventory_gl_enabled`.
+> - **A3:** `cutover_date` MUST equal today's date in `organization_settings.timezone` (default `UTC`, no past/future dates).
+> - **A4:** Block activation on negative balances, `allow_negative_stock=true`, incomplete/uninitialized WAC with nonzero qty, non-functional-currency stock/transfers/open GRNs, or in-transit lines without valid cost. While `inventory_gl_enabled=true`, negative stock cannot be enabled or created.
+> - **A5:** Inventory journal amount = `round2(qty_after * wac_after) - round2(qty_before * wac_before)` per `(warehouse, product)`. Store `value_delta`, `gl_posting_date`, `journal_entry_id`, and `is_post_cutover` on each post-cutover ledger row. Post residual rounding differences against GRNI/in-transit to `4950`/`5950` (RTS commercial vs valuation difference to `5150`). As-of reconciliation uses stored opening snapshots + stored ledger `value_delta`. Skip zero-amount journals.
+> - **A6:** Pre-cutover GRNs are never assumed unpaid. Activation explicitly lists `opening_seeded` GRN lines with `(grn_line_id, quantity, unit_cost)`; all other posted pre-cutover GRN lines are frozen as `legacy_unposted` in `inv_gl_opening_grn_lines` for `3D-2b`.
+> - **A7:** System journals from stock/GRN/RTS/cutover movements cannot be reversed, edited, or deleted through generic journal endpoints. Generic manual journal posting to controlled `1300`, `1310`, and `2150` accounts is blocked while `inventory_gl_enabled=true`.
+> - **A8:** Migration `20261222_0019_inventory_gl_cutover` contains **only `3D-2a` items** (`1310`, `5150`, inventory/GRNI/PPV/opening settings, opening snapshots, ledger valuation fields, `transfer_cancel_in`). AP/ITC/RCM accounts and `ap_allow_self_issue_bill` move to `0020` (`3D-2b`).
+> - **A9:** Activation is one-way in `2a`, atomic, and idempotent (`Idempotency-Key` replay returns the stored response even after `inventory_gl_enabled=true`). Preview is always recalculated under the activation lock; future-dated posted/reversed journals touching `1300`/`1310`/`2150` block activation (`409`).
+> - **Adoption Gate:** `inventory_gl_enabled` remains opt-in (`false` default). Real business adoption remains blocked until **Delivery/COGS** and **qualified CA review** are completed.
 >
 > **Baseline (22 December 2026):** `b023244` on `main` (prior runtime commit `e8371ff` green across all 3 jobs in [CI run 51081984504](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51081984504); docs-only `b023244` CI run [51087692534](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51087692534)).
 >
