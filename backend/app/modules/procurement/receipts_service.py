@@ -1001,6 +1001,7 @@ async def post_goods_receipt(
     now = datetime.now(UTC)
     grn_je_id: UUID | None = None
     line_value_deltas: dict[UUID, Decimal] = {}
+    line_grni_credits: dict[UUID, Decimal] = {}
     if inv_gl_enabled and settings_row is not None:
         from app.modules.inventory_gl.posting import (
             ZERO,
@@ -1059,9 +1060,11 @@ async def post_goods_receipt(
                 wac_after=next_wac,
             )
             line_value_deltas[grn_line.id] = vd
+            line_grni_amt = round2(grn_line.quantity_received * eff_cost)
+            line_grni_credits[grn_line.id] = line_grni_amt
             sim_state[key] = (new_qty, next_wac, next_curr, next_status)
             total_inv_delta = round2(total_inv_delta + vd)
-            total_grni_amt = round2(total_grni_amt + round2(grn_line.quantity_received * eff_cost))
+            total_grni_amt = round2(total_grni_amt + line_grni_amt)
 
         grn_je_id = await post_grn_receipt_gl(
             session,
@@ -1083,6 +1086,7 @@ async def post_goods_receipt(
         eff_cost = _compute_po_line_effective_cost(po_line)
         grn_line.unit_cost = eff_cost
         grn_line.currency = po.currency
+        grn_line.grni_credit_amount = line_grni_credits.get(grn_line.id)
         ledger = await apply_stock_movement(
             session,
             tenant_id=tenant_id,
@@ -1246,6 +1250,7 @@ async def reverse_goods_receipt(
 
     seen_grn_line_ids: set[UUID] = set()
     return_requests: list[tuple[ProcGoodsReceiptLine, ProcPurchaseOrderLine, Decimal]] = []
+    attr_by_line = {item.grn_line_id: item.return_attribution for item in payload.lines}
     for item in payload.lines:
         if item.grn_line_id in seen_grn_line_ids:
             raise unprocessable_entity("Duplicate grn_line_id in goods receipt reversal lines.")
@@ -1295,11 +1300,13 @@ async def reverse_goods_receipt(
     )
     reversal_id = uuid4()
 
+    from app.modules.procurement.grni_allocation import RtsLineAllocation
+
     rts_je_id: UUID | None = None
     rts_gl_posting_date = None
     rts_value_deltas: dict[UUID, Decimal] = {}
+    rts_allocations: dict[UUID, RtsLineAllocation] = {}
     if inv_gl_enabled and settings_row is not None:
-        from app.modules.inventory_gl.models import InvGlOpeningGrnLine, OpeningGrnLineStatus
         from app.modules.inventory_gl.posting import (
             ZERO,
             compute_value_delta,
@@ -1308,27 +1315,15 @@ async def reverse_goods_receipt(
             require_inv_gl_preconditions,
             round2,
         )
+        from app.modules.procurement.grni_allocation import (
+            compute_rts_line_allocation,
+            load_grni_line_pool_state,
+        )
 
         rts_gl_posting_date = org_today(settings_row, now)
         require_inv_gl_preconditions(
             settings_row=settings_row, posting_date=rts_gl_posting_date, currency=po.currency
         )
-        # Load frozen A6 classification for pre-cutover GRN lines (if any).
-        snap_rows = {
-            r.grn_line_id: r
-            for r in (
-                await session.execute(
-                    select(InvGlOpeningGrnLine).where(
-                        InvGlOpeningGrnLine.tenant_id == tenant_id,
-                        InvGlOpeningGrnLine.grn_line_id.in_(
-                            [gl.id for gl, _, _ in return_requests]
-                        ),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        }
         sim_state = {
             k: (b.on_hand_qty, b.wac_unit_cost, b.cost_currency, b.wac_status)
             for k, b in balances.items()
@@ -1375,12 +1370,24 @@ async def reverse_goods_receipt(
             sim_state[key] = (new_qty, next_wac, next_curr, next_status)
             total_inv_cr = round2(total_inv_cr + (-vd))
 
-            snap = snap_rows.get(grn_line.id)
-            comm_amt = round2(qty_ret * grn_line.unit_cost)
-            if snap is not None and snap.status == OpeningGrnLineStatus.LEGACY_UNPOSTED.value:
-                total_legacy_adj_dr = round2(total_legacy_adj_dr + comm_amt)
-            else:
-                total_grni_dr = round2(total_grni_dr + comm_amt)
+            # Approved 3D-2a Option 1 prerequisite (B3/B4/B5):
+            # unseeded -> opening_seeded (frozen seeded_amount/cost) -> already_billed.
+            pool = await load_grni_line_pool_state(
+                session,
+                tenant_id=tenant_id,
+                settings_row=settings_row,
+                grn=grn,
+                grn_line=grn_line,
+            )
+            alloc = compute_rts_line_allocation(
+                pool=pool,
+                quantity_returned=qty_ret,
+                commercial_unit_cost=grn_line.unit_cost,
+                return_attribution=attr_by_line[grn_line.id],
+            )
+            rts_allocations[grn_line.id] = alloc
+            total_grni_dr = round2(total_grni_dr + alloc.grni_debit_amount)
+            total_legacy_adj_dr = round2(total_legacy_adj_dr + alloc.legacy_adj_debit_amount)
 
         rts_je_id = await post_grn_rts_gl(
             session,
@@ -1440,6 +1447,7 @@ async def reverse_goods_receipt(
             value_delta=rts_value_deltas.get(grn_line.id),
             journal_entry_id=rts_je_id,
         )
+        line_alloc = rts_allocations.get(grn_line.id)
         rev_line = ProcGoodsReceiptReversalLine(
             tenant_id=tenant_id,
             reversal_id=reversal.id,
@@ -1453,6 +1461,17 @@ async def reverse_goods_receipt(
             valuation_unit_cost=ledger.unit_cost,
             valuation_currency=ledger.currency,
             ledger_entry_id=ledger.id,
+            return_attribution=line_alloc.return_attribution if line_alloc is not None else None,
+            grni_qty_reversed=line_alloc.grni_qty_reversed if line_alloc is not None else None,
+            legacy_qty_reversed=line_alloc.legacy_qty_reversed if line_alloc is not None else None,
+            billed_qty_returned=line_alloc.billed_qty_returned if line_alloc is not None else None,
+            grni_debit_amount=line_alloc.grni_debit_amount if line_alloc is not None else None,
+            billed_grni_debit_amount=(
+                line_alloc.billed_grni_debit_amount if line_alloc is not None else None
+            ),
+            legacy_adj_debit_amount=(
+                line_alloc.legacy_adj_debit_amount if line_alloc is not None else None
+            ),
         )
         session.add(rev_line)
         grn_line.returned_qty = quantize_qty(grn_line.returned_qty + qty_ret)

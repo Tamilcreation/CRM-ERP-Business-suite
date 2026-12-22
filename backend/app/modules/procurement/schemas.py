@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from app.common.schemas import BaseSchema
@@ -502,6 +502,7 @@ class GoodsReceiptReversalLineInput(ProcurementRequestSchema):
 
     grn_line_id: UUID
     quantity_returned: ProcQuantityDecimal
+    return_attribution: Literal["auto", "unseeded", "opening_seeded", "already_billed"] = "auto"
 
 
 class GoodsReceiptReverseRequest(ProcurementRequestSchema):
