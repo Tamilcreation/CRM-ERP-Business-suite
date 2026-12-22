@@ -1,6 +1,6 @@
 # Phase 3 — Sub-Phase 3D-2 Implementation Plan: AP, Supplier Bills, 3-Way Matching & Procurement/Inventory-to-GL Integration
 
-> **Status:** **`3D-2a` APPROVED FOR BACKEND-ONLY IMPLEMENTATION** (with Amendments **A1–A9** & Additional Safeguards below). **`3D-2b`, `3D-3`, frontend UI, and live browser QA are NOT started.**
+> **Status:** **`3D-2a` backend DONE** at `36f1e77` (with Amendments **A1–A9** & Additional Safeguards below). **Frontend IMPLEMENTED, LIVE QA PENDING** at `7bb589a` ([CI run 51114775209](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51114775209), all three jobs passed). **`3D-2b` and `3D-3` are NOT started.** Requires qualified CA review before production use.
 >
 > **Approved Decisions (22 December 2026):**
 > - **Split `3D-2a` / `3D-2b`** (Decisions 4, 5, 6, 9, 10 deferred to `3D-2b`).
