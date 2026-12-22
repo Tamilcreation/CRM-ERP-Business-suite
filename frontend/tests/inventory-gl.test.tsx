@@ -102,13 +102,23 @@ test("organization switch clears selections and requests a tenant-scoped preview
 });
 
 test("reconciliation error is visible and controlled journal conflict is explicit", async () => {
+  jest.mocked(getCutoverPreview).mockResolvedValue({ ...preview, inventory_gl_enabled: true });
   jest.mocked(getInventoryControl).mockRejectedValue(new ApiClientError("Before cutover", { status: 409, code: "date_before_inventory_cutover" }));
   setup(<InventoryControlPanel />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Before cutover");
   expect(formatFinanceErrorMessage(new ApiClientError("blocked", { status: 409, code: "controlled_account_manual_posting_blocked" }), "")).toContain("1300, 1310 and 2150");
 });
 
+test("inactive organization reconciliation explains the cutover requirement without a conflicting request", async () => {
+  setup(<InventoryControlPanel />);
+  expect(await screen.findByText("Inventory GL posting is not enabled for this organization.")).toBeInTheDocument();
+  expect(getCutoverPreview).toHaveBeenCalledWith("org-a", expect.anything());
+  expect(getInventoryControl).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("As-of date")).not.toBeInTheDocument();
+});
+
 test("incomplete valuation hides subledger and variance rather than displaying zero", async () => {
+  jest.mocked(getCutoverPreview).mockResolvedValue({ ...preview, inventory_gl_enabled: true });
   jest.mocked(getInventoryControl).mockResolvedValue({
     as_of_date: "2026-12-22", cutover_date: "2026-12-22", currency: "INR",
     inventory_account_id: "a", inventory_account_code: "1300", in_transit_account_id: "b", in_transit_account_code: "1310",
