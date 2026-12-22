@@ -1,6 +1,6 @@
 # Phase 3 — Sub-Phase 3D-2 Implementation Plan: AP, Supplier Bills, 3-Way Matching & Procurement/Inventory-to-GL Integration
 
-> **Status:** **`3D-2a` backend DONE** at `36f1e77` (with Amendments **A1–A9** & Additional Safeguards below). **Frontend and live QA DONE** at `d3fbd20` ([CI run 51120478930](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51120478930), all three jobs passed; [Phase 3D-2a Live QA Report](../qa/phase3d2a-live-qa-report.md)). **`3D-2b` and `3D-3` are NOT started.** Requires qualified CA review and completion of Delivery/COGS before real business adoption.
+> **Status:** **`3D-2a` backend DONE** at `36f1e77` (with Amendments **A1–A9** & Additional Safeguards below). **Frontend and live QA DONE** at `d3fbd20` ([CI run 51120478930](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51120478930), all three jobs passed; [Phase 3D-2a Live QA Report](../qa/phase3d2a-live-qa-report.md), committed at `8f9520f` / [CI run 51126708587](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51126708587)). **`3D-2b` PLAN FINALIZED — AWAITING APPROVAL FOR BACKEND IMPLEMENTATION (Decisions 4, 5, 6, 9, 10 + 11–12 below).** **`3D-3` is NOT started.** Requires qualified CA review and completion of Delivery/COGS before real business adoption.
 >
 > **Approved Decisions (22 December 2026):**
 > - **Split `3D-2a` / `3D-2b`** (Decisions 4, 5, 6, 9, 10 deferred to `3D-2b`).
@@ -26,15 +26,15 @@
 >   2. `python -m app.scripts.backfill_inventory_gl_3d2a --catalog-only` (upserts `finance:inventory_gl:read/manage`)
 >   3. `python -m app.scripts.backfill_inventory_gl_3d2a --all-orgs` *(or `--tenant-id <uuid>`)* (grants Admin permissions, creates `1310`/`5150`, promotes `5600` to `is_system=true`)
 >
-> **Baseline (22 December 2026):** `b023244` on `main` (prior runtime commit `e8371ff` green across all 3 jobs in [CI run 51081984504](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51081984504); docs-only `b023244` CI run [51087692534](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51087692534)).
+> **Baseline (22 December 2026):** `8f9520f` on `main` (runtime `d3fbd20` green in [CI run 51120478930](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51120478930); QA closure docs `8f9520f` green in [CI run 51126708587](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51126708587)).
 >
-> **Real Alembic Head (`verified in code`):** **`20261220_0018`** (`backend/migrations/versions/20261220_0018_ar_invoicing_gst.py`). Next migration IDs (per recommended phasing **E**): **`20261222_0019_inventory_gl_cutover`** (`3D-2a`) and **`20261222_0020_ap_bills_matching`** (`3D-2b`).
+> **Real Alembic Head (`verified in code`):** **`20261222_0019`** (`backend/migrations/versions/20261222_0019_inventory_gl_cutover.py`). Next migration ID for `3D-2b`: **`20261222_0020_ap_bills_matching`**.
 >
-> **Phase 3D-1 QA Acceptance (`from docs`):** [Phase 3D-1 Live QA Report](../qa/phase3d1-live-qa-report.md) — **PASS**, zero unresolved engineering blockers (only statutory CA sign-off gate before production use and one low cosmetic draft-badge note).
+> **Phase 3D-1 & 3D-2a QA Acceptance (`from docs`):** [Phase 3D-1 Live QA Report](../qa/phase3d1-live-qa-report.md) — **PASS**; [Phase 3D-2a Live QA Report](../qa/phase3d2a-live-qa-report.md) — **PASS** (zero unresolved engineering blockers; qualified CA review and Delivery/COGS gates remain required before real business adoption).
 >
 > **Statutory Warning:** All GST/ITC/RCM/TDS/rounding rules in this plan require **qualified Chartered Accountant (CA) review and sign-off before production use**. No GST rates are hard-coded or auto-seeded.
 >
-> **Non-Negotiable Constraints:** Never edit existing migrations (`0001`–`0018`) or existing RLS policies. Preserve `bs-demo` Docker images, volumes, and synthetic data. Never touch `business_suite`, `business_suite_qa`, or `.env` during planning.
+> **Non-Negotiable Constraints:** Never edit existing migrations (`0001`–`0019`) or existing RLS policies. Preserve `bs-demo` Docker images, volumes, and synthetic data. Never touch `business_suite`, `business_suite_qa`, or `.env` during planning.
 
 ---
 
@@ -56,20 +56,23 @@ Every factual claim in this plan carries one of three labels: **`verified in cod
 | `3300` | Opening Balance Equity | `equity` | `opening_balance_equity` | `true` | **Exists** |
 | `4950` | Round-Off Income | `revenue` | `round_off_income` | `true` | **Exists** |
 | `5100` | Cost of Goods Sold | `expense` | `cogs` | `true` | **Exists** |
-| `5600` | Inventory Adjustment Expense | `expense` | `inventory_adjustment` | **`false`** | **Exists** (flag `is_system=true` or resolve via explicit settings override + subtype) |
+| `5600` | Inventory Adjustment Expense | `expense` | `inventory_adjustment` | `true` | **Shipped in `3D-2a`** (promoted to `is_system=true` via `backfill_inventory_gl_3d2a.py`) |
 | `5950` | Round-Off Expense | `expense` | `round_off_expense` | `true` | **Exists** |
-| *New `1310`* | Inventory in Transit | `asset` | `inventory_in_transit` | `true` | **Missing** — propose adding for two-step transfers |
-| *New `5150`* | Purchase Price Variance (PPV) | `expense` | `purchase_price_variance` | `true` | **Missing** — required for bill vs GRN/WAC variances |
-| *New `5650`* | Ineligible / Blocked ITC Expense | `expense` | `blocked_itc_expense` | `true` | **Missing** — required for `Sec 17(5)` blocked ITC |
-| *New `2341/2342/2343`* | RCM Output CGST/SGST/IGST Payable | `liability` | `rcm_output_cgst`/`sgst`/`igst` | `true` | **Missing** — CA decision vs reusing `2310`–`2330` |
+| `1310` | Inventory in Transit | `asset` | `inventory_in_transit` | `true` | **Shipped in `3D-2a`** (`coa_template.py`, `backfill_inventory_gl_3d2a.py`) |
+| `5150` | Purchase Price Variance (PPV) | `expense` | `purchase_price_variance` | `true` | **Shipped in `3D-2a`** (`coa_template.py`, `backfill_inventory_gl_3d2a.py`) |
+| *New `5650`* | Ineligible / Blocked ITC Expense | `expense` | `blocked_itc_expense` | `true` | **Missing — add in `3D-2b`** (`backfill_ap_3d2b.py`, `Sec 17(5)` blocked ITC) |
+| *New `2341/2342/2343`* | RCM Output CGST/SGST/IGST Payable | `liability` | `rcm_output_cgst`/`sgst`/`igst` | `true` | **Missing — add in `3D-2b`** (Decision #4; `2340` currently unused) |
 
-### 0.2 Verified Existing Code Hooks & Gaps
+### 0.2 Verified Existing Code Hooks & Post-`3D-2a` Reality
 
 - **`FinTaxRate` input GST fields (`backend/app/modules/ar/models.py:150-248`, `verified in code`):** `input_cgst_account_id`, `input_sgst_account_id`, `input_igst_account_id`, and `is_reverse_charge_eligible` already exist and are wired in `ar/schemas.py` and `ar/tax_rates_service.py`.
 - **`post_system_journal_entry` (`backend/app/modules/finance/posting_service.py:529-720`, `verified in code`):** Already permits `JournalSourceModule.INVENTORY`, `PROCUREMENT`, and `AP`, enforces duplicate protection via partial unique index `uq_fin_journal_entries_source_posting` (`tenant_id, source_module, source_type, source_id, source_event`), and supports `PartnerType.SUPPLIER` on `fin_journal_lines` (`finance/models.py:99-103`).
-- **GRN & RTS do NOT post to GL (`backend/app/modules/procurement/receipts_service.py:874-1286`, `verified in code`):** Zero calls to `post_system_journal_entry` or any `fin_*` table exist in procurement or inventory.
-- **Generic mutating-route commit test is MISSING (`git grep "session.commit" backend/tests/`, `verified in code`):** Only `backend/tests/test_ar_3d1_router_commits.py` exists (covers 3 AR routes only). A generic test asserting every mutating FastAPI route commits (or explicitly opts out) MUST be added to the test plan (see §10).
-- **Transfer cancellation movement type quirk (`backend/app/modules/inventory/transfers_service.py:715`, `verified in code`):** `cancel_transfer()` when `was_in_transit` calls `apply_stock_movement()` with `StockMovementType.ADJUSTMENT_IN` and `reference_type='transfer'`. GL routing MUST inspect `(movement_type, reference_type)` — never `movement_type` alone — or introduce `TRANSFER_CANCEL_IN` (see **A**).
+- **`3D-2a` Inventory-to-GL implementation (`backend/app/modules/inventory_gl/`, `verified in code`):**
+  - `20261222_0019_inventory_gl_cutover` added `inv_gl_opening_snapshots`, `inv_gl_in_transit_snapshots`, and **`inv_gl_opening_grn_lines`** (frozen `status IN ('opening_seeded','legacy_unposted')`, `seeded_qty`, `seeded_unit_cost`, `seeded_amount`, `currency`, `journal_entry_id`), plus `value_delta`/`gl_posting_date`/`journal_entry_id`/`is_post_cutover` on `inv_stock_ledger`, `journal_entry_id` on `proc_goods_receipts`/`proc_goods_receipt_reversals`, `pre_cutover_gl_status` on `proc_goods_receipts`, 3 JE FK columns on `inv_stock_transfers` (`dispatch_journal_entry_id`, `receive_journal_entry_id`, `cancel_journal_entry_id`), and `transfer_cancel_in` movement type.
+  - `organization_settings` now enforces `(inventory_gl_enabled = false) OR (allow_negative_stock = false)` and `(inventory_gl_enabled = false) OR (inventory_gl_cutover_date IS NOT NULL AND inventory_gl_cutover_at IS NOT NULL)`.
+  - **`A7` controlled-account guard (`inventory_gl/posting.py:194-237`):** Blocks `manual`, `opening_balance`, and generic reversal JEs touching `1300`/`1310`/`2150` while `inventory_gl_enabled=true`; does **not** block `JournalSourceModule.AP` system postings. `assert_journal_mutable_by_generic_endpoint()` currently guards `INVENTORY`/`PROCUREMENT` only — **`3D-2b` must extend it to guard `JournalSourceModule.AP` (`ap_bill`, `ap_credit_note`, `ap_debit_note`).**
+- **Generic mutating & audit-writing route commit test (`backend/tests/test_router_commits_generic.py`, `verified in code`):** Now exists and recursively traverses FastAPI `_IncludedRouter` wrappers across all **259** `/api/v1/*` routes (`_NON_COMMITTING_ALLOWLIST = {}`), including all 14 `GET` export routes and `GET /api/v1/finance/reconciliation/ar-control`. New `3D-2b` routes will be verified automatically by it.
+- **`ProcSupplier` tax/state columns (`backend/app/modules/procurement/models.py:169-173`, `verified in code`):** `currency`, `tax_id` (`String(64)`), `tax_registration_type`, and `state_code` (`String(16)`) already exist on `proc_suppliers`. `3D-2b` validates `tax_id` via `ar/gst.py:validate_gstin()` and `state_code` via `validate_indian_state_code()` when posting B2B GST bills.
 
 ---
 
@@ -171,24 +174,32 @@ Existing organizations may hold posted GRNs, unbilled GRNs, in-transit transfers
 
 All new tenant-scoped tables follow [Tenant-Safe Schema Pattern](../tenant-safe-schema-pattern.md): `tenant_id UUID NOT NULL FK organizations(id) ON DELETE CASCADE`, `UNIQUE (tenant_id, id)`, composite tenant-bound FKs, `ENABLE` + `FORCE ROW LEVEL SECURITY`, `REVOKE TRUNCATE` from `app_runtime`, and fail-closed `CHECK (false)` downgrade guards.
 
-### 2.1 Migration `20261222_0019_inventory_gl_cutover` (`3D-2a`)
-- Additive columns on `organization_settings`: `inventory_gl_enabled`, `inventory_gl_cutover_date`, `inventory_gl_cutover_at`, `ap_allow_self_issue_bill`, and optional system-account UUID override FKs (`inventory_account_id`, `inventory_in_transit_account_id`, `inventory_adjustment_account_id`, `ap_control_account_id`, `grni_account_id`, `ppv_account_id`, `blocked_itc_account_id`, `rcm_output_cgst_account_id`, `rcm_output_sgst_account_id`, `rcm_output_igst_account_id`).
-- Additive nullable columns on `proc_goods_receipts`, `proc_goods_receipt_reversals`, `inv_stock_ledger`, `inv_stock_transfers`: `journal_entry_id UUID NULL` (composite FK -> `fin_journal_entries`), `reversal_journal_entry_id UUID NULL` (for cancelled in-transit transfers), and `pre_cutover_gl_status VARCHAR(24) NULL` on `proc_goods_receipts`.
+### 2.1 Migration `20261222_0019_inventory_gl_cutover` (`3D-2a` — **Shipped & Verified**)
+- Added on `organization_settings`: `inventory_gl_enabled`, `inventory_gl_cutover_date`, `inventory_gl_cutover_at`, `inventory_account_id`, `inventory_in_transit_account_id`, `inventory_adjustment_account_id`, `grni_account_id`, `ppv_account_id`, `opening_balance_equity_account_id` (A8: strictly `3D-2a` items only).
+- Added GL linkage columns on `proc_goods_receipts` (`journal_entry_id`, `pre_cutover_gl_status`), `proc_goods_receipt_reversals` (`journal_entry_id`), `inv_stock_ledger` (`value_delta`, `gl_posting_date`, `journal_entry_id`, `is_post_cutover`, plus `transfer_cancel_in` movement type), and `inv_stock_transfers` (`dispatch_journal_entry_id`, `receive_journal_entry_id`, `cancel_journal_entry_id`).
+- Created immutable append-only snapshot tables (with `FORCE RLS`, composite tenant FKs, and mutation-blocking triggers): `inv_gl_opening_snapshots`, `inv_gl_in_transit_snapshots`, and `inv_gl_opening_grn_lines`.
 
-### 2.2 Migration `20261222_0020_ap_bills_matching` (`3D-2b`)
+### 2.2 Migration `20261222_0020_ap_bills_matching` (`3D-2b` — **Proposed, Not Yet Written**)
+0. **Additive columns on `organization_settings` (deferred from `0019` per A8):**
+   - `ap_allow_self_issue_bill BOOLEAN NOT NULL DEFAULT false` *(SoD default; audited toggle matching 3B/3C/3D-1)*
+   - `ap_price_variance_tolerance_pct NUMERIC(5,2) NOT NULL DEFAULT 0.00` (`CHECK >= 0 AND <= 100`)
+   - `ap_control_account_id UUID NULL`, `blocked_itc_account_id UUID NULL`, `rcm_output_cgst_account_id UUID NULL`, `rcm_output_sgst_account_id UUID NULL`, `rcm_output_igst_account_id UUID NULL` (all composite tenant FKs -> `fin_accounts(tenant_id, id) ON DELETE RESTRICT`).
 1. **`ap_number_sequences`:** `(tenant_id, doc_type, series_prefix, fiscal_year_id)` unique; `doc_type IN ('bill', 'credit_note', 'debit_note')`; `fy_short_code` (`4` chars); `last_number` (`1..999999`); `last_posted_date`. Formats `BILL-2627-000001`, `CNAP-2627-000001`, `DNAP-2627-000001`.
 2. **`ap_bills`:**
-   - Internal `bill_number VARCHAR(20) NULL` (`NULL` while `draft`, allocated **LAST at `/post`** inside the same tx).
-   - `supplier_invoice_number VARCHAR(64) NOT NULL` (trimmed) + `supplier_invoice_date DATE NOT NULL` + `posting_date DATE NOT NULL` + `due_date DATE NOT NULL` (`>= supplier_invoice_date`).
-   - **Duplicate supplier invoice detection:** Partial unique index `(tenant_id, supplier_id, lower(btrim(supplier_invoice_number)), fiscal_year_id) WHERE status <> 'void' AND deleted_at IS NULL` (see Open Decision #5 for cross-FY vs all-time uniqueness).
+   - Internal `bill_number VARCHAR(20) NULL` (`NULL` while `draft`, allocated **LAST at `/post`** inside the same tx; unique partial index `(tenant_id, bill_number) WHERE bill_number IS NOT NULL`).
+   - `supplier_invoice_number VARCHAR(64) NOT NULL` (trimmed, non-empty `CHECK (btrim(supplier_invoice_number) <> '')`) + `supplier_invoice_date DATE NOT NULL` + `posting_date DATE NOT NULL` + `due_date DATE NOT NULL` (`>= supplier_invoice_date`).
+   - **Duplicate supplier invoice detection (fixes PostgreSQL `NULL != NULL` gap for drafts!):** Resolve `fiscal_year_id` eagerly on draft create/update whenever a fiscal year covers `supplier_invoice_date` (fallback `posting_date`), **and** enforce **two** partial unique indexes (plus catch `IntegrityError` -> `409 duplicate_supplier_invoice`):
+     - `uq_ap_bills_dup_supplier_inv_fy`: `(tenant_id, supplier_id, lower(btrim(supplier_invoice_number)), fiscal_year_id) WHERE fiscal_year_id IS NOT NULL AND status <> 'void' AND deleted_at IS NULL`
+     - `uq_ap_bills_dup_supplier_inv_draft_nofy`: `(tenant_id, supplier_id, lower(btrim(supplier_invoice_number))) WHERE fiscal_year_id IS NULL AND status <> 'void' AND deleted_at IS NULL`
+     - On `/post`, `fiscal_year_id` is mandatory and resolved from `posting_date` (checking `supplier_invoice_date`'s FY for duplicate detection too so cross-FY posting cannot bypass uniqueness!). Any collision with an existing non-void posted/draft bill returns `409 duplicate_supplier_invoice`.
    - Links: `supplier_id`, `purchase_order_id NULL`, `branch_id NULL`, `fiscal_year_id NULL`, `fiscal_period_id NULL`, `journal_entry_id NULL`, `reversal_journal_entry_id NULL`.
-   - Status: `'draft' | 'pending_approval' | 'posted' | 'void'` (`CHECK` constrained; immutable trigger `prevent_ap_bill_mutation` mirrors 3D-1 `ar_invoices`!).
+   - Status: `'draft' | 'pending_approval' | 'posted' | 'void'` (`CHECK` constrained; immutable trigger `prevent_ap_bill_mutation` mirrors 3D-1 `prevent_ar_invoice_mutation`).
    - Tax/GST: `currency CHAR(3)`, `supply_type` (`'intra_state' | 'inter_state' | 'non_gst'`), `price_mode` (`'exclusive' | 'inclusive'`), `reverse_charge BOOLEAN`, `place_of_supply_state_code`, `place_of_supply_rule`, `place_of_supply_override_reason`, `supplier_name_snapshot`, `supplier_gstin_snapshot`, `supplier_state_code_snapshot`, `supplier_tax_reg_type_snapshot`.
-   - Totals (`NUMERIC(18, 2)`): `taxable_subtotal`, `discount_total`, `cgst_total`, `sgst_total`, `igst_total`, `tax_total`, `eligible_itc_total`, `ineligible_itc_total`, `rcm_tax_total`, `ppv_total`, `round_off_amount` (`-0.49..+0.50`), `grand_total` (`> 0` to post), `amount_paid` (updated only in `3D-3`).
+   - Totals (`NUMERIC(18, 2)`): `taxable_subtotal`, `discount_total`, `cgst_total`, `sgst_total`, `igst_total`, `tax_total`, `eligible_itc_total`, `ineligible_itc_total`, `rcm_tax_total`, `ppv_total`, `round_off_amount` (`-0.49..+0.50`), `grand_total` (`> 0` to post), `amount_paid` (always `0.00` in `3D-2b`; updated only in `3D-3`, `CHECK (amount_paid >= 0 AND amount_paid <= grand_total)`).
    - Matching state: `match_status` (`'not_applicable' | 'matched' | 'mismatch_pending_override' | 'override_approved'`), `match_override_reason`, `match_override_by_membership_id`, `match_override_at`.
    - Lifecycle: `creator_membership_id`, `posted_at`, `posted_by_membership_id`, `void_date`, `voided_at`, `voided_by_membership_id`, `void_reason`, `closed_period_override_reason`, `version`.
-3. **`ap_bill_lines`:** `bill_id`, `line_number` (`1..200`), `po_line_id NULL`, `grn_line_id NULL`, `product_id NULL`, `debit_account_id` (composite FK -> `fin_accounts`: `2150 GRNI` for GRN-linked goods, expense/asset account for standalone/service lines), `tax_rate_id NULL`, `hsn_sac_code_snapshot`, `quantity NUMERIC(18,4)`, `unit_price NUMERIC(18,4)`, `discount_pct NUMERIC(5,2)`, `line_gross`, `discount_amount`, `taxable_amount`, `grni_amount` (PO effective cost × qty), `ppv_amount` (`taxable_amount - grni_amount`), `itc_eligibility` (`'eligible' | 'ineligible' | 'not_applicable'`), `cgst_rate_pct_snapshot`, `sgst_rate_pct_snapshot`, `igst_rate_pct_snapshot`, `cgst_amount`, `sgst_amount`, `igst_amount`, `tax_amount`, `line_total`. Parent-lock immutability trigger.
-4. **`ap_credit_debit_notes` & `ap_credit_debit_note_lines`:** Mirror 3D-1 `ar_credit_debit_notes` with `note_type IN ('credit_note', 'debit_note')`, `original_bill_id` (composite FK -> `ap_bills`), `original_bill_line_id` (composite FK -> `ap_bill_lines`), optional `grn_reversal_line_id NULL` (composite FK -> `proc_goods_receipt_reversal_lines`), `supplier_note_number`, `reason_code` (`'purchase_return' | 'price_correction' | 'short_supply' | 'tax_correction' | 'additional_charge' | 'other'`), cumulative credit cap checks under row locks.
+3. **`ap_bill_lines`:** `bill_id`, `line_number` (`1..200`), `po_line_id NULL`, `grn_line_id NULL`, `product_id NULL`, `debit_account_id` (composite FK -> `fin_accounts`: `2150 GRNI` for GRN-linked goods, non-controlled expense/asset account for standalone/service lines — **reject `1300`/`1310` always and reject `2150` on standalone lines!**), `tax_rate_id NULL`, `hsn_sac_code_snapshot`, `quantity NUMERIC(18,4)`, `unit_price NUMERIC(18,4)`, `discount_pct NUMERIC(5,2)`, `line_gross`, `discount_amount`, `taxable_amount`, `grni_amount` (PO effective cost × qty, or `seeded_unit_cost × qty` for `opening_seeded` pre-cutover lines), `ppv_amount` (`taxable_amount - grni_amount`), `itc_eligibility` (`'eligible' | 'ineligible' | 'not_applicable'`), `cgst_rate_pct_snapshot`, `sgst_rate_pct_snapshot`, `igst_rate_pct_snapshot`, `cgst_amount`, `sgst_amount`, `igst_amount`, `tax_amount`, `line_total`. Parent-lock immutability trigger (`prevent_ap_bill_line_mutation`).
+4. **`ap_credit_debit_notes` & `ap_credit_debit_note_lines`:** Mirror 3D-1 `ar_credit_debit_notes` with `note_type IN ('credit_note', 'debit_note')`, `original_bill_id` (composite FK -> `ap_bills`), `original_bill_line_id` (composite FK -> `ap_bill_lines`), optional `grn_reversal_line_id NULL` (composite FK -> `proc_goods_receipt_reversal_lines`), `supplier_note_number` (duplicate-guarded with the same two partial unique indexes for non-NULL & NULL `fiscal_year_id`!), `reason_code` (`'purchase_return' | 'price_correction' | 'short_supply' | 'tax_correction' | 'additional_charge' | 'other'`), cumulative credit cap checks under row locks, and `prevent_ap_cd_note_mutation` / `prevent_ap_cd_note_line_mutation` triggers.
 
 ```mermaid
 erDiagram
@@ -214,11 +225,21 @@ erDiagram
 - **Price matching (`PO effective unit_cost` vs `Bill unit_price`):**
   - `price_variance_pct = abs(bill_unit_price - po_effective_cost) / po_effective_cost * 100`.
   - Org-configurable tolerance (`ap_price_variance_tolerance_pct`, schema default **`0.00%`** — exact match). Within tolerance: auto `matched`, variance posts to `5150 PPV`. Exceeding tolerance: `mismatch_pending_override`, blocks `/post` unless an authorized user with `finance:ap_bills:override_match` explicitly approves with mandatory `match_override_reason` (audited).
-- **Edge cases:**
-  - **Partial receipts / partial bills / multiple GRNs per bill:** Supported — one bill can match lines across multiple posted GRNs of the same supplier (same PO or optional multi-PO? **Default: single optional PO per bill** for clarity and clean lock order).
+- **Edge cases & `3D-2a` Cutover Integration (`verified in code`):**
+  - **Partial receipts / partial bills / multiple GRNs per bill:** Supported — one bill can match lines across multiple posted GRNs of the same supplier and same optional PO (Decision #10).
+  - **`opening_seeded` pre-cutover GRN lines (`inv_gl_opening_grn_lines`):**
+    - `3D-2a` allows partial-quantity seeding (`seeded_qty <= net_received_qty`, `inventory_gl/service.py:580`).
+    - Maximum GRNI-clearing billable qty = `max(0, min(net_received_qty, seeded_qty) - already_billed_qty)` where `net_received_qty` deducts any post-cutover RTS (`returned_qty`).
+    - GRNI-clearing amount = `round2(qty_billed * seeded_unit_cost)` (uses **frozen `seeded_unit_cost`**, not mutable PO cost or GRN cost); `(bill_taxable - grni_cleared)` posts to `5150 PPV`.
+    - Any unseeded remainder (`net_received_qty - seeded_qty`) is treated as `legacy_unposted` and blocked from debiting `2150 GRNI`.
+  - **`legacy_unposted` pre-cutover GRN lines:** Blocked from GRNI-clearing bills (`409 legacy_unposted_grn_blocked`) so `2150 GRNI` is never debited without an opening balance. Must be recorded as a standalone expense/service bill (debiting a non-controlled expense/asset account, never `1300`/`1310`/`2150`).
+  - **Inactive Inventory GL organizations (`inventory_gl_enabled = false`):**
+    - Because GRN posting did **not** credit `2150 GRNI`, **GRN-linked bills debiting `2150 GRNI` are blocked (`409 inventory_gl_not_enabled_for_grn_bill`)**.
+    - **Standalone bills** (expense, service, fixed asset debiting non-controlled accounts) and **2-way PO service-line bills** work normally once `gl_initialized_at IS NOT NULL`.
   - **Service lines (`product_type = 'service'`):** 2-way match (`PO` ↔ `Bill`, no GRN required; `already_billed_qty <= po_line.quantity`; debits expense account directly, never `2150 GRNI`).
   - **Cancelled POs:** Blocked from new PO-linked bills (`409 po_cancelled`).
   - **Reversed GRNs (RTS):** Subtracted from `net_received_qty`. Concurrent RTS vs billing serializes on `proc_goods_receipt_lines FOR UPDATE` (strictly one wins if qty collides).
+  - **Note on `opening_seeded` RTS cost variance:** `receipts_service.py:1380-1384` debits `2150` at `qty_ret * grn_line.unit_cost` on RTS; `grni-control` reconciliation explicitly surfaces any residual when `seeded_unit_cost != grn_line.unit_cost` (rare manual cutover override).
 
 ---
 
@@ -234,28 +255,39 @@ erDiagram
 | Matches existing 3B/3C design | `2150 GRNI` (`account_subtype="grni"`) already seeded (`verified in code`) | Leaves `2150` unused; breaks stock-to-`1300` tie-out between GRN and bill |
 | Price variance handling | Cleanly isolated in `5150 PPV` without rewriting WAC | Forces retroactive WAC edits if goods were already sold |
 
-**Hand-Calculated Balanced Journal Examples (INR, `ROUND_HALF_UP`, zero variance):**
+**Hand-Calculated Balanced Journal Examples (INR, `ROUND_HALF_UP`, zero variance — verified via Python `Decimal`):**
 
-1. **GRN Posted (`10` units @ `100.00` PO effective cost):**
-   - `Dr 1300 Inventory` `1,000.00` | `Cr 2150 GRNI` `1,000.00` *(balanced: `1,000.00`)*
+*Approved accounting assumptions:* (a) Perpetual GRNI (`2150`) is credited at GRN posting and cleared at supplier billing; (b) inventory quantities and WAC change only on physical movements, never on bill posting; (c) bill vs GRNI differences post to `5150 PPV`; (d) domestic eligible ITC debits `1451/1452/1453`, ineligible ITC debits `5650` pending CA capitalization review; (e) functional currency only (`gl_functional_currency`); (f) all GST/ITC/RCM/rounding treatments require qualified CA sign-off before production use.
+
+1. **Full Billing — GRN Posted (`10` units @ `100.00` PO effective cost) + Full Bill (`10` @ `100.00`, 18% intra-state GST excl, eligible ITC):**
+   - *1a (GRN — `3D-2a`):* `Dr 1300 Inventory` `1,000.00` | `Cr 2150 GRNI` `1,000.00` *(balanced: `1,000.00`)*
+   - *1b (Bill — `3D-2b`):* `Dr 2150 GRNI` `1,000.00`, `Dr 1451 Input CGST` `90.00`, `Dr 1452 Input SGST` `90.00` | `Cr 2100 AP` `1,180.00` *(balanced: `1,180.00`; GRNI = `0.00`)*
 2. **Partial Bill (`6` of `10` @ `100.00`, intra-state GST 18% excl, eligible ITC):**
    - `Dr 2150 GRNI` `600.00`, `Dr 1451 Input CGST` `54.00`, `Dr 1452 Input SGST` `54.00` | `Cr 2100 AP` `708.00` *(balanced: `708.00`; remaining GRNI = `400.00`)*
-3. **Price Variance After Partial Consumption (Req D):** `10` received @ `100.00` (`GRNI=1,000.00`); `6` already consumed @ `100.00` (`4` left in `1300`). Bill arrives for all `10` @ **`110.00`** (+18% intra GST = `198.00`):
+3. **Price Variance After Partial Consumption (Unfavorable PPV):** `10` received @ `100.00` (`GRNI=1,000.00`); `6` already consumed @ `100.00` (`4` left in `1300`). Bill arrives for all `10` @ **`110.00`** (+18% intra GST = `198.00`):
    - `Dr 2150 GRNI` `1,000.00`, `Dr 5150 PPV` `100.00`, `Dr 1451 Input CGST` `99.00`, `Dr 1452 Input SGST` `99.00` | `Cr 2100 AP` `1,298.00` *(balanced: `1,298.00`; WAC/COGS untouched)*
-4. **RTS Before Billing (Req D, `2` units, commercial = WAC = `100.00`):**
+   - *3b (Favorable PPV + Inter-state IGST):* Remaining `4` of `10` @ `100.00` billed at **`95.00`** (`380.00` + 18% IGST `68.40`): `Dr 2150 GRNI` `400.00`, `Dr 1453 Input IGST` `68.40` | `Cr 2100 AP` `448.40`, `Cr 5150 PPV` `20.00` *(balanced: `468.40`)*
+4. **Purchase GST — Tax-Inclusive Pricing (`1,180.00` gross incl. 18% intra GST):**
+   - `taxable = round2(1180 / 1.18) = 1,000.00`, `tax = 180.00` (`CGST 90.00`, `SGST 90.00`):
+   - `Dr 2150 GRNI` `1,000.00`, `Dr 1451 Input CGST` `90.00`, `Dr 1452 Input SGST` `90.00` | `Cr 2100 AP` `1,180.00` *(balanced: `1,180.00`; zero 1-paise drift)*
+5. **RTS Before Billing (`2` units, commercial = WAC = `100.00`):**
    - `Dr 2150 GRNI` `200.00` | `Cr 1300 Inventory` `200.00` *(balanced: `200.00`; billable qty drops `10 -> 8`)*
-5. **RTS After Billing (Req D, `2` units @ `100.00` + 18% intra GST):**
-   - *Step 5a (RTS stock exit):* `Dr 2150 GRNI` `200.00` | `Cr 1300 Inventory` `200.00` *(balanced: `200.00`)*
-   - *Step 5b (Linked AP Debit Note):* `Dr 2100 AP` `236.00` | `Cr 2150 GRNI` `200.00`, `Cr 1451 Input CGST` `18.00`, `Cr 1452 Input SGST` `18.00` *(balanced: `236.00`; nets `2150 GRNI` back to `0.00`)*
-6. **RTS Where Commercial Cost ≠ WAC Valuation (Req D):** Batch 1 `10 @ 100.00` + Batch 2 `10 @ 120.00` → `20 @ WAC 110.00` (`1300 = 2,200.00`). Return `2` from Batch 1 (commercial `100.00`, WAC `110.00`):
+6. **RTS After Billing (`2` units @ `100.00` + 18% intra GST):**
+   - *6a (RTS stock exit — `3D-2a`):* `Dr 2150 GRNI` `200.00` | `Cr 1300 Inventory` `200.00` *(balanced: `200.00`)*
+   - *6b (Linked AP Debit Note — `3D-2b`):* `Dr 2100 AP` `236.00` | `Cr 2150 GRNI` `200.00`, `Cr 1451 Input CGST` `18.00`, `Cr 1452 Input SGST` `18.00` *(balanced: `236.00`; nets `2150 GRNI` back to `0.00`)*
+7. **RTS Where Commercial Cost ≠ WAC Valuation:** Batch 1 `10 @ 100.00` + Batch 2 `10 @ 120.00` → `20 @ WAC 110.00` (`1300 = 2,200.00`). Return `2` from Batch 1 (commercial `100.00`, WAC `110.00`):
    - `Dr 2150 GRNI` `200.00`, `Dr 5150 PPV` `20.00` | `Cr 1300 Inventory` `220.00` *(balanced: `220.00`; remaining `1300 = 1,980.00 = 18 × 110.00` exact!)*
-   - *(Inverse when WAC `90.00` < commercial `100.00`: `Dr 2150 200.00` | `Cr 1300 180.00`, `Cr 5150 20.00`.)*
-7. **Ineligible / Blocked ITC (`Sec 17(5)`, Req D, `1,000.00` expense + 18% intra GST):**
+   - *(Inverse when WAC `90.00` < commercial `100.00`: `Dr 2150 200.00` | `Cr 1300 180.00`, `Cr 5150 20.00`; balanced `200.00`.)*
+8. **Ineligible / Blocked ITC (`Sec 17(5)`, `1,000.00` expense + 18% intra GST):**
    - `Dr 5300 Expense` `1,000.00`, `Dr 5650 Ineligible/Blocked ITC` `180.00` | `Cr 2100 AP` `1,180.00` *(balanced: `1,180.00`; nothing posted to `1451`/`1452`)*
-8. **RCM (`Sec 9(3)/9(4)`, eligible ITC, `1,000.00` + 18% intra GST):**
+9. **Supported Domestic RCM (`Sec 9(3)` registered supplier, eligible ITC, `1,000.00` + 18% intra GST — CA sign-off required):**
    - `Dr 5900 Expense` `1,000.00`, `Dr 1451 Input CGST` `90.00`, `Dr 1452 Input SGST` `90.00` | `Cr 2100 AP` `1,000.00`, `Cr 2341 RCM Output CGST` `90.00`, `Cr 2342 RCM Output SGST` `90.00` *(balanced: `1,180.00`)*
-9. **Rounding (`rupee_nearest`, `.50` up):** Taxable `100.42`, CGST `9.04`, SGST `9.04`, unrounded `118.50` → `119.00`:
-   - `Dr 2150 GRNI` `100.42`, `Dr 1451` `9.04`, `Dr 1452` `9.04`, `Dr 5950 Round-Off Expense` `0.50` | `Cr 2100 AP` `119.00` *(balanced: `119.00`)*
+10. **Rounding (`rupee_nearest`, `.50` up):** Taxable `100.42`, CGST `9.04`, SGST `9.04`, unrounded `118.50` → `119.00`:
+    - `Dr 2150 GRNI` `100.42`, `Dr 1451` `9.04`, `Dr 1452` `9.04`, `Dr 5950 Round-Off Expense` `0.50` | `Cr 2100 AP` `119.00` *(balanced: `119.00`)*
+11. **`opening_seeded` Pre-Cutover GRN with Seeded Cost ≠ Bill Price:** Pre-cutover GRN `10 @ 100.00`, `6` seeded at `98.00` (`seeded_amount = 588.00`), bill `6 @ 100.00` + 18% intra GST:
+    - `Dr 2150 GRNI` `588.00`, `Dr 5150 PPV` `12.00`, `Dr 1451` `54.00`, `Dr 1452` `54.00` | `Cr 2100 AP` `708.00` *(balanced: `708.00`; clears `2150` by exact seeded amount)*
+12. **`legacy_unposted` Pre-Cutover GRN RTS (`2 @ 100.00`, WAC `100.00` — `3D-2a`):**
+    - `Dr 5600 Inventory Adjustment` `200.00` | `Cr 1300 Inventory` `200.00` *(balanced: `200.00`; never debits `2150`)*
 
 ---
 
@@ -267,8 +299,15 @@ erDiagram
   - `'eligible'` → debits `1451/1452/1453` (`input_cgst_account_id` / `sgst` / `igst` on `fin_tax_rates`, fallback to `account_subtype`).
   - `'ineligible'` (e.g., `Sec 17(5)`) → debits `5650 blocked_itc_expense` (CA review gate for whether inventory/capital-good blocked ITC must capitalize instead).
   - `'not_applicable'` → zero-rated/exempt/non-GST lines (`rate_pct = 0`).
-- **Reverse Charge (`reverse_charge = true`):** Requires `fin_tax_rates.is_reverse_charge_eligible = true` (`422` otherwise); supplier GST not added to `AP` (`2100`), self-assessed to `2341`–`2343` RCM Output Payable (CA review required).
-- **Unsupported / Rejected (`409`/`422`):** Import-of-goods (BoE/customs IGST), SEZ purchase LUT, composition supplier charging tax, TDS/TCS deductions, GST Cess, and positive-rate non-GST/generic tax.
+- **Reverse Charge (`reverse_charge = true`) — Supported vs Unsupported:**
+  - *Supported (only after CA sign-off on `2341`–`2343`, Decision #4/#11):* Domestic **registered-supplier** `Sec 9(3)` notified supply with `fin_tax_rates.is_reverse_charge_eligible = true`, `supply_type IN ('intra_state', 'inter_state')`, and `itc_eligibility = 'eligible'`; supplier GST is excluded from `2100 AP` and self-assessed to `2341`–`2343 RCM Output Payable`.
+  - **Unsupported / Rejected (`409`/`422`):**
+    - `Sec 9(4)` **unregistered-supplier** RCM & `Sec 31(3)(f)` self-invoice numbering (not built in `3D-2b`).
+    - **Import of services** under RCM (foreign currency / PoS outside India).
+    - **Import of goods** (BoE/ICEGATE customs IGST) & **SEZ purchase LUT**.
+    - **Composition supplier** charging tax or RCM (`tax_registration_type = 'composition'`).
+    - **RCM combined with `ineligible` (`Sec 17(5)`) ITC** until CA confirms exact debit routing (`5650` vs capitalization).
+    - **TDS/TCS deductions, GST Cess, GSTR-2B matching, and positive-rate `non_gst`/`generic` tax.**
 
 ---
 
@@ -278,9 +317,11 @@ erDiagram
 - **Void:** Allowed **only** in original fiscal period (`void_date >= posting_date`), zero `amount_paid`, zero active AP notes; otherwise require AP Debit/Credit Note. Internal reversal is **not** statutory GST cancellation.
 - **SoD:** `ap_allow_self_issue_bill = false` default (creator != poster → `403 segregation_of_duties_violation`); single-admin toggle audited like 3B/3C/3D-1.
 - **Functional currency:** Bill `currency` must equal `gl_functional_currency` (`409 currency_mismatch_functional_gl`).
-- **System accounts:** Always resolved via `organization_settings` UUID override first, then unique `account_subtype` — never editable `code` (`verified in code` pattern in `ar/common.py:118`).
-- **Historical AP Control Reconciliation (`GET /api/v1/finance/reconciliation/ap-control?as_of_date=YYYY-MM-DD`):** Mirrors `ar/reconciliation_service.py`: effective-date rule (`posting_date <= as_of_date AND (voided_at IS NULL OR void_date > as_of_date)`), `subledger_balance = bills + debit_notes - credit_notes`, splits GL `2100` into `ap_module_posted` vs `manual_or_other`, returns `variance` and `is_reconciled`.
-- **GRNI Reconciliation (`GET /api/v1/finance/reconciliation/grni-control?as_of_date=YYYY-MM-DD`):** Compares unbilled net received GRN lines (`opening_seeded` + post-cutover) against GL `2150` balance, separating `procurement_ap_posted` vs `manual_or_other`.
+- **System accounts:** Always resolved via `organization_settings` UUID override first, then unique `account_subtype` — never editable `code` (`verified in code` pattern in `ar/common.py:118` and `inventory_gl/posting.py:124`).
+- **System JE immutability:** Extend `assert_journal_mutable_by_generic_endpoint()` (`inventory_gl/posting.py:224`) to also block edit/delete/reversal of `JournalSourceModule.AP` system journals (`ap_bill`, `ap_credit_note`, `ap_debit_note`) through generic `/finance/journals/*` endpoints; corrections happen only via AP void or debit/credit notes.
+- **Supplier Outstanding Balances (`GET /api/v1/finance/suppliers/{supplier_id}/outstanding` & list summary):** Derived as of `as_of_date` (`posted bills + posted debit notes - posted credit notes`, effective-date rule matching AR); `amount_paid` stays `0.00` until **`3D-3`** (payments, allocations, advances, aging, and bank reconciliation are explicitly deferred to `3D-3`).
+- **Historical AP Control Reconciliation (`GET /api/v1/finance/reconciliation/ap-control?as_of_date=YYYY-MM-DD`):** Mirrors `ar/reconciliation_service.py`: effective-date rule (`posting_date <= as_of_date AND (voided_at IS NULL OR void_date > as_of_date)`), `subledger_balance = bills + debit_notes - credit_notes` (credit-normal `2100`), splits GL `2100` into `ap_module_posted` vs `manual_or_other`, returns `variance` and `is_reconciled`.
+- **GRNI Reconciliation (`GET /api/v1/finance/reconciliation/grni-control?as_of_date=YYYY-MM-DD`):** Compares unbilled remaining GRNI on `opening_seeded` lines (at `seeded_qty`/`seeded_unit_cost`) + post-cutover GRNs (at `grn_line.unit_cost`) minus post-cutover RTS and posted GRN-linked bills against GL `2150` balance, separating `procurement_ap_posted` vs `manual_or_other` (and flagging any `opening_seeded` RTS cost delta explicitly).
 
 ---
 
@@ -289,7 +330,8 @@ erDiagram
 - **Proposed Permissions (`AP_3D2_PERMISSIONS`, Organization Admin default only — matching 3C/3D-1 least privilege):**
   - `3D-2a`: `finance:inventory_gl:read`, `finance:inventory_gl:manage` (cutover preview/activation, inventory recon).
   - `3D-2b`: `finance:ap_bills:read`, `finance:ap_bills:create`, `finance:ap_bills:update`, `finance:ap_bills:post`, `finance:ap_bills:void`, `finance:ap_bills:override_match`, `finance:ap_bills:export`, `finance:ap_notes:read`, `finance:ap_notes:create`, `finance:ap_notes:update`, `finance:ap_notes:post`, `finance:ap_notes:void`, `finance:ap_reconciliation:read`.
-- **Backfills:** `backfill_inventory_gl_3d2a.py` and `backfill_ap_3d2b.py` (`--catalog-only`, `--tenant-id`, `--all-orgs`), enforcing `db_target_guard.py`, `set_tenant_context` per org, and reporting COA code collisions cleanly. Never run inside migrations.
+- **Backfills:** `backfill_inventory_gl_3d2a.py` (shipped in `3D-2a`) and `backfill_ap_3d2b.py` (`--catalog-only`, `--tenant-id`, `--all-orgs`), enforcing `db_target_guard.py`, `set_tenant_context` per org, seeding `5650` + CA-approved `2341`–`2343`, and reporting COA code collisions cleanly. Never run inside migrations.
+  - **`3D-2b` Deployment Order:** (1) `alembic upgrade head` (`20261222_0020_ap_bills_matching` as `db_migrator`), (2) `python -m app.scripts.backfill_ap_3d2b --catalog-only`, (3) `python -m app.scripts.backfill_ap_3d2b --all-orgs` *(or `--tenant-id <uuid>`)*.
 - **Extended Global Acyclic Lock Order (extending 3A/3B/3C/3D-1):**
   1. RBAC & PO/supplier visibility pre-checks (plain `SELECT`).
   2. `begin_idempotency(...)` (replay reauthorizes RBAC/SoD).
@@ -316,8 +358,8 @@ erDiagram
 - **`3D-2b` Endpoints (`/api/v1/finance/...`):**
   - `GET/POST /bills`, `GET/PATCH/DELETE /bills/{id}`, `POST /bills/from-grn/{grn_id}`, `POST /bills/{id}/approve-override`, `POST /bills/{id}/post`, `POST /bills/{id}/void`, `GET /bills/export`
   - `GET/POST /ap-notes`, `GET/PATCH/DELETE /ap-notes/{id}`, `POST /ap-notes/{id}/post`, `POST /ap-notes/{id}/void`, `GET /ap-notes/export`
-  - `GET /reconciliation/ap-control?as_of_date=YYYY-MM-DD`, `GET /reconciliation/grni-control?as_of_date=YYYY-MM-DD`
-- **Key Error Codes:** `incomplete_wac_blocked`, `incomplete_wac_exists`, `date_before_inventory_cutover`, `pre_cutover_grn_requires_standalone_bill`, `over_billing_blocked`, `match_tolerance_exceeded`, `duplicate_supplier_invoice`, `currency_mismatch_functional_gl`, `segregation_of_duties_violation`, `period_closed`, `invalid_account_mapping`, `bill_has_active_notes`, `void_outside_original_period`.
+  - `GET /reconciliation/ap-control?as_of_date=YYYY-MM-DD`, `GET /reconciliation/grni-control?as_of_date=YYYY-MM-DD`, `GET /suppliers/{supplier_id}/outstanding?as_of_date=YYYY-MM-DD` *(read-only; `amount_paid` stays `0.00` until `3D-3`)*
+- **Key Error Codes:** `incomplete_wac_blocked`, `incomplete_wac_exists`, `date_before_inventory_cutover`, `inventory_gl_not_enabled_for_grn_bill`, `legacy_unposted_grn_blocked`, `pre_cutover_grn_requires_standalone_bill`, `over_billing_blocked`, `match_tolerance_exceeded`, `duplicate_supplier_invoice`, `unsupported_rcm_scenario`, `currency_mismatch_functional_gl`, `segregation_of_duties_violation`, `period_closed`, `invalid_account_mapping`, `controlled_account_manual_posting_blocked`, `system_journal_immutable`, `bill_has_active_notes`, `void_outside_original_period`, `po_cancelled`.
 - **Frontend (R1/R2 design system, `fetchAllPages` pagination for >100 accounts/suppliers, `BigInt` minor-unit math, tenant-scoped caches, OpenAPI/TS contract tests):**
   - `3D-2a`: Inventory-to-GL cutover card in `/settings/organizations` & `/finance/reconciliation` (Inventory `1300` + In-Transit `1310` tab).
   - `3D-2b`: `/finance/bills`, `/finance/bills/new`, `/finance/bills/[id]` (3-way match table, discrepancy badge, override modal, SoD post/void), `/finance/ap-notes`, `/finance/ap-notes/[id]`, AP & GRNI tabs on `/finance/reconciliation`, and `"Create bill draft"` / billed qty indicator on `/procurement/receipts/[id]` and `/procurement/suppliers/[id]`.
@@ -326,7 +368,7 @@ erDiagram
 
 ## 9. Test Plan
 
-1. **Generic mutating-route commit test (Requirement F — currently missing!):** Add `backend/tests/test_router_commits_generic.py` inspecting every `POST`/`PUT`/`PATCH`/`DELETE` route across the FastAPI app (asserting every router handler calls `session.commit()` or is explicitly allow-listed as read-only/stateless, preventing silent rollback bugs like 3D-1's P0 defect `c2b5d0a`).
+1. **Generic mutating & audit-writing route commit test (`backend/tests/test_router_commits_generic.py`, `verified in code`):** Already shipped in `3D-2a` (walks all `_IncludedRouter` wrappers, 259 routes, empty allow-list). Every new `3D-2b` mutating/export/reconciliation route MUST pass it (no silent rollback defects).
 2. **Unit tests:** Every journal template in §4, PPV after partial consumption, RTS with commercial ≠ WAC, blocked ITC, RCM, Sec 170 rounding, GSTIN/HSN/PoS reuse, 3-way match tolerance, `ap_number_sequences` monotonicity & rollback.
 3. **Live PostgreSQL (`app_runtime`, `NOBYPASSRLS`) & concurrency:** Cross-tenant isolation (`404`/empty), duplicate supplier invoice (`409`), concurrent GRN billing vs RTS race (`[200, 409]`), concurrent duplicate post (`[200, 409]`), forced rollback with zero gapless-number loss, migration `upgrade -> downgrade -> upgrade` (including fail-closed downgrade guards), and backfill 2-pass idempotency.
 4. **Actual FastAPI response contracts & OpenAPI/TS parity:** Match `docs/api/openapi.json` enums, decimal strings, nested DTOs.
@@ -343,9 +385,11 @@ erDiagram
 | **2** | **Yes** | GRNI vs Bill-only inventory | GRNI (`2150`) vs bill-only | **GRNI (`2150`)** — matches existing 3B/3C COA |
 | **3** | **Yes** | Opening-stock & pre-cutover GRN cutover | Require zero `incomplete` WAC & opening `2150` JE vs allow unknown cost as zero | **Fail-closed (`409` if `incomplete` WAC exists); never treat unknown cost as `0.00`** |
 | **4** | **Yes** | Purchase GST / ITC / RCM accounts | Dedicated `2341`–`2343` RCM + `5650` blocked ITC vs reuse `2310`–`2330` / line expense | **Dedicated `5650` & `2341`–`2343`** (CA review required) |
-| **5** | **Yes** | Supplier invoice uniqueness scope | Per `(tenant, supplier, number, fy)` vs `(tenant, supplier, number)` all-time | **Per `(tenant, supplier, number, fiscal_year_id)`** matching GST annual serial rules |
+| **5** | **Yes** | Supplier invoice uniqueness scope | Per `(tenant, supplier, number, fy)` (incl. `NULL` FY draft index) vs `(tenant, supplier, number)` all-time | **Per `(tenant, supplier, number, fiscal_year_id)` + separate `WHERE fiscal_year_id IS NULL` partial unique index** (prevents `NULL != NULL` duplicate drafts) |
 | **6** | **Yes** | Price variance & matching tolerances | Default `0.00%` (strict match + override perm) vs non-zero default | **`0.00%` default**, configurable per org; `overbilling` strictly hard-blocked |
-| **7** | No | In-transit transfer GL account | Separate **`1310 Inventory in Transit`** vs keep in `1300` | **Separate `1310`** + fix `cancel_transfer()` movement type (`TRANSFER_CANCEL_IN`) |
-| **8** | No | `5600 Inventory Adjustment` `is_system` flag | Mark `is_system=true` in `3D-2a` backfill vs leave `false` | **Mark `is_system=true` for new orgs + settings override** |
+| **7** | No *(Resolved in `3D-2a`)* | In-transit transfer GL account | Separate **`1310 Inventory in Transit`** + `TRANSFER_CANCEL_IN` | **Done in `3D-2a` (`20261222_0019`)** |
+| **8** | No *(Resolved in `3D-2a`)* | `5600 Inventory Adjustment` `is_system` flag | Mark `is_system=true` via backfill | **Done in `3D-2a` (`backfill_inventory_gl_3d2a.py`)** |
 | **9** | No | Blocked ITC on inventory/capital goods | Always `5650` expense vs capitalize into `1300`/asset | **Expense `5650` initially**; flag capitalization rule for **CA sign-off** |
 | **10** | No | Bill-to-PO cardinality | Single optional PO per bill vs multi-PO per bill | **Single optional PO per bill** (multiple GRNs allowed from that PO) |
+| **11** | **Yes** | Domestic RCM in `3D-2b` v1 | Include registered `Sec 9(3)` eligible-ITC RCM vs defer ALL RCM until CA sign-off | **Defer unregistered `Sec 9(4)` / import / composition / ineligible-ITC RCM (`422`); gate domestic `Sec 9(3)` eligible-ITC RCM on CA sign-off of `2341`–`2343`** |
+| **12** | No | Manual JE posting to `2100 AP` control | Mirror AR `1200` (allow & surface in `manual_or_other`) vs block like `1300`/`1310`/`2150` | **Mirror AR `1200` (report `manual_or_other`)**; keep `1300`/`1310`/`2150` blocked per `3D-2a` `A7` |
