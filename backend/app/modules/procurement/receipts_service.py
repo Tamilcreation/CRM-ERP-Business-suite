@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
-from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
 from app.core.idempotency import begin_idempotency, complete_idempotency
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.dependencies import TenantPrincipalContext
@@ -19,9 +19,11 @@ from app.modules.inventory.models import (
     InvWarehouse,
     StockMovementType,
     StockReferenceType,
+    WacStatus,
 )
 from app.modules.inventory.stock_service import (
     apply_stock_movement,
+    compute_next_wac_state,
     ensure_and_lock_stock_balances,
 )
 from app.modules.organizations.models import OrganizationSetting
@@ -69,18 +71,26 @@ from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
+async def _get_org_settings_for_share(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+) -> OrganizationSetting | None:
+    stmt = select(OrganizationSetting).where(OrganizationSetting.tenant_id == tenant_id)
+    if session.get_bind().dialect.name == "postgresql":
+        stmt = stmt.with_for_update(read=True)
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
 async def _get_allow_negative_stock_for_share(
     session: AsyncSession,
     *,
     tenant_id: UUID,
 ) -> bool:
-    stmt = select(OrganizationSetting.allow_negative_stock).where(
-        OrganizationSetting.tenant_id == tenant_id
-    )
-    if session.get_bind().dialect.name == "postgresql":
-        stmt = stmt.with_for_update(read=True)
-    val = (await session.execute(stmt)).scalar_one_or_none()
-    return bool(val) if val is not None else False
+    row = await _get_org_settings_for_share(session, tenant_id=tenant_id)
+    if row is None or row.inventory_gl_enabled:
+        return False
+    return bool(row.allow_negative_stock)
 
 
 async def _load_supplier_labels(
@@ -897,7 +907,13 @@ async def post_goods_receipt(
         await require_visible_po(session, principal=principal, po_id=po_id)
         return GoodsReceiptDetailRead.model_validate(replay.body)
 
-    allow_negative_stock = await _get_allow_negative_stock_for_share(session, tenant_id=tenant_id)
+    settings_row = await _get_org_settings_for_share(session, tenant_id=tenant_id)
+    inv_gl_enabled = bool(settings_row.inventory_gl_enabled) if settings_row is not None else False
+    allow_negative_stock = (
+        False
+        if inv_gl_enabled
+        else (bool(settings_row.allow_negative_stock) if settings_row is not None else False)
+    )
     po = await require_visible_po(session, principal=principal, po_id=po_id, for_update=True)
     po_lines = list(
         (
@@ -983,6 +999,85 @@ async def post_goods_receipt(
     )
 
     now = datetime.now(UTC)
+    grn_je_id: UUID | None = None
+    line_value_deltas: dict[UUID, Decimal] = {}
+    if inv_gl_enabled and settings_row is not None:
+        from app.modules.inventory_gl.posting import (
+            ZERO,
+            compute_value_delta,
+            post_grn_receipt_gl,
+            require_inv_gl_preconditions,
+            round2,
+        )
+
+        require_inv_gl_preconditions(
+            settings_row=settings_row, posting_date=grn.received_date, currency=po.currency
+        )
+        # Simulate sequential per-(warehouse, product) balance updates for exact A5 value_delta.
+        sim_state: dict[tuple[UUID, UUID], tuple[Decimal, Decimal | None, str | None, str]] = {
+            k: (b.on_hand_qty, b.wac_unit_cost, b.cost_currency, b.wac_status)
+            for k, b in balances.items()
+        }
+        total_inv_delta = ZERO
+        total_grni_amt = ZERO
+        for grn_line in grn_lines:
+            po_line = po_lines_by_id[grn_line.po_line_id]
+            eff_cost = _compute_po_line_effective_cost(po_line)
+            key = (grn.warehouse_id, grn_line.product_id)
+            old_qty, old_wac, old_curr, old_status = sim_state[key]
+            if old_qty > Decimal("0.0000") and old_status != WacStatus.VALID.value:
+                raise AppError(
+                    f"Cannot post GRN for SKU '{po_line.sku_snapshot}' while WAC is "
+                    f"'{old_status}' and inventory GL posting is active.",
+                    code="incomplete_wac_blocked",
+                    status_code=409,
+                )
+            next_wac, next_curr, next_status, _lc, _lcur = compute_next_wac_state(
+                old_on_hand=old_qty,
+                old_wac=old_wac,
+                old_currency=old_curr,
+                old_status=old_status,
+                movement_type=StockMovementType.RECEIPT,
+                quantity_delta=grn_line.quantity_received,
+                unit_cost=eff_cost,
+                currency=po.currency,
+                warehouse_code=warehouse.code,
+                product_sku=po_line.sku_snapshot,
+            )
+            new_qty = quantize_qty(old_qty + grn_line.quantity_received)
+            if new_qty > Decimal("0.0000") and next_status != WacStatus.VALID.value:
+                raise AppError(
+                    f"GRN would leave SKU '{po_line.sku_snapshot}' with '{next_status}' WAC "
+                    "while inventory GL posting is active.",
+                    code="incomplete_wac_blocked",
+                    status_code=409,
+                )
+            vd = compute_value_delta(
+                qty_before=old_qty,
+                wac_before=old_wac,
+                qty_after=new_qty,
+                wac_after=next_wac,
+            )
+            line_value_deltas[grn_line.id] = vd
+            sim_state[key] = (new_qty, next_wac, next_curr, next_status)
+            total_inv_delta = round2(total_inv_delta + vd)
+            total_grni_amt = round2(total_grni_amt + round2(grn_line.quantity_received * eff_cost))
+
+        grn_je_id = await post_grn_receipt_gl(
+            session,
+            tenant_id=tenant_id,
+            settings_row=settings_row,
+            grn_id=grn.id,
+            grn_number=grn.grn_number,
+            supplier_id=grn.supplier_id,
+            inv_value_delta=total_inv_delta,
+            grni_amount=total_grni_amt,
+            posting_date=grn.received_date,
+            actor_membership_id=principal.membership_id,
+            actor_user_id=principal.user_id,
+            description=f"Goods receipt {grn.grn_number} ({po.po_number})",
+        )
+
     for grn_line in grn_lines:
         po_line = po_lines_by_id[grn_line.po_line_id]
         eff_cost = _compute_po_line_effective_cost(po_line)
@@ -1005,6 +1100,10 @@ async def post_goods_receipt(
             actor_user_id=principal.user_id,
             actor_membership_id=principal.membership_id,
             occurred_at=now,
+            is_post_cutover=inv_gl_enabled,
+            gl_posting_date=grn.received_date if inv_gl_enabled else None,
+            value_delta=line_value_deltas.get(grn_line.id),
+            journal_entry_id=grn_je_id,
         )
         grn_line.ledger_entry_id = ledger.id
         po_line.received_qty = quantize_qty(po_line.received_qty + grn_line.quantity_received)
@@ -1012,6 +1111,7 @@ async def post_goods_receipt(
     grn.status = GoodsReceiptStatus.POSTED.value
     grn.posted_at = now
     grn.posted_by_membership_id = principal.membership_id
+    grn.journal_entry_id = grn_je_id
     grn.version += 1
 
     good_po_lines = [
@@ -1084,7 +1184,13 @@ async def reverse_goods_receipt(
         await require_visible_po(session, principal=principal, po_id=po_id)
         return GoodsReceiptDetailRead.model_validate(replay.body)
 
-    allow_negative_stock = await _get_allow_negative_stock_for_share(session, tenant_id=tenant_id)
+    settings_row = await _get_org_settings_for_share(session, tenant_id=tenant_id)
+    inv_gl_enabled = bool(settings_row.inventory_gl_enabled) if settings_row is not None else False
+    allow_negative_stock = (
+        False
+        if inv_gl_enabled
+        else (bool(settings_row.allow_negative_stock) if settings_row is not None else False)
+    )
     po = await require_visible_po(session, principal=principal, po_id=po_id, for_update=True)
     po_lines = list(
         (
@@ -1202,6 +1308,110 @@ async def reverse_goods_receipt(
     session.add(reversal)
     await session.flush()
 
+    rts_je_id: UUID | None = None
+    rts_gl_posting_date = None
+    rts_value_deltas: dict[UUID, Decimal] = {}
+    if inv_gl_enabled and settings_row is not None:
+        from app.modules.inventory_gl.models import InvGlOpeningGrnLine, OpeningGrnLineStatus
+        from app.modules.inventory_gl.posting import (
+            ZERO,
+            compute_value_delta,
+            org_today,
+            post_grn_rts_gl,
+            require_inv_gl_preconditions,
+            round2,
+        )
+
+        rts_gl_posting_date = org_today(settings_row, now)
+        require_inv_gl_preconditions(
+            settings_row=settings_row, posting_date=rts_gl_posting_date, currency=po.currency
+        )
+        # Load frozen A6 classification for pre-cutover GRN lines (if any).
+        snap_rows = {
+            r.grn_line_id: r
+            for r in (
+                await session.execute(
+                    select(InvGlOpeningGrnLine).where(
+                        InvGlOpeningGrnLine.tenant_id == tenant_id,
+                        InvGlOpeningGrnLine.grn_line_id.in_(
+                            [gl.id for gl, _, _ in return_requests]
+                        ),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        }
+        sim_state = {
+            k: (b.on_hand_qty, b.wac_unit_cost, b.cost_currency, b.wac_status)
+            for k, b in balances.items()
+        }
+        total_inv_cr = ZERO
+        total_grni_dr = ZERO
+        total_legacy_adj_dr = ZERO
+        for grn_line, _po_line, qty_ret in return_requests:
+            key = (grn.warehouse_id, grn_line.product_id)
+            old_qty, old_wac, old_curr, old_status = sim_state[key]
+            if old_status != WacStatus.VALID.value or old_wac is None:
+                raise AppError(
+                    f"Cannot reverse GRN line for SKU '{grn_line.sku_snapshot}' while WAC is "
+                    f"'{old_status}' and inventory GL posting is active.",
+                    code="incomplete_wac_blocked",
+                    status_code=409,
+                )
+            new_qty = quantize_qty(old_qty - qty_ret)
+            if new_qty < balances[key].reserved_qty:
+                available = quantize_qty(old_qty - balances[key].reserved_qty)
+                raise ConflictError(
+                    f"Insufficient available stock for SKU '{grn_line.sku_snapshot}' in warehouse "
+                    f"'{warehouse.code}': available {available}, requested {qty_ret}."
+                )
+            next_wac, next_curr, next_status, _lc, _lcur = compute_next_wac_state(
+                old_on_hand=old_qty,
+                old_wac=old_wac,
+                old_currency=old_curr,
+                old_status=old_status,
+                movement_type=StockMovementType.RETURN_TO_SUPPLIER,
+                quantity_delta=-qty_ret,
+                unit_cost=None,
+                currency=None,
+                warehouse_code=warehouse.code,
+                product_sku=grn_line.sku_snapshot,
+            )
+            vd = compute_value_delta(
+                qty_before=old_qty,
+                wac_before=old_wac,
+                qty_after=new_qty,
+                wac_after=next_wac,
+            )
+            rts_value_deltas[grn_line.id] = vd
+            sim_state[key] = (new_qty, next_wac, next_curr, next_status)
+            total_inv_cr = round2(total_inv_cr + (-vd))
+
+            snap = snap_rows.get(grn_line.id)
+            comm_amt = round2(qty_ret * grn_line.unit_cost)
+            if snap is not None and snap.status == OpeningGrnLineStatus.LEGACY_UNPOSTED.value:
+                total_legacy_adj_dr = round2(total_legacy_adj_dr + comm_amt)
+            else:
+                total_grni_dr = round2(total_grni_dr + comm_amt)
+
+        rts_je_id = await post_grn_rts_gl(
+            session,
+            tenant_id=tenant_id,
+            settings_row=settings_row,
+            reversal_id=reversal.id,
+            reversal_number=reversal.reversal_number,
+            supplier_id=grn.supplier_id,
+            inv_credit_amount=total_inv_cr,
+            grni_debit_amount=total_grni_dr,
+            legacy_adj_debit_amount=total_legacy_adj_dr,
+            posting_date=rts_gl_posting_date,
+            actor_membership_id=principal.membership_id,
+            actor_user_id=principal.user_id,
+            description=f"RTS {reversal.reversal_number} against {grn.grn_number}",
+        )
+        reversal.journal_entry_id = rts_je_id
+
     for idx, (grn_line, po_line, qty_ret) in enumerate(return_requests, 1):
         ledger = await apply_stock_movement(
             session,
@@ -1221,6 +1431,10 @@ async def reverse_goods_receipt(
             actor_user_id=principal.user_id,
             actor_membership_id=principal.membership_id,
             occurred_at=now,
+            is_post_cutover=inv_gl_enabled,
+            gl_posting_date=rts_gl_posting_date,
+            value_delta=rts_value_deltas.get(grn_line.id),
+            journal_entry_id=rts_je_id,
         )
         rev_line = ProcGoodsReceiptReversalLine(
             tenant_id=tenant_id,

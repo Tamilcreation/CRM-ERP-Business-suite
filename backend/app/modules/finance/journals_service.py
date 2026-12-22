@@ -419,6 +419,15 @@ async def create_journal_entry(
         functional_currency=currency,
         for_share=True,
     )
+    from app.modules.inventory_gl.posting import assert_no_manual_posting_to_controlled_accounts
+
+    await assert_no_manual_posting_to_controlled_accounts(
+        session,
+        tenant_id=tenant_id,
+        settings_row=settings_row,
+        account_ids=[ln.account_id for ln in payload.lines],
+        source_module=payload.entry_kind,
+    )
 
     entry_number = await allocate_finance_document_number(
         session,
@@ -551,6 +560,19 @@ async def update_journal_entry(
             code="journal_not_draft",
             status_code=409,
         )
+    from app.modules.inventory_gl.posting import assert_journal_mutable_by_generic_endpoint
+
+    assert_journal_mutable_by_generic_endpoint(entry)
+    if "lines" in fields_set and payload.lines is not None:
+        from app.modules.inventory_gl.posting import assert_no_manual_posting_to_controlled_accounts
+
+        await assert_no_manual_posting_to_controlled_accounts(
+            session,
+            tenant_id=tenant_id,
+            settings_row=settings_row,
+            account_ids=[ln.account_id for ln in payload.lines],
+            source_module=entry.source_module,
+        )
     if entry.version != payload.expected_version:
         raise ConflictError("Journal entry was modified concurrently. Reload and retry.")
 
@@ -661,6 +683,9 @@ async def delete_journal_entry(
             code="journal_not_draft",
             status_code=409,
         )
+    from app.modules.inventory_gl.posting import assert_journal_mutable_by_generic_endpoint
+
+    assert_journal_mutable_by_generic_endpoint(entry)
     if entry.version != expected_version:
         raise ConflictError("Journal entry was modified concurrently. Reload and retry.")
 

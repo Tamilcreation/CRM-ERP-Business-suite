@@ -29,6 +29,7 @@ __all__ = [
     "MAX_INV_UNIT_COST",
     "MAX_LINES_PER_TRANSFER",
     "get_allow_negative_stock",
+    "get_org_settings_for_share",
     "normalize_currency_or_422",
     "quantize_cost",
     "quantize_qty",
@@ -69,19 +70,32 @@ def normalize_currency_or_422(value: str) -> str:
     return normalized
 
 
+async def get_org_settings_for_share(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    for_share: bool = True,
+) -> OrganizationSetting | None:
+    """Load OrganizationSetting row locked FOR SHARE before reading inventory_gl_enabled (A2)."""
+    stmt = select(OrganizationSetting).where(OrganizationSetting.tenant_id == tenant_id)
+    if for_share and session.get_bind().dialect.name == "postgresql":
+        stmt = stmt.with_for_update(read=True)
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
 async def get_allow_negative_stock(
     session: AsyncSession,
     *,
     tenant_id: UUID,
     for_share: bool = True,
 ) -> tuple[bool, str]:
-    """Load `(allow_negative_stock, default_currency)` from organization_settings."""
-    stmt = select(OrganizationSetting).where(OrganizationSetting.tenant_id == tenant_id)
-    if for_share and session.get_bind().dialect.name == "postgresql":
-        stmt = stmt.with_for_update(read=True)
-    row = (await session.execute(stmt)).scalar_one_or_none()
+    """Load `(allow_negative_stock, default_currency)` from organization_settings (A2, A4)."""
+    row = await get_org_settings_for_share(session, tenant_id=tenant_id, for_share=for_share)
     if row is None:
         return False, "USD"
+    # A4: While inventory GL is enabled, negative stock is unconditionally forbidden.
+    if row.inventory_gl_enabled:
+        return False, row.default_currency
     return bool(row.allow_negative_stock), row.default_currency
 
 

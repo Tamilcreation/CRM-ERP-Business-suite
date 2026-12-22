@@ -233,6 +233,16 @@ async def post_journal_entry(
         override_reason=payload.closed_period_override_reason,
     )
 
+    from app.modules.inventory_gl.posting import assert_no_manual_posting_to_controlled_accounts
+
+    await assert_no_manual_posting_to_controlled_accounts(
+        session,
+        tenant_id=tenant_id,
+        settings_row=settings_row,
+        account_ids=pre_account_ids,
+        source_module=entry.source_module,
+    )
+
     lines = list(
         (
             await session.execute(
@@ -407,6 +417,10 @@ async def reverse_journal_entry(
             code="cannot_reverse_reversal",
             status_code=409,
         )
+
+    from app.modules.inventory_gl.posting import assert_journal_mutable_by_generic_endpoint
+
+    assert_journal_mutable_by_generic_endpoint(orig)
 
     override_reason = check_period_postable(
         rev_period,

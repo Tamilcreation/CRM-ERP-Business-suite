@@ -1,7 +1,7 @@
 """Service layer for stock balances, append-only stock ledger, adjustments, and CSV export."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
 from app.core.idempotency import begin_idempotency, complete_idempotency
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.dependencies import TenantPrincipalContext
@@ -19,7 +19,7 @@ from app.modules.authentication.rate_limit import _enforce_redis_window_limit
 from app.modules.crm.common import escape_like_pattern
 from app.modules.inventory.common import (
     EXPORT_MAX_ROWS,
-    get_allow_negative_stock,
+    get_org_settings_for_share,
     normalize_currency_or_422,
     quantize_cost,
     quantize_qty,
@@ -223,6 +223,11 @@ async def apply_stock_movement(
     actor_user_id: UUID | None = None,
     actor_membership_id: UUID | None = None,
     occurred_at: datetime | None = None,
+    ledger_id: UUID | None = None,
+    is_post_cutover: bool = False,
+    gl_posting_date: date | None = None,
+    value_delta: Decimal | None = None,
+    journal_entry_id: UUID | None = None,
 ) -> InvStockLedger:
     """Update a locked balance row, compute WAC, and append one immutable stock ledger row."""
     delta_q = quantize_qty(quantity_delta)
@@ -262,6 +267,7 @@ async def apply_stock_movement(
     balance.version += 1
 
     ledger = InvStockLedger(
+        id=ledger_id or uuid.uuid4(),
         tenant_id=tenant_id,
         warehouse_id=warehouse.id,
         product_id=product.id,
@@ -278,6 +284,10 @@ async def apply_stock_movement(
         occurred_at=ts,
         created_at=ts,
         created_by=actor_user_id,
+        is_post_cutover=is_post_cutover,
+        gl_posting_date=gl_posting_date,
+        value_delta=value_delta,
+        journal_entry_id=journal_entry_id,
     )
     session.add(ledger)
     await session.flush()
@@ -497,9 +507,14 @@ async def create_stock_adjustment(
     if replay is not None:
         return StockAdjustmentResult.model_validate(replay.body)
 
-    allow_negative, default_currency = await get_allow_negative_stock(
-        session, tenant_id=tenant_id, for_share=True
+    settings_row = await get_org_settings_for_share(session, tenant_id=tenant_id, for_share=True)
+    inv_gl_enabled = bool(settings_row.inventory_gl_enabled) if settings_row is not None else False
+    allow_negative = (
+        False
+        if inv_gl_enabled
+        else (bool(settings_row.allow_negative_stock) if settings_row is not None else False)
     )
+    default_currency = settings_row.default_currency if settings_row is not None else "USD"
     wh = await get_warehouse(
         session, tenant_id=tenant_id, warehouse_id=payload.warehouse_id, for_share=True
     )
@@ -530,9 +545,119 @@ async def create_stock_adjustment(
         if movement == StockMovementType.OPENING_BALANCE
         else StockReferenceType.ADJUSTMENT
     )
+
+    eff_unit_cost = payload.unit_cost
+    eff_currency = currency
+    gl_je_id: UUID | None = None
+    gl_posting_date: date | None = None
+    gl_value_delta: Decimal | None = None
+    pre_ledger_id = uuid.uuid4()
+
+    if inv_gl_enabled and settings_row is not None:
+        from app.modules.inventory_gl.posting import (
+            compute_value_delta,
+            org_today,
+            post_stock_adjustment_gl,
+            require_inv_gl_preconditions,
+        )
+
+        gl_posting_date = org_today(settings_row)
+        # Validate outbound/inbound WAC before allowing post-cutover stock mutation
+        if balance.on_hand_qty > Decimal("0.0000") and balance.wac_status != WacStatus.VALID.value:
+            raise AppError(
+                f"Cannot adjust SKU '{prod.sku}' in warehouse '{wh.code}' while WAC is "
+                f"'{balance.wac_status}' and inventory GL posting is active.",
+                code="incomplete_wac_blocked",
+                status_code=409,
+            )
+        if delta < Decimal("0.0000") and eff_unit_cost is None:
+            eff_unit_cost = balance.wac_unit_cost
+            eff_currency = balance.cost_currency
+        elif delta > Decimal("0.0000") and eff_unit_cost is None:
+            if movement == StockMovementType.OPENING_BALANCE:
+                raise AppError(
+                    "Opening balance requires unit_cost while inventory GL posting is active.",
+                    code="incomplete_wac_blocked",
+                    status_code=409,
+                )
+            if balance.wac_status == WacStatus.VALID.value and balance.wac_unit_cost is not None:
+                eff_unit_cost = balance.wac_unit_cost
+                eff_currency = balance.cost_currency
+            else:
+                raise AppError(
+                    f"Inbound adjustment for SKU '{prod.sku}' requires unit_cost while "
+                    "inventory GL posting is active.",
+                    code="incomplete_wac_blocked",
+                    status_code=409,
+                )
+
+        func_curr = require_inv_gl_preconditions(
+            settings_row=settings_row, posting_date=gl_posting_date, currency=eff_currency
+        )
+        eff_currency = func_curr
+
+        if delta < Decimal("0.0000") and not allow_negative:
+            new_on_hand_check = quantize_qty(balance.on_hand_qty + delta)
+            if new_on_hand_check < balance.reserved_qty:
+                available = quantize_qty(balance.on_hand_qty - balance.reserved_qty)
+                requested = quantize_qty(-delta)
+                raise ConflictError(
+                    f"Insufficient available stock for SKU '{prod.sku}' in warehouse "
+                    f"'{wh.code}': available {available}, requested {requested}."
+                )
+
+        next_wac, _nc, next_status, _lc, _lcur = compute_next_wac_state(
+            old_on_hand=balance.on_hand_qty,
+            old_wac=balance.wac_unit_cost,
+            old_currency=balance.cost_currency,
+            old_status=balance.wac_status,
+            movement_type=movement,
+            quantity_delta=delta,
+            unit_cost=eff_unit_cost,
+            currency=eff_currency,
+            warehouse_code=wh.code,
+            product_sku=prod.sku,
+        )
+        new_on_hand = quantize_qty(balance.on_hand_qty + delta)
+        if new_on_hand > Decimal("0.0000") and next_status != WacStatus.VALID.value:
+            raise AppError(
+                f"Adjustment would leave SKU '{prod.sku}' with '{next_status}' WAC while "
+                "inventory GL posting is active.",
+                code="incomplete_wac_blocked",
+                status_code=409,
+            )
+        gl_value_delta = compute_value_delta(
+            qty_before=balance.on_hand_qty,
+            wac_before=balance.wac_unit_cost,
+            qty_after=new_on_hand,
+            wac_after=next_wac,
+        )
+
     ref_number = await allocate_inventory_document_number(
         session, tenant_id=tenant_id, doc_type=InvSequenceDocType.ADJUSTMENT
     )
+
+    if (
+        inv_gl_enabled
+        and settings_row is not None
+        and gl_value_delta is not None
+        and gl_posting_date is not None
+    ):
+        from app.modules.inventory_gl.posting import post_stock_adjustment_gl
+
+        gl_je_id = await post_stock_adjustment_gl(
+            session,
+            tenant_id=tenant_id,
+            settings_row=settings_row,
+            ledger_id=pre_ledger_id,
+            reference_number=ref_number,
+            movement_type=movement,
+            value_delta=gl_value_delta,
+            posting_date=gl_posting_date,
+            actor_membership_id=principal.membership_id,
+            actor_user_id=principal.user_id,
+            description=f"{movement.value} {prod.sku} ({wh.code}): {payload.reason or ref_number}",
+        )
 
     ledger = await apply_stock_movement(
         session,
@@ -543,14 +668,19 @@ async def create_stock_adjustment(
         movement_type=movement,
         quantity_delta=delta,
         allow_negative_stock=allow_negative,
-        unit_cost=payload.unit_cost,
-        currency=currency,
+        unit_cost=eff_unit_cost,
+        currency=eff_currency,
         reference_type=ref_type,
         reference_id=None,
         reference_number=ref_number,
         reason=payload.reason,
         actor_user_id=principal.user_id,
         actor_membership_id=principal.membership_id,
+        ledger_id=pre_ledger_id,
+        is_post_cutover=inv_gl_enabled,
+        gl_posting_date=gl_posting_date,
+        value_delta=gl_value_delta,
+        journal_entry_id=gl_je_id,
     )
 
     result = StockAdjustmentResult(
