@@ -78,6 +78,10 @@ if (-not (Test-Path $EnvFile)) {
     Write-Host "Created .env.demo (credentials are NOT printed to console)."
 }
 
+if ($ImageTag) {
+    $env:DEMO_IMAGE_TAG = $ImageTag
+}
+
 $composeArgs = @("-p", "bs-demo", "-f", $ComposeFile, "--env-file", $EnvFile)
 if ($WithWorker)  { $composeArgs += @("--profile", "worker") }
 if ($WithProxy)   { $composeArgs += @("--profile", "proxy") }
@@ -115,6 +119,26 @@ for ($i = 0; $i -lt 45; $i++) {
 }
 if (-not $ready) {
     throw "Backend readiness did not return HTTP 200 within 90s. Check: docker compose -p bs-demo -f docker-compose.demo.yml --env-file .env.demo logs bootstrap backend"
+}
+
+Write-Host "Waiting for frontend readiness (http://127.0.0.1:13000/api/health and container healthcheck)..."
+$feReady = $false
+for ($i = 0; $i -lt 30; $i++) {
+    try {
+        $resp = Invoke-WebRequest -Uri "http://127.0.0.1:13000/api/health" -UseBasicParsing -TimeoutSec 3
+        $feId = (& docker compose @composeArgs ps -q frontend 2>$null | Select-Object -First 1)
+        $feHealth = if ($feId) { (& docker inspect --format '{{.State.Health.Status}}' $feId 2>$null | Select-Object -First 1).Trim() } else { "" }
+        if ($resp.StatusCode -eq 200 -and $feHealth -eq "healthy") {
+            $feReady = $true
+            break
+        }
+    } catch {
+        # keep waiting
+    }
+    Start-Sleep -Seconds 2
+}
+if (-not $feReady) {
+    throw "Frontend did not become healthy with HTTP 200 on /api/health within 60s. Check: docker compose -p bs-demo -f docker-compose.demo.yml --env-file .env.demo logs frontend"
 }
 
 Write-Host ""
