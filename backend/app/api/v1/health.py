@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.core.database import check_database_connectivity, check_tenant_discovery_connectivity
 from app.core.redis import check_redis_connectivity
 from app.modules.rbac.service import (
+    check_ap_permission_catalog,
     check_ar_permission_catalog,
     check_finance_permission_catalog,
     check_inventory_permission_catalog,
@@ -61,6 +62,9 @@ async def readiness_check(response: Response) -> HealthResponse:
     ar_catalog_ok, ar_catalog_detail = (
         await check_ar_permission_catalog() if db_ok else (False, "Database unavailable.")
     )
+    ap_catalog_ok, ap_catalog_detail = (
+        await check_ap_permission_catalog() if db_ok else (False, "Database unavailable.")
+    )
     discovery_ok, discovery_configured, discovery_reachable, discovery_detail = (
         await check_tenant_discovery_connectivity()
     )
@@ -73,6 +77,7 @@ async def readiness_check(response: Response) -> HealthResponse:
         and procurement_catalog_ok
         and finance_catalog_ok
         and ar_catalog_ok
+        and ap_catalog_ok
         and (discovery_ok or settings.DEBUG)
     )
     if not all_ready:
@@ -115,6 +120,10 @@ async def readiness_check(response: Response) -> HealthResponse:
             "ar_permissions": HealthCheckComponent(
                 status="ok" if ar_catalog_ok else "unavailable",
                 detail=ar_catalog_detail,
+            ),
+            "ap_permissions": HealthCheckComponent(
+                status="ok" if ap_catalog_ok else "unavailable",
+                detail=ap_catalog_detail,
             ),
             "tenant_discovery": HealthCheckComponent(
                 status="ok" if discovery_ok else "unavailable",

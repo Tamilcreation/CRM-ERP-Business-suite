@@ -998,6 +998,109 @@ INVENTORY_GL_3D2A_PERMISSION_CODES = frozenset(
     spec.code for spec in INVENTORY_GL_3D2A_PERMISSIONS
 )
 
+# Phase 3D-2b Accounts Payable, Supplier Bills, 3-Way Match & Notes (Organization Admin only).
+AP_3D2B_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "finance:ap_bills:read",
+        "finance",
+        "ap_bills",
+        "read",
+        "View supplier bills, matching details, and supplier outstanding balances.",
+    ),
+    PermissionSpec(
+        "finance:ap_bills:create",
+        "finance",
+        "ap_bills",
+        "create",
+        "Create draft supplier bills (standalone, PO-linked, or from goods receipts).",
+    ),
+    PermissionSpec(
+        "finance:ap_bills:update",
+        "finance",
+        "ap_bills",
+        "update",
+        "Edit or delete draft supplier bills.",
+    ),
+    PermissionSpec(
+        "finance:ap_bills:post",
+        "finance",
+        "ap_bills",
+        "post",
+        "Post supplier bills to the general ledger and allocate bill numbers.",
+    ),
+    PermissionSpec(
+        "finance:ap_bills:void",
+        "finance",
+        "ap_bills",
+        "void",
+        "Void posted supplier bills within the original fiscal period.",
+    ),
+    PermissionSpec(
+        "finance:ap_bills:override_match",
+        "finance",
+        "ap_bills",
+        "override_match",
+        "Approve three-way match price-variance overrides with audited justification.",
+    ),
+    PermissionSpec(
+        "finance:ap_bills:export",
+        "finance",
+        "ap_bills",
+        "export",
+        "Export supplier bills as formula-safe CSV.",
+    ),
+    PermissionSpec(
+        "finance:ap_notes:read",
+        "finance",
+        "ap_notes",
+        "read",
+        "View supplier AP debit and credit notes.",
+    ),
+    PermissionSpec(
+        "finance:ap_notes:create",
+        "finance",
+        "ap_notes",
+        "create",
+        "Create draft supplier AP debit and credit notes.",
+    ),
+    PermissionSpec(
+        "finance:ap_notes:update",
+        "finance",
+        "ap_notes",
+        "update",
+        "Edit or delete draft supplier AP debit and credit notes.",
+    ),
+    PermissionSpec(
+        "finance:ap_notes:post",
+        "finance",
+        "ap_notes",
+        "post",
+        "Post supplier AP debit and credit notes to the general ledger.",
+    ),
+    PermissionSpec(
+        "finance:ap_notes:void",
+        "finance",
+        "ap_notes",
+        "void",
+        "Void posted supplier AP debit and credit notes within the original fiscal period.",
+    ),
+    PermissionSpec(
+        "finance:ap_notes:export",
+        "finance",
+        "ap_notes",
+        "export",
+        "Export supplier AP debit and credit notes as formula-safe CSV.",
+    ),
+    PermissionSpec(
+        "finance:ap_reconciliation:read",
+        "finance",
+        "ap_reconciliation",
+        "read",
+        "View historical AP control (2100) and GRNI (2150) reconciliations.",
+    ),
+)
+AP_3D2B_PERMISSION_CODES = frozenset(spec.code for spec in AP_3D2B_PERMISSIONS)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
@@ -1010,6 +1113,7 @@ ALL_PERMISSIONS = (
     + FINANCE_3C_PERMISSIONS
     + AR_3D1_PERMISSIONS
     + INVENTORY_GL_3D2A_PERMISSIONS
+    + AP_3D2B_PERMISSIONS
 )
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
