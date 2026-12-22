@@ -56,6 +56,8 @@ async def _bootstrap_org(
     async with factory.begin() as db:
         if is_target_guard_required():
             await verify_async_connection_target(await db.connection(), role_kind="runtime")
+        org_id = uuid.uuid4()
+        await set_tenant_context(db, org_id)
         u = User(
             id=uuid.uuid4(),
             email=f"{slug_prefix}-{uuid.uuid4().hex[:6]}@live.local",
@@ -64,14 +66,13 @@ async def _bootstrap_org(
             is_email_verified=True,
         )
         org = Organization(
-            id=uuid.uuid4(),
+            id=org_id,
             name=f"Live {slug_prefix}",
             slug=f"{slug_prefix}-{uuid.uuid4().hex[:8]}",
             status="active",
         )
         db.add_all([u, org])
         await db.flush()
-        await set_tenant_context(db, org.id)
         settings = OrganizationSetting(
             tenant_id=org.id,
             default_currency=currency,

@@ -164,7 +164,7 @@ async def test_postgresql_roles_extensions_and_alembic_ownership() -> None:
             alembic_rev = (
                 await conn.execute(text("SELECT version_num FROM alembic_version"))
             ).scalar_one()
-            assert alembic_rev == "20261220_0018"
+            assert alembic_rev == "20261222_0019"
     finally:
         await engine.dispose()
         await dispose_database_engine()
