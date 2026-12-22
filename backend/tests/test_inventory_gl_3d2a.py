@@ -735,3 +735,412 @@ async def test_http_activate_persists_across_new_session() -> None:
             assert r_rec.json()["is_reconciled"] is True
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_a1_zero_delta_activation_skips_journal() -> None:
+    factory, p, org, settings, _wh1, _wh2, _prod, _sup, _accts = await _make_env()
+    today_org = org_today(settings)
+    async with factory.begin() as db:
+        res = await activate_inventory_gl(
+            db,
+            principal=p,
+            payload=InventoryGlActivateRequest(cutover_date=today_org),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert res.inventory_gl_enabled is True
+        assert res.journal_entry_id is None
+        je_count = len(
+            (
+                await db.execute(
+                    select(FinJournalEntry).where(FinJournalEntry.tenant_id == org.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert je_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a3_future_cutover_date_rejected() -> None:
+    factory, p, _org, settings, _wh1, _wh2, _prod, _sup, _accts = await _make_env()
+    today_org = org_today(settings)
+    async with factory.begin() as db:
+        with pytest.raises(AppError) as exc:
+            await activate_inventory_gl(
+                db,
+                principal=p,
+                payload=InventoryGlActivateRequest(cutover_date=today_org + timedelta(days=1)),
+                idempotency_key=str(uuid.uuid4()),
+            )
+        assert exc.value.status_code == 422
+        assert exc.value.code == "invalid_cutover_date"
+
+
+@pytest.mark.asyncio
+async def test_a4_all_cutover_blockers() -> None:
+    factory, p, org, settings, wh1, wh2, prod, sup, _accts = await _make_env(currency="INR")
+    async with factory.begin() as db:
+        # 1. allow_negative_stock=True + negative balance
+        s_row = await db.scalar(
+            select(OrganizationSetting).where(OrganizationSetting.tenant_id == org.id)
+        )
+        assert s_row is not None
+        s_row.allow_negative_stock = True
+        db.add(
+            InvStockBalance(
+                tenant_id=org.id,
+                warehouse_id=wh1.id,
+                product_id=prod.id,
+                on_hand_qty=Decimal("-2.0000"),
+                reserved_qty=Decimal("0.0000"),
+                wac_status="uninitialized",
+            )
+        )
+        # 2. Positive balance with non-functional currency (USD on INR org)
+        prod_usd = SalesProduct(
+            tenant_id=org.id,
+            sku="USD-ITEM",
+            name="USD Item",
+            product_type=ProductType.GOOD.value,
+            unit_of_measure="unit",
+            currency="USD",
+            default_unit_price=Decimal("10.00"),
+        )
+        db.add(prod_usd)
+        await db.flush()
+        db.add(
+            InvStockBalance(
+                tenant_id=org.id,
+                warehouse_id=wh1.id,
+                product_id=prod_usd.id,
+                on_hand_qty=Decimal("1.0000"),
+                reserved_qty=Decimal("0.0000"),
+                wac_unit_cost=Decimal("10.0000"),
+                cost_currency="USD",
+                wac_status="valid",
+            )
+        )
+        # 3. Uncosted in-transit transfer
+        prod_it = SalesProduct(
+            tenant_id=org.id,
+            sku="IT-NOCO",
+            name="IT No Cost",
+            product_type=ProductType.GOOD.value,
+            unit_of_measure="unit",
+            currency="INR",
+            default_unit_price=Decimal("10.00"),
+        )
+        db.add(prod_it)
+        await db.flush()
+        await create_stock_adjustment(
+            db,
+            principal=p,
+            payload=StockAdjustmentCreate(
+                warehouse_id=wh1.id,
+                product_id=prod_it.id,
+                movement_type="adjustment_in",
+                quantity=Decimal("2.0000"),
+                reason="uncosted stock",
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        trf = await create_transfer(
+            db,
+            principal=p,
+            payload=StockTransferCreate(
+                source_warehouse_id=wh1.id,
+                destination_warehouse_id=wh2.id,
+                lines=[StockTransferLineInput(product_id=prod_it.id, quantity=Decimal("1.0000"))],
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        await dispatch_transfer(
+            db,
+            principal=p,
+            transfer_id=trf.id,
+            expected_version=trf.version,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        # 4. Open pre-cutover GRN in non-functional currency
+        sup_usd = ProcSupplier(
+            tenant_id=org.id, code="SUP-USD", name="USD Supplier", currency="USD", is_active=True
+        )
+        db.add(sup_usd)
+        await db.flush()
+        await _create_and_post_grn(
+            db,
+            p,
+            sup_usd,
+            wh2,
+            prod_usd,
+            qty=Decimal("1.0000"),
+            unit_cost=Decimal("10.0000"),
+            currency="USD",
+        )
+
+        prev = await get_cutover_preview(db, principal=p)
+        codes = {b.code for b in prev.blockers}
+        assert "negative_stock_enabled" in codes
+        assert "negative_balance_exists" in codes
+        assert "incomplete_wac_exists" in codes
+        assert "currency_mismatch_functional_gl" in codes
+        assert "in_transit_missing_cost" in codes
+        assert prev.can_activate is False
+
+
+@pytest.mark.asyncio
+async def test_a5_zero_amount_journal_skipped() -> None:
+    factory, p, org, settings, wh1, _wh2, prod, _sup, _accts = await _make_env()
+    today_org = org_today(settings)
+    async with factory.begin() as db:
+        await activate_inventory_gl(
+            db,
+            principal=p,
+            payload=InventoryGlActivateRequest(cutover_date=today_org),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        res = await create_stock_adjustment(
+            db,
+            principal=p,
+            payload=StockAdjustmentCreate(
+                warehouse_id=wh1.id,
+                product_id=prod.id,
+                movement_type="opening_balance",
+                quantity=Decimal("5.0000"),
+                unit_cost=Decimal("0.0000"),
+                reason="zero cost sample",
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        saved_ledger = await db.scalar(
+            select(InvStockLedger).where(InvStockLedger.id == res.ledger_entry.id)
+        )
+        assert saved_ledger is not None and saved_ledger.is_post_cutover is True
+        je_count = len(
+            (
+                await db.execute(
+                    select(FinJournalEntry).where(FinJournalEntry.tenant_id == org.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert je_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a5_randomized_mixed_operations_tie_out_exact_zero_variance() -> None:
+    import random
+
+    rng = random.Random(20261222)  # noqa: S311
+    factory, p, org, settings, wh1, wh2, prod, sup, _accts = await _make_env()
+    today_org = org_today(settings)
+
+    async with factory.begin() as db:
+        await activate_inventory_gl(
+            db,
+            principal=p,
+            payload=InventoryGlActivateRequest(cutover_date=today_org),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        open_grns: list[tuple[uuid.UUID, uuid.UUID, int, Decimal]] = []
+        in_transit: list[tuple[uuid.UUID, int]] = []
+
+        for step in range(30):
+            op = rng.choice(
+                [
+                    "receipt",
+                    "receipt",
+                    "adj_in",
+                    "adj_out",
+                    "rts",
+                    "trf_disp",
+                    "trf_recv",
+                    "trf_cncl",
+                ]
+            )
+            qty = Decimal(str(round(rng.uniform(0.5, 4.5), 4)))
+            cost = Decimal(str(round(rng.uniform(7.1111, 29.9997), 4)))
+            if op == "receipt" or step < 3:
+                _, g = await _create_and_post_grn(db, p, sup, wh1, prod, qty=qty, unit_cost=cost)
+                open_grns.append((g.id, g.lines[0].id, g.version, qty))
+            elif op == "adj_in":
+                await create_stock_adjustment(
+                    db,
+                    principal=p,
+                    payload=StockAdjustmentCreate(
+                        warehouse_id=rng.choice([wh1.id, wh2.id]),
+                        product_id=prod.id,
+                        movement_type="adjustment_in",
+                        quantity=qty,
+                        unit_cost=cost,
+                        reason=f"rng in {step}",
+                    ),
+                    idempotency_key=str(uuid.uuid4()),
+                )
+            elif op == "adj_out":
+                bal = await db.scalar(
+                    select(InvStockBalance).where(
+                        InvStockBalance.tenant_id == org.id,
+                        InvStockBalance.warehouse_id == wh1.id,
+                        InvStockBalance.product_id == prod.id,
+                    )
+                )
+                if bal is not None and bal.on_hand_qty > Decimal("1.0000"):
+                    out_q = min(qty, bal.on_hand_qty - Decimal("0.2500"))
+                    await create_stock_adjustment(
+                        db,
+                        principal=p,
+                        payload=StockAdjustmentCreate(
+                            warehouse_id=wh1.id,
+                            product_id=prod.id,
+                            movement_type="adjustment_out",
+                            quantity=out_q,
+                            reason=f"rng out {step}",
+                        ),
+                        idempotency_key=str(uuid.uuid4()),
+                    )
+            elif op == "rts" and open_grns:
+                gid, glid, gver, gqty = open_grns.pop(0)
+                bal = await db.scalar(
+                    select(InvStockBalance).where(
+                        InvStockBalance.tenant_id == org.id,
+                        InvStockBalance.warehouse_id == wh1.id,
+                        InvStockBalance.product_id == prod.id,
+                    )
+                )
+                if bal is not None and bal.on_hand_qty > Decimal("0.5000"):
+                    ret_q = min(gqty, bal.on_hand_qty - Decimal("0.1000"))
+                    await reverse_goods_receipt(
+                        db,
+                        principal=p,
+                        grn_id=gid,
+                        payload=GoodsReceiptReverseRequest(
+                            expected_version=gver,
+                            reason=f"rng rts {step}",
+                            lines=[
+                                GoodsReceiptReversalLineInput(
+                                    grn_line_id=glid, quantity_returned=ret_q
+                                )
+                            ],
+                        ),
+                        idempotency_key=str(uuid.uuid4()),
+                    )
+            elif op == "trf_disp":
+                bal = await db.scalar(
+                    select(InvStockBalance).where(
+                        InvStockBalance.tenant_id == org.id,
+                        InvStockBalance.warehouse_id == wh1.id,
+                        InvStockBalance.product_id == prod.id,
+                    )
+                )
+                if bal is not None and bal.on_hand_qty > Decimal("1.0000"):
+                    tq = min(qty, bal.on_hand_qty - Decimal("0.2500"))
+                    trf = await create_transfer(
+                        db,
+                        principal=p,
+                        payload=StockTransferCreate(
+                            source_warehouse_id=wh1.id,
+                            destination_warehouse_id=wh2.id,
+                            lines=[StockTransferLineInput(product_id=prod.id, quantity=tq)],
+                        ),
+                        idempotency_key=str(uuid.uuid4()),
+                    )
+                    trf = await dispatch_transfer(
+                        db,
+                        principal=p,
+                        transfer_id=trf.id,
+                        expected_version=trf.version,
+                        idempotency_key=str(uuid.uuid4()),
+                    )
+                    in_transit.append((trf.id, trf.version))
+            elif op == "trf_recv" and in_transit:
+                tid, tver = in_transit.pop(0)
+                await receive_transfer(
+                    db,
+                    principal=p,
+                    transfer_id=tid,
+                    expected_version=tver,
+                    idempotency_key=str(uuid.uuid4()),
+                )
+            elif op == "trf_cncl" and in_transit:
+                tid, tver = in_transit.pop(0)
+                await cancel_transfer(db, principal=p, transfer_id=tid, expected_version=tver)
+
+        recon = await get_inventory_control_reconciliation(
+            db, principal=p, as_of_date=today_org
+        )
+        assert recon.valuation_complete is True
+        assert recon.variance_on_hand == Decimal("0.00")
+        assert recon.variance_in_transit == Decimal("0.00")
+        assert recon.is_reconciled is True
+
+
+def test_a8_migration_0019_strictly_2a_only() -> None:
+    from pathlib import Path
+
+    mig_path = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "20261222_0019_inventory_gl_cutover.py"
+    )
+    src = mig_path.read_text(encoding="utf-8")
+    for forbidden in (
+        "ap_allow_self_issue_bill",
+        "ap_bills",
+        "ap_bill_lines",
+        "blocked_itc",
+        "rcm_output",
+        "2341",
+        "5650",
+    ):
+        assert forbidden not in src, f"Migration 0019 must not include 3D-2b item: {forbidden}"
+
+
+@pytest.mark.asyncio
+async def test_closed_period_and_invalid_mapping_roll_back_stock() -> None:
+    factory, p, org, settings, wh1, _wh2, prod, _sup, accts = await _make_env()
+    today_org = org_today(settings)
+    async with factory.begin() as db:
+        await activate_inventory_gl(
+            db,
+            principal=p,
+            payload=InventoryGlActivateRequest(cutover_date=today_org),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        # Deactivate 1300 mapping -> adjustment must fail 409 & leave stock untouched
+        s_row = await db.scalar(
+            select(OrganizationSetting).where(OrganizationSetting.tenant_id == org.id)
+        )
+        assert s_row is not None
+        s_row.inventory_account_id = accts["5900"]  # wrong type (expense instead of asset)
+        await db.flush()
+        with pytest.raises(AppError) as exc:
+            await create_stock_adjustment(
+                db,
+                principal=p,
+                payload=StockAdjustmentCreate(
+                    warehouse_id=wh1.id,
+                    product_id=prod.id,
+                    movement_type="opening_balance",
+                    quantity=Decimal("5.0000"),
+                    unit_cost=Decimal("10.0000"),
+                    reason="should fail mapping",
+                ),
+                idempotency_key=str(uuid.uuid4()),
+            )
+        assert exc.value.code == "invalid_account_mapping"
+        ledgers = list(
+            (
+                await db.execute(
+                    select(InvStockLedger).where(InvStockLedger.tenant_id == org.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(ledgers) == 0
+

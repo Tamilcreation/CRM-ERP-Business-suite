@@ -100,3 +100,20 @@ def test_every_mutating_route_commits_or_is_allowlisted() -> None:
         "Mutating HTTP routes missing explicit session.commit() in endpoint or direct service:\n"
         + "\n".join(f"  - {item}" for item in missing)
     )
+
+
+def test_detector_flags_route_without_commit() -> None:
+    """Prove the AST guard fails when a mutating route omits session.commit()."""
+
+    async def _uncommitted_handler(session: object) -> dict[str, bool]:
+        _ = session
+        return {"ok": True}
+
+    assert _endpoint_or_direct_services_commit(_uncommitted_handler) is False
+
+    async def _committed_handler(session: object) -> dict[str, bool]:
+        await session.commit()  # type: ignore[attr-defined]
+        return {"ok": True}
+
+    assert _endpoint_or_direct_services_commit(_committed_handler) is True
+
