@@ -4,6 +4,7 @@ export type StockMovementType =
   | "adjustment_out"
   | "transfer_out"
   | "transfer_in"
+  | "transfer_cancel_in"
   | "reservation_hold"
   | "reservation_release"
   | "fulfillment_out";

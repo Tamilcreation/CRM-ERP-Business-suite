@@ -314,10 +314,10 @@ const NAVIGATION_SECTIONS: NavSection[] = [
         requiredPermission: "finance:notes:read",
       },
       {
-        label: "AR Reconciliation",
+        label: "Reconciliation",
         href: "/finance/reconciliation",
         icon: GitCompareArrows,
-        requiredPermission: "finance:reconciliation:read",
+        requiredAnyPermissions: ["finance:reconciliation:read", "finance:inventory_gl:read"],
       },
     ],
   },

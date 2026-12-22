@@ -1,6 +1,8 @@
 "use client";
 
 import { CheckCircle2, Download, AlertTriangle } from "lucide-react";
+import { InventoryControlPanel } from "@/components/finance/inventory-control-panel";
+import { INVENTORY_GL_READ } from "@/services/inventory-gl";
 import { useState } from "react";
 
 import { AR_PERMS, ArFeedback } from "@/components/finance/ar-helpers";
@@ -24,6 +26,16 @@ function todayIso(): string {
 }
 
 export default function ArReconciliationPage() {
+  const { hasPermission, context } = useAuth();
+  return <FinanceRouteGuard anyPermissions={[AR_PERMS.RECONCILIATION_READ, INVENTORY_GL_READ]} title="Control reconciliation">
+    <div className="space-y-6">
+      {hasPermission(AR_PERMS.RECONCILIATION_READ) && <ArControlPanel key={context?.active_organization?.id} />}
+      <InventoryControlPanel />
+    </div>
+  </FinanceRouteGuard>;
+}
+
+function ArControlPanel() {
   const { hasPermission } = useAuth();
   const canExport = hasPermission(AR_PERMS.INVOICES_EXPORT);
   const [asOfDate, setAsOfDate] = useState(todayIso());

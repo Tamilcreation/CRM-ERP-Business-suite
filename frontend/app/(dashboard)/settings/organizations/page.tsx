@@ -23,6 +23,7 @@ import { ConfirmDialog } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FINANCE_MONTH_OPTIONS } from "@/components/finance/finance-helpers";
+import { InventoryGlCutoverCard } from "@/components/finance/inventory-gl-cutover";
 import { TaxGstPolicyCard } from "@/components/finance/tax-gst-policy-card";
 import { AUTH_QUERY_KEY, useAuth } from "@/hooks/use-auth";
 import {
@@ -868,6 +869,8 @@ export default function OrganizationsSettingsPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      <InventoryGlCutoverCard />
 
       {canManageOrgSettings && orgSettingsQuery.data ? (
         <TaxGstPolicyCard

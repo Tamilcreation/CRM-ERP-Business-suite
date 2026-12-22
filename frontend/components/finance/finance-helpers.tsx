@@ -202,6 +202,12 @@ export function formatFinanceErrorMessage(
   error: unknown,
   fallback: string
 ): string {
+  if (error instanceof ApiClientError && error.code === "controlled_account_manual_posting_blocked") {
+    return "Inventory GL controls accounts 1300, 1310 and 2150. Manual posting and reversal are blocked; use the originating inventory or procurement workflow.";
+  }
+  if (error instanceof ApiClientError && error.code === "system_journal_immutable") {
+    return "This system journal is immutable. Use the originating inventory or procurement workflow.";
+  }
   if (isFinanceSoDError(error)) {
     return "Segregation of Duties: You cannot post a journal entry you created unless allow_self_posting_journal is enabled in Organization Settings.";
   }

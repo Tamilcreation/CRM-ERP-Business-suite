@@ -109,9 +109,13 @@ describe("Finance 3C OpenAPI <-> TypeScript AST & real-payload contracts", () =>
   const tsFields = collectInterfaceFields([
     path.resolve(__dirname, "../types/finance.ts"),
     path.resolve(__dirname, "../types/api.ts"),
+    path.resolve(__dirname, "../types/inventory-gl.ts"),
   ]);
 
   const expectedEndpoints: Array<[string, string]> = [
+    ["/api/v1/finance/inventory-gl/cutover-preview", "get"],
+    ["/api/v1/finance/inventory-gl/activate", "post"],
+    ["/api/v1/finance/reconciliation/inventory-control", "get"],
     ["/api/v1/finance/settings", "get"],
     ["/api/v1/finance/initialize", "post"],
     ["/api/v1/finance/accounts", "get"],
@@ -141,7 +145,7 @@ describe("Finance 3C OpenAPI <-> TypeScript AST & real-payload contracts", () =>
     ["/api/v1/finance/reports/balance-sheet", "get"],
   ];
 
-  it("verifies all 27 Finance 3C endpoints exist in docs/api/openapi.json", () => {
+  it("verifies all Finance 3C and Inventory GL endpoints exist in docs/api/openapi.json", () => {
     for (const [apiPath, method] of expectedEndpoints) {
       const pathObj = doc.paths[apiPath];
       expect(pathObj).toBeDefined();
@@ -159,6 +163,15 @@ describe("Finance 3C OpenAPI <-> TypeScript AST & real-payload contracts", () =>
   });
 
   const schemaPairs: Array<[string, string]> = [
+    ["CutoverBlockerRead", "CutoverBlockerRead"],
+    ["IncompleteBalanceItemRead", "IncompleteBalanceItemRead"],
+    ["InventoryGlCutoverPreviewRead", "InventoryGlCutoverPreviewRead"],
+    ["InventoryGlActivateResultRead", "InventoryGlActivateResultRead"],
+    ["InventoryControlReconciliationRead", "InventoryControlReconciliationRead"],
+    ["OpeningGrnLineInput", "OpeningGrnLineInput"],
+    ["PreCutoverGrnLineRead", "PreCutoverGrnLineRead"],
+    ["AccountBalanceDeltaRead", "AccountBalanceDeltaRead"],
+    ["InventoryGlActivateRequest", "InventoryGlActivateRequest"],
     ["FinanceSettingsRead", "FinanceSettingsRead"],
     ["FinanceInitializePayload", "FinanceInitializeRequest"],
     ["FinanceInitializeResponse", "FinanceInitializeResponse"],

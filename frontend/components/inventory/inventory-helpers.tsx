@@ -34,6 +34,7 @@ export const INVENTORY_MOVEMENT_LABELS: Record<string, string> = {
   adjustment_in: "Adjustment In",
   adjustment_out: "Adjustment Out",
   transfer_out: "Transfer Out",
+  transfer_cancel_in: "Transfer Cancellation In",
   transfer_in: "Transfer In",
   reservation_hold: "Reservation Hold",
   reservation_release: "Reservation Release",
