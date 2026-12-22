@@ -192,10 +192,44 @@ class OrganizationSetting(
             name="fk_org_settings_tenant_ppv_acct",
             ondelete="RESTRICT",
         ),
+        CheckConstraint(
+            "ap_price_variance_tolerance_pct >= 0 AND ap_price_variance_tolerance_pct <= 100",
+            name="org_settings_ap_price_var_tol_range",
+        ),
         ForeignKeyConstraint(
             ["tenant_id", "opening_balance_equity_account_id"],
             ["fin_accounts.tenant_id", "fin_accounts.id"],
             name="fk_org_settings_tenant_obe_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "ap_control_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_ap_ctrl_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "blocked_itc_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_blocked_itc_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "rcm_output_cgst_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_rcm_cgst_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "rcm_output_sgst_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_rcm_sgst_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "rcm_output_igst_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_rcm_igst_acct",
             ondelete="RESTRICT",
         ),
     )
@@ -293,6 +327,26 @@ class OrganizationSetting(
         Uuid(as_uuid=True), nullable=True
     )
     opening_balance_equity_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    # Phase 3D-2b AP & Purchase GST settings (deferred from 0019 per A8)
+    ap_allow_self_issue_bill: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ap_price_variance_tolerance_pct: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("0.00")
+    )
+    ap_control_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    blocked_itc_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    rcm_output_cgst_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    rcm_output_sgst_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    rcm_output_igst_account_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), nullable=True
     )
 

@@ -724,6 +724,10 @@ class ProcGoodsReceiptLine(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
         ),
         CheckConstraint("unit_cost >= 0 AND unit_cost <= 9999999.9999", name="unit_cost_range"),
         CheckConstraint("length(currency) = 3 AND currency = upper(currency)", name="currency_iso"),
+        CheckConstraint(
+            "grni_credit_amount IS NULL OR grni_credit_amount >= 0",
+            name="grni_credit_amount_nn",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -746,6 +750,8 @@ class ProcGoodsReceiptLine(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     ledger_entry_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    # Phase 3D-2b / approved 3D-2a prerequisite: persisted GRNI credit at post-cutover receipt.
+    grni_credit_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
 
 
 class ProcGoodsReceiptReversal(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
@@ -883,6 +889,26 @@ class ProcGoodsReceiptReversalLine(Base, UUIDPrimaryKeyMixin, TenantScopedMixin)
             "valuation_unit_cost IS NULL OR valuation_currency IS NOT NULL",
             name="valuation_cost_currency",
         ),
+        CheckConstraint(
+            "return_attribution IS NULL OR "
+            "return_attribution IN ('auto', 'unseeded', 'opening_seeded', 'already_billed')",
+            name="return_attribution_valid",
+        ),
+        CheckConstraint(
+            "(grni_qty_reversed IS NULL AND legacy_qty_reversed IS NULL "
+            "AND billed_qty_returned IS NULL AND grni_debit_amount IS NULL "
+            "AND billed_grni_debit_amount IS NULL AND legacy_adj_debit_amount IS NULL) OR "
+            "(grni_qty_reversed IS NOT NULL AND legacy_qty_reversed IS NOT NULL "
+            "AND billed_qty_returned IS NOT NULL AND grni_debit_amount IS NOT NULL "
+            "AND billed_grni_debit_amount IS NOT NULL AND legacy_adj_debit_amount IS NOT NULL "
+            "AND grni_qty_reversed >= 0 AND legacy_qty_reversed >= 0 "
+            "AND billed_qty_returned >= 0 AND grni_debit_amount >= 0 "
+            "AND billed_grni_debit_amount >= 0 AND legacy_adj_debit_amount >= 0 "
+            "AND billed_grni_debit_amount <= grni_debit_amount "
+            "AND grni_qty_reversed + legacy_qty_reversed + billed_qty_returned = "
+            "quantity_returned)",
+            name="grni_alloc_consistent",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -902,3 +928,11 @@ class ProcGoodsReceiptReversalLine(Base, UUIDPrimaryKeyMixin, TenantScopedMixin)
     valuation_unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     valuation_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     ledger_entry_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    # Phase 3D-2b / approved 3D-2a prerequisite: persisted RTS allocation on INSERT (append-only).
+    return_attribution: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    grni_qty_reversed: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    legacy_qty_reversed: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    billed_qty_returned: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    grni_debit_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    billed_grni_debit_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    legacy_adj_debit_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
