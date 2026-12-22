@@ -274,3 +274,253 @@ async def test_live_rls_immutable_snapshots_race_and_backfill() -> None:
             assert by_code["5600"].is_system is True
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "op_name,ordering",
+    [
+        ("grn_post", "activate_first"),
+        ("grn_post", "op_first"),
+        ("rts", "activate_first"),
+        ("rts", "op_first"),
+        ("transfer_dispatch", "activate_first"),
+        ("transfer_dispatch", "op_first"),
+        ("transfer_receive", "activate_first"),
+        ("transfer_receive", "op_first"),
+        ("transfer_cancel", "activate_first"),
+        ("transfer_cancel", "op_first"),
+    ],
+)
+async def test_live_a2_activation_races_both_orderings(op_name: str, ordering: str) -> None:
+    """Deterministic A2 live races: FOR UPDATE (activate) vs FOR SHARE (each stock path)."""
+    from app.modules.inventory.models import InvWarehouse
+    from app.modules.inventory.schemas import StockTransferCreate, StockTransferLineInput
+    from app.modules.inventory.transfers_service import (
+        cancel_transfer,
+        create_transfer,
+        dispatch_transfer,
+        receive_transfer,
+    )
+    from app.modules.procurement.models import ProcSupplier
+    from app.modules.procurement.orders_service import (
+        approve_purchase_order,
+        create_purchase_order,
+    )
+    from app.modules.procurement.receipts_service import (
+        create_goods_receipt,
+        post_goods_receipt,
+        reverse_goods_receipt,
+    )
+    from app.modules.procurement.schemas import (
+        GoodsReceiptCreate,
+        GoodsReceiptLineInput,
+        GoodsReceiptReversalLineInput,
+        GoodsReceiptReverseRequest,
+        ProcurementVersionActionRequest,
+        PurchaseOrderCreate,
+        PurchaseOrderLineInput,
+    )
+
+    url = get_settings().sqlalchemy_database_url
+    engine = create_async_engine(url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        org_id, p, settings, wh1, prod = await _bootstrap_org(
+            factory, slug_prefix=f"race-{op_name[:3]}"
+        )
+        today_org = org_today(settings)
+
+        async with factory.begin() as db:
+            await set_tenant_context(db, org_id)
+            s_row = await db.scalar(
+                select(OrganizationSetting).where(OrganizationSetting.tenant_id == org_id)
+            )
+            assert s_row is not None
+            s_row.allow_self_approval_procurement = True
+            wh2 = InvWarehouse(tenant_id=org_id, code="DST", name="Dest", is_default=False)
+            sup = ProcSupplier(
+                tenant_id=org_id, code="SUPR", name="Race Sup", currency="INR", is_active=True
+            )
+            db.add_all([wh2, sup])
+            await db.flush()
+
+            # Pre-seed stock & docs needed for each operation
+            po = await create_purchase_order(
+                db,
+                principal=p,
+                payload=PurchaseOrderCreate(
+                    supplier_id=sup.id,
+                    warehouse_id=wh1.id,
+                    currency="INR",
+                    lines=[
+                        PurchaseOrderLineInput(
+                            product_id=prod.id,
+                            quantity=Decimal("10.0000"),
+                            unit_cost=Decimal("20.0000"),
+                            discount_pct=Decimal("0"),
+                        )
+                    ],
+                ),
+                idempotency_key=str(uuid.uuid4()),
+            )
+            po = await approve_purchase_order(
+                db,
+                principal=p,
+                po_id=po.id,
+                payload=ProcurementVersionActionRequest(expected_version=po.version),
+                idempotency_key=str(uuid.uuid4()),
+            )
+            grn_draft = await create_goods_receipt(
+                db,
+                principal=p,
+                payload=GoodsReceiptCreate(
+                    purchase_order_id=po.id,
+                    received_date=today_org,
+                    lines=[
+                        GoodsReceiptLineInput(
+                            po_line_id=po.lines[0].id, quantity_received=Decimal("5.0000")
+                        )
+                    ],
+                ),
+                idempotency_key=str(uuid.uuid4()),
+            )
+
+            posted_grn_id = None
+            posted_grn_ver = 0
+            posted_grn_line_id = None
+            if op_name in ("rts", "transfer_dispatch", "transfer_receive", "transfer_cancel"):
+                posted_grn = await post_goods_receipt(
+                    db,
+                    principal=p,
+                    grn_id=grn_draft.id,
+                    payload=ProcurementVersionActionRequest(expected_version=grn_draft.version),
+                    idempotency_key=str(uuid.uuid4()),
+                )
+                posted_grn_id = posted_grn.id
+                posted_grn_ver = posted_grn.version
+                posted_grn_line_id = posted_grn.lines[0].id
+
+            trf_id = None
+            trf_ver = 0
+            if op_name in ("transfer_dispatch", "transfer_receive", "transfer_cancel"):
+                trf = await create_transfer(
+                    db,
+                    principal=p,
+                    payload=StockTransferCreate(
+                        source_warehouse_id=wh1.id,
+                        destination_warehouse_id=wh2.id,
+                        lines=[StockTransferLineInput(product_id=prod.id, quantity=Decimal("2"))],
+                    ),
+                    idempotency_key=str(uuid.uuid4()),
+                )
+                if op_name in ("transfer_receive", "transfer_cancel"):
+                    trf = await dispatch_transfer(
+                        db,
+                        principal=p,
+                        transfer_id=trf.id,
+                        expected_version=trf.version,
+                        idempotency_key=str(uuid.uuid4()),
+                    )
+                trf_id = trf.id
+                trf_ver = trf.version
+
+        first_entered = asyncio.Event()
+
+        async def _run_activate() -> None:
+            if ordering == "op_first":
+                await first_entered.wait()
+                await asyncio.sleep(0.05)
+            async with factory.begin() as db:
+                await set_tenant_context(db, org_id)
+                if ordering == "activate_first":
+                    await db.execute(
+                        select(OrganizationSetting.id)
+                        .where(OrganizationSetting.tenant_id == org_id)
+                        .with_for_update()
+                    )
+                    first_entered.set()
+                    await asyncio.sleep(0.1)
+                await activate_inventory_gl(
+                    db,
+                    principal=p,
+                    payload=InventoryGlActivateRequest(cutover_date=today_org),
+                    idempotency_key=str(uuid.uuid4()),
+                )
+
+        async def _run_op() -> None:
+            if ordering == "activate_first":
+                await first_entered.wait()
+                await asyncio.sleep(0.05)
+            async with factory.begin() as db:
+                await set_tenant_context(db, org_id)
+                if ordering == "op_first":
+                    await db.execute(
+                        select(OrganizationSetting.id)
+                        .where(OrganizationSetting.tenant_id == org_id)
+                        .with_for_update(read=True)
+                    )
+                    first_entered.set()
+                    await asyncio.sleep(0.1)
+                if op_name == "grn_post":
+                    await post_goods_receipt(
+                        db,
+                        principal=p,
+                        grn_id=grn_draft.id,
+                        payload=ProcurementVersionActionRequest(expected_version=grn_draft.version),
+                        idempotency_key=str(uuid.uuid4()),
+                    )
+                elif op_name == "rts":
+                    assert posted_grn_id is not None and posted_grn_line_id is not None
+                    await reverse_goods_receipt(
+                        db,
+                        principal=p,
+                        grn_id=posted_grn_id,
+                        payload=GoodsReceiptReverseRequest(
+                            expected_version=posted_grn_ver,
+                            reason="race rts",
+                            lines=[
+                                GoodsReceiptReversalLineInput(
+                                    grn_line_id=posted_grn_line_id,
+                                    quantity_returned=Decimal("1.0000"),
+                                )
+                            ],
+                        ),
+                        idempotency_key=str(uuid.uuid4()),
+                    )
+                elif op_name == "transfer_dispatch":
+                    assert trf_id is not None
+                    await dispatch_transfer(
+                        db,
+                        principal=p,
+                        transfer_id=trf_id,
+                        expected_version=trf_ver,
+                        idempotency_key=str(uuid.uuid4()),
+                    )
+                elif op_name == "transfer_receive":
+                    assert trf_id is not None
+                    await receive_transfer(
+                        db,
+                        principal=p,
+                        transfer_id=trf_id,
+                        expected_version=trf_ver,
+                        idempotency_key=str(uuid.uuid4()),
+                    )
+                elif op_name == "transfer_cancel":
+                    assert trf_id is not None
+                    await cancel_transfer(
+                        db, principal=p, transfer_id=trf_id, expected_version=trf_ver
+                    )
+
+        await asyncio.gather(_run_activate(), _run_op())
+
+        async with factory.begin() as db:
+            await set_tenant_context(db, org_id)
+            recon = await get_inventory_control_reconciliation(
+                db, principal=p, as_of_date=today_org
+            )
+            assert recon.variance_on_hand == Decimal("0.00")
+            assert recon.variance_in_transit == Decimal("0.00")
+            assert recon.is_reconciled is True
+    finally:
+        await engine.dispose()
