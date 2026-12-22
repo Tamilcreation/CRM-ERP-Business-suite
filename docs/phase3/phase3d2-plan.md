@@ -1,6 +1,28 @@
 # Phase 3 — Sub-Phase 3D-2 Implementation Plan: AP, Supplier Bills, 3-Way Matching & Procurement/Inventory-to-GL Integration
 
-> **Status:** **`3D-2a` backend DONE** at `36f1e77` (with Amendments **A1–A9** & Additional Safeguards below). **Frontend and live QA DONE** at `d3fbd20` ([CI run 51120478930](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51120478930), all three jobs passed; [Phase 3D-2a Live QA Report](../qa/phase3d2a-live-qa-report.md), committed at `8f9520f` / [CI run 51126708587](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51126708587)). **`3D-2b` PLAN FINALIZED — AWAITING APPROVAL FOR BACKEND IMPLEMENTATION (Decisions 4, 5, 6, 9, 10 + 11–12 below).** **`3D-3` is NOT started.** Requires qualified CA review and completion of Delivery/COGS before real business adoption.
+> **Status:** **`3D-2a` backend DONE** at `36f1e77` (with Amendments **A1–A9** & Additional Safeguards below). **Frontend and live QA DONE** at `d3fbd20` ([CI run 51120478930](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51120478930), all three jobs passed; [Phase 3D-2a Live QA Report](../qa/phase3d2a-live-qa-report.md), committed at `8f9520f` / [CI run 51126708587](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51126708587)). **`3D-2b` BACKEND ONLY APPROVED** (with **Decisions #4–#12**, **Mandatory Amendments B1–B10**, and **Approved `3D-2a` GRNI/RTS Prerequisite Correction — Option 1** below). **Frontend, live browser QA, payments, Delivery/COGS, and `3D-3` are NOT started.** Requires qualified CA review and completion of Delivery/COGS before real business adoption.
+>
+> **Approved `3D-2b` Decisions & Mandatory Amendments B1–B10 (22 December 2026):**
+> - **#4 / #9 / #11:** Dedicated `5650 blocked_itc_expense` (expense treatment for supported scenarios only; inventory/capitalization requires CA review). `2341`–`2343` reserved in COA template/backfill, **NO RCM posting in this release** — reject all RCM requests explicitly (`422 unsupported_rcm_scenario`).
+> - **#5 / B2:** Separate supplier invoice identity FY (`supplier_invoice_fy_code`, `NOT NULL`, derived from `organization_settings.fiscal_year_start_month` + `supplier_invoice_date`) from GL posting `fiscal_year_id` (derived from `posting_date`). Normalize via `upper(collapse_ws(btrim(raw)))`. Unique partial index on `(tenant_id, supplier_id, normalized_supplier_invoice_number, supplier_invoice_fy_code) WHERE status <> 'void' AND deleted_at IS NULL` prevents `NULL != NULL` draft duplicates including concurrent drafts, updates, and cross-period posting. Equivalent rule on `ap_credit_debit_notes`.
+> - **#6 / B7:** Price variance tolerance defaults to `0.00%`; permission-gated audited override (`finance:ap_bills:override_match`); overbilling cannot be overridden. Compare **effective tax-exclusive unit price after discounts** (not raw unit price); handle zero-cost PO lines without division by zero; invalidate mismatch approval on relevant draft changes.
+> - **#10:** One optional PO per bill; multiple posted GRNs allowed from that PO.
+> - **#12:** Manual `2100 AP` control journals allowed (mirroring AR `1200`), separated under `manual_or_other` in AP reconciliation. `1300`/`1310`/`2150` remain blocked per `3D-2a` `A7`.
+> - **B1 (Buyer-Perspective AP Note Semantics):** Supplier Bill **increases** `2100 AP` (`Cr 2100`). **AP Debit Note (`debit_note`, `DNAP-`)** **decreases** `2100 AP` (`Dr 2100`). **AP Credit Note (`credit_note`, `CNAP-`)** **increases** `2100 AP` (`Cr 2100`). Historical subledger balance = `posted_bills + posted_credit_notes - posted_debit_notes`. Both directions and voids use exact stored amounts and agree across bill, note, GL journal, and reconciliation.
+> - **B3 / B4 & Approved `3D-2a` GRNI/RTS Prerequisite Correction (Option 1):**
+>   - Additive nullable columns in `20261222_0020_ap_bills_matching` (`proc_goods_receipt_lines.grni_credit_amount`, `proc_goods_receipt_reversal_lines.{grni_qty_reversed, legacy_qty_reversed, billed_qty_returned, grni_debit_amount, legacy_adj_debit_amount}`), populated on `INSERT` (never `UPDATE`, preserving append-only privileges). Inactive Inventory GL orgs remain unchanged.
+>   - Deterministic fallback (`return_attribution='auto'`): allocate RTS to **unseeded (`legacy_unposted`) qty first** (`Dr 5600`), then **`opening_seeded` qty** (`Dr 2150` at frozen `seeded_amount`/`seeded_unit_cost`), then **`already_billed` qty** (`Dr 2150`, awaiting linked AP Debit Note settlement — never treated as unseeded stock). Explicit `return_attribution` (`auto | unseeded | opening_seeded | already_billed`) also supported.
+>   - Cumulative rounded allocation across **both** partial billing and partial returns clears exact recorded `grni_credit_amount` / `seeded_amount` (e.g., `3.3333 + 3.3333 + 3.3334 = 10.0000`). Voids reverse exact **stored** amounts without recalculating.
+>   - Historical GRNs/RTS lacking metadata reconcile reconstructed amounts against actual posted journals; unexplained residuals halt unsafe billing/settlement (`409 historical_grni_reconciliation_mismatch`) without rewriting append-only rows or auto-posting corrective journals.
+> - **B5:** Distinguish returned billed quantities (`billed_qty_returned`) from pending supplier-credit settlement (`SUM(billed_qty_returned) - SUM(posted debit_note_line.quantity)`); prevent duplicate settlement of `grn_reversal_line_id` and over-crediting. Price-only notes never restore billable stock.
+> - **B6:** Standalone bills covering pre-cutover/legacy goods require explicit classification (`standalone_classification` + audited justification); never debit controlled `1300`/`1310`/`2150` accounts.
+> - **B8:** Extend `assert_journal_mutable_by_generic_endpoint()` to `JournalSourceModule.AP` (`ap_bill`, `ap_credit_note`, `ap_debit_note`). Exact RBAC, SoD (`ap_allow_self_issue_bill=false`), fiscal-period checks, immutability, RLS, and idempotency on all endpoints.
+> - **B9:** Add `ap_permissions` check to `/api/v1/health/ready`. Deployment order: `alembic upgrade head` → `backfill_ap_3d2b --catalog-only` → `backfill_ap_3d2b --all-orgs` (or `--tenant-id <uuid>`). Report COA collisions without overwriting.
+> - **B10:** Verify every DB and discovery connection target **before** opening a connection; never fall back to dev config.
+> - **`3D-2b` Deployment Order:**
+>   1. `alembic upgrade head` (applies `20261222_0020_ap_bills_matching` as `db_migrator`)
+>   2. `python -m app.scripts.backfill_ap_3d2b --catalog-only` (upserts `AP_3D2B_PERMISSIONS`)
+>   3. `python -m app.scripts.backfill_ap_3d2b --all-orgs` *(or `--tenant-id <uuid>`)* (grants Admin permissions, creates `5650` and reserved `2341`–`2343`, reports collisions)
 >
 > **Approved Decisions (22 December 2026):**
 > - **Split `3D-2a` / `3D-2b`** (Decisions 4, 5, 6, 9, 10 deferred to `3D-2b`).
@@ -188,10 +210,11 @@ All new tenant-scoped tables follow [Tenant-Safe Schema Pattern](../tenant-safe-
 2. **`ap_bills`:**
    - Internal `bill_number VARCHAR(20) NULL` (`NULL` while `draft`, allocated **LAST at `/post`** inside the same tx; unique partial index `(tenant_id, bill_number) WHERE bill_number IS NOT NULL`).
    - `supplier_invoice_number VARCHAR(64) NOT NULL` (trimmed, non-empty `CHECK (btrim(supplier_invoice_number) <> '')`) + `supplier_invoice_date DATE NOT NULL` + `posting_date DATE NOT NULL` + `due_date DATE NOT NULL` (`>= supplier_invoice_date`).
-   - **Duplicate supplier invoice detection (fixes PostgreSQL `NULL != NULL` gap for drafts!):** Resolve `fiscal_year_id` eagerly on draft create/update whenever a fiscal year covers `supplier_invoice_date` (fallback `posting_date`), **and** enforce **two** partial unique indexes (plus catch `IntegrityError` -> `409 duplicate_supplier_invoice`):
-     - `uq_ap_bills_dup_supplier_inv_fy`: `(tenant_id, supplier_id, lower(btrim(supplier_invoice_number)), fiscal_year_id) WHERE fiscal_year_id IS NOT NULL AND status <> 'void' AND deleted_at IS NULL`
-     - `uq_ap_bills_dup_supplier_inv_draft_nofy`: `(tenant_id, supplier_id, lower(btrim(supplier_invoice_number))) WHERE fiscal_year_id IS NULL AND status <> 'void' AND deleted_at IS NULL`
-     - On `/post`, `fiscal_year_id` is mandatory and resolved from `posting_date` (checking `supplier_invoice_date`'s FY for duplicate detection too so cross-FY posting cannot bypass uniqueness!). Any collision with an existing non-void posted/draft bill returns `409 duplicate_supplier_invoice`.
+   - **Duplicate supplier invoice detection (B2 — separate identity FY from GL posting FY, zero `NULL != NULL` gap):**
+     - `normalized_supplier_invoice_number VARCHAR(64) NOT NULL` = `upper(collapse_ws(btrim(supplier_invoice_number)))` (`CHECK` enforced).
+     - `supplier_invoice_fy_code VARCHAR(16) NOT NULL` derived deterministically from `organization_settings.fiscal_year_start_month` + `supplier_invoice_date` (e.g., `FY2026-27` or `FY2026`), independent of GL posting `fiscal_year_id` (and independent of whether a `fin_fiscal_years` row is open yet!). `supplier_invoice_fy_id UUID NULL` FK stored alongside when a matching `fin_fiscal_years` row exists.
+     - Single partial unique index `uq_ap_bills_dup_supplier_inv_fy`: `(tenant_id, supplier_id, normalized_supplier_invoice_number, supplier_invoice_fy_code) WHERE status <> 'void' AND deleted_at IS NULL` (catches concurrent drafts, draft updates, and cross-period posting atomically; `IntegrityError` → `409 duplicate_supplier_invoice`).
+     - Equivalent `normalized_supplier_note_number` + `supplier_note_fy_code` + partial unique index `uq_ap_cd_notes_dup_supplier_note_fy` on `ap_credit_debit_notes`.
    - Links: `supplier_id`, `purchase_order_id NULL`, `branch_id NULL`, `fiscal_year_id NULL`, `fiscal_period_id NULL`, `journal_entry_id NULL`, `reversal_journal_entry_id NULL`.
    - Status: `'draft' | 'pending_approval' | 'posted' | 'void'` (`CHECK` constrained; immutable trigger `prevent_ap_bill_mutation` mirrors 3D-1 `prevent_ar_invoice_mutation`).
    - Tax/GST: `currency CHAR(3)`, `supply_type` (`'intra_state' | 'inter_state' | 'non_gst'`), `price_mode` (`'exclusive' | 'inclusive'`), `reverse_charge BOOLEAN`, `place_of_supply_state_code`, `place_of_supply_rule`, `place_of_supply_override_reason`, `supplier_name_snapshot`, `supplier_gstin_snapshot`, `supplier_state_code_snapshot`, `supplier_tax_reg_type_snapshot`.
@@ -280,8 +303,8 @@ erDiagram
    - *(Inverse when WAC `90.00` < commercial `100.00`: `Dr 2150 200.00` | `Cr 1300 180.00`, `Cr 5150 20.00`; balanced `200.00`.)*
 8. **Ineligible / Blocked ITC (`Sec 17(5)`, `1,000.00` expense + 18% intra GST):**
    - `Dr 5300 Expense` `1,000.00`, `Dr 5650 Ineligible/Blocked ITC` `180.00` | `Cr 2100 AP` `1,180.00` *(balanced: `1,180.00`; nothing posted to `1451`/`1452`)*
-9. **Supported Domestic RCM (`Sec 9(3)` registered supplier, eligible ITC, `1,000.00` + 18% intra GST — CA sign-off required):**
-   - `Dr 5900 Expense` `1,000.00`, `Dr 1451 Input CGST` `90.00`, `Dr 1452 Input SGST` `90.00` | `Cr 2100 AP` `1,000.00`, `Cr 2341 RCM Output CGST` `90.00`, `Cr 2342 RCM Output SGST` `90.00` *(balanced: `1,180.00`)*
+9. **Supported Domestic RCM (`Sec 9(3)`) — DEFERRED (`#4`/`#11`):** *Example retained for CA review reference only — **all RCM posting is rejected (`422 unsupported_rcm_scenario`) in `3D-2b` v1.*** (`2341`–`2343` are reserved in COA only.)
+   - *(Future, post-CA sign-off):* `Dr 5900 Expense` `1,000.00`, `Dr 1451 Input CGST` `90.00`, `Dr 1452 Input SGST` `90.00` | `Cr 2100 AP` `1,000.00`, `Cr 2341 RCM Output CGST` `90.00`, `Cr 2342 RCM Output SGST` `90.00` *(balanced: `1,180.00`)*
 10. **Rounding (`rupee_nearest`, `.50` up):** Taxable `100.42`, CGST `9.04`, SGST `9.04`, unrounded `118.50` → `119.00`:
     - `Dr 2150 GRNI` `100.42`, `Dr 1451` `9.04`, `Dr 1452` `9.04`, `Dr 5950 Round-Off Expense` `0.50` | `Cr 2100 AP` `119.00` *(balanced: `119.00`)*
 11. **`opening_seeded` Pre-Cutover GRN with Seeded Cost ≠ Bill Price:** Pre-cutover GRN `10 @ 100.00`, `6` seeded at `98.00` (`seeded_amount = 588.00`), bill `6 @ 100.00` + 18% intra GST:
@@ -299,14 +322,14 @@ erDiagram
   - `'eligible'` → debits `1451/1452/1453` (`input_cgst_account_id` / `sgst` / `igst` on `fin_tax_rates`, fallback to `account_subtype`).
   - `'ineligible'` (e.g., `Sec 17(5)`) → debits `5650 blocked_itc_expense` (CA review gate for whether inventory/capital-good blocked ITC must capitalize instead).
   - `'not_applicable'` → zero-rated/exempt/non-GST lines (`rate_pct = 0`).
-- **Reverse Charge (`reverse_charge = true`) — Supported vs Unsupported:**
-  - *Supported (only after CA sign-off on `2341`–`2343`, Decision #4/#11):* Domestic **registered-supplier** `Sec 9(3)` notified supply with `fin_tax_rates.is_reverse_charge_eligible = true`, `supply_type IN ('intra_state', 'inter_state')`, and `itc_eligibility = 'eligible'`; supplier GST is excluded from `2100 AP` and self-assessed to `2341`–`2343 RCM Output Payable`.
-  - **Unsupported / Rejected (`409`/`422`):**
-    - `Sec 9(4)` **unregistered-supplier** RCM & `Sec 31(3)(f)` self-invoice numbering (not built in `3D-2b`).
+- **Reverse Charge (`reverse_charge = true`) — ALL RCM DEFERRED (`#4`/`#11`):**
+  - **ALL `reverse_charge = true` bill/note creation and posting requests are rejected explicitly (`422 unsupported_rcm_scenario`)** until qualified CA review and an approved self-invoice/settlement/ITC lifecycle exist. COA accounts `2341`–`2343` are reserved (inactive for posting) only.
+  - Specifically excluded / rejected (`409`/`422`):
+    - Domestic `Sec 9(3)` registered-supplier RCM, `Sec 9(4)` unregistered-supplier RCM, and `Sec 31(3)(f)` self-invoice numbering.
     - **Import of services** under RCM (foreign currency / PoS outside India).
     - **Import of goods** (BoE/ICEGATE customs IGST) & **SEZ purchase LUT**.
     - **Composition supplier** charging tax or RCM (`tax_registration_type = 'composition'`).
-    - **RCM combined with `ineligible` (`Sec 17(5)`) ITC** until CA confirms exact debit routing (`5650` vs capitalization).
+    - **RCM combined with `ineligible` (`Sec 17(5)`) ITC**.
     - **TDS/TCS deductions, GST Cess, GSTR-2B matching, and positive-rate `non_gst`/`generic` tax.**
 
 ---
@@ -319,8 +342,8 @@ erDiagram
 - **Functional currency:** Bill `currency` must equal `gl_functional_currency` (`409 currency_mismatch_functional_gl`).
 - **System accounts:** Always resolved via `organization_settings` UUID override first, then unique `account_subtype` — never editable `code` (`verified in code` pattern in `ar/common.py:118` and `inventory_gl/posting.py:124`).
 - **System JE immutability:** Extend `assert_journal_mutable_by_generic_endpoint()` (`inventory_gl/posting.py:224`) to also block edit/delete/reversal of `JournalSourceModule.AP` system journals (`ap_bill`, `ap_credit_note`, `ap_debit_note`) through generic `/finance/journals/*` endpoints; corrections happen only via AP void or debit/credit notes.
-- **Supplier Outstanding Balances (`GET /api/v1/finance/suppliers/{supplier_id}/outstanding` & list summary):** Derived as of `as_of_date` (`posted bills + posted debit notes - posted credit notes`, effective-date rule matching AR); `amount_paid` stays `0.00` until **`3D-3`** (payments, allocations, advances, aging, and bank reconciliation are explicitly deferred to `3D-3`).
-- **Historical AP Control Reconciliation (`GET /api/v1/finance/reconciliation/ap-control?as_of_date=YYYY-MM-DD`):** Mirrors `ar/reconciliation_service.py`: effective-date rule (`posting_date <= as_of_date AND (voided_at IS NULL OR void_date > as_of_date)`), `subledger_balance = bills + debit_notes - credit_notes` (credit-normal `2100`), splits GL `2100` into `ap_module_posted` vs `manual_or_other`, returns `variance` and `is_reconciled`.
+- **Supplier Outstanding Balances (`GET /api/v1/finance/suppliers/{supplier_id}/outstanding` & list summary):** Derived as of `as_of_date` (**B1 buyer perspective:** `posted bills + posted credit_notes - posted debit_notes`, effective-date rule matching AR); `amount_paid` stays `0.00` until **`3D-3`** (payments, allocations, advances, aging, and bank reconciliation are explicitly deferred to `3D-3`).
+- **Historical AP Control Reconciliation (`GET /api/v1/finance/reconciliation/ap-control?as_of_date=YYYY-MM-DD`):** Mirrors `ar/reconciliation_service.py`: effective-date rule (`posting_date <= as_of_date AND (voided_at IS NULL OR void_date > as_of_date)`), **`subledger_balance = bills + credit_notes - debit_notes`** (credit-normal `2100`: `debit_note` decreases AP, `credit_note` increases AP), splits GL `2100` into `ap_module_posted` vs `manual_or_other`, returns `variance` and `is_reconciled`.
 - **GRNI Reconciliation (`GET /api/v1/finance/reconciliation/grni-control?as_of_date=YYYY-MM-DD`):** Compares unbilled remaining GRNI on `opening_seeded` lines (at `seeded_qty`/`seeded_unit_cost`) + post-cutover GRNs (at `grn_line.unit_cost`) minus post-cutover RTS and posted GRN-linked bills against GL `2150` balance, separating `procurement_ap_posted` vs `manual_or_other` (and flagging any `opening_seeded` RTS cost delta explicitly).
 
 ---
@@ -384,12 +407,12 @@ erDiagram
 | **1** | **Yes** | Phasing split | Single `3D-2` vs **`3D-2a` + `3D-2b`** | **`3D-2a` (Inventory/GRN/Cutover to GL) → `3D-2b` (AP Bills/Matching/GST)** |
 | **2** | **Yes** | GRNI vs Bill-only inventory | GRNI (`2150`) vs bill-only | **GRNI (`2150`)** — matches existing 3B/3C COA |
 | **3** | **Yes** | Opening-stock & pre-cutover GRN cutover | Require zero `incomplete` WAC & opening `2150` JE vs allow unknown cost as zero | **Fail-closed (`409` if `incomplete` WAC exists); never treat unknown cost as `0.00`** |
-| **4** | **Yes** | Purchase GST / ITC / RCM accounts | Dedicated `2341`–`2343` RCM + `5650` blocked ITC vs reuse `2310`–`2330` / line expense | **Dedicated `5650` & `2341`–`2343`** (CA review required) |
-| **5** | **Yes** | Supplier invoice uniqueness scope | Per `(tenant, supplier, number, fy)` (incl. `NULL` FY draft index) vs `(tenant, supplier, number)` all-time | **Per `(tenant, supplier, number, fiscal_year_id)` + separate `WHERE fiscal_year_id IS NULL` partial unique index** (prevents `NULL != NULL` duplicate drafts) |
-| **6** | **Yes** | Price variance & matching tolerances | Default `0.00%` (strict match + override perm) vs non-zero default | **`0.00%` default**, configurable per org; `overbilling` strictly hard-blocked |
-| **7** | No *(Resolved in `3D-2a`)* | In-transit transfer GL account | Separate **`1310 Inventory in Transit`** + `TRANSFER_CANCEL_IN` | **Done in `3D-2a` (`20261222_0019`)** |
-| **8** | No *(Resolved in `3D-2a`)* | `5600 Inventory Adjustment` `is_system` flag | Mark `is_system=true` via backfill | **Done in `3D-2a` (`backfill_inventory_gl_3d2a.py`)** |
-| **9** | No | Blocked ITC on inventory/capital goods | Always `5650` expense vs capitalize into `1300`/asset | **Expense `5650` initially**; flag capitalization rule for **CA sign-off** |
-| **10** | No | Bill-to-PO cardinality | Single optional PO per bill vs multi-PO per bill | **Single optional PO per bill** (multiple GRNs allowed from that PO) |
-| **11** | **Yes** | Domestic RCM in `3D-2b` v1 | Include registered `Sec 9(3)` eligible-ITC RCM vs defer ALL RCM until CA sign-off | **Defer unregistered `Sec 9(4)` / import / composition / ineligible-ITC RCM (`422`); gate domestic `Sec 9(3)` eligible-ITC RCM on CA sign-off of `2341`–`2343`** |
-| **12** | No | Manual JE posting to `2100 AP` control | Mirror AR `1200` (allow & surface in `manual_or_other`) vs block like `1300`/`1310`/`2150` | **Mirror AR `1200` (report `manual_or_other`)**; keep `1300`/`1310`/`2150` blocked per `3D-2a` `A7` |
+| **4** | **Approved** | Purchase GST / ITC / RCM accounts | Dedicated `5650` & reserved `2341`–`2343`; **NO RCM posting in `3D-2b`** | **Approved** (`5650` active; `2341`–`2343` reserved only) |
+| **5** | **Approved (B2)** | Supplier invoice uniqueness scope | Per `(tenant, supplier, normalized_number, supplier_invoice_fy_code)` | **Approved** (separate identity FY from GL posting FY; non-null before draft persistence) |
+| **6** | **Approved** | Price variance & matching tolerances | `0.00%` default + permission-gated override; overbilling hard-blocked | **Approved** |
+| **7** | Resolved (`3D-2a`) | In-transit transfer GL account | Separate **`1310 Inventory in Transit`** + `TRANSFER_CANCEL_IN` | **Done in `3D-2a` (`20261222_0019`)** |
+| **8** | Resolved (`3D-2a`) | `5600 Inventory Adjustment` `is_system` flag | Mark `is_system=true` via backfill | **Done in `3D-2a` (`backfill_inventory_gl_3d2a.py`)** |
+| **9** | **Approved** | Blocked ITC on inventory/capital goods | `5650` expense for supported scenarios only; inventory/cap requires CA review | **Approved** |
+| **10** | **Approved** | Bill-to-PO cardinality | Single optional PO per bill (multiple GRNs allowed from that PO) | **Approved** |
+| **11** | **Approved** | RCM posting in `3D-2b` v1 | Defer **ALL** RCM posting until CA review & settlement/ITC lifecycle | **Approved** (`422 unsupported_rcm_scenario`) |
+| **12** | **Approved** | Manual JE posting to `2100 AP` control | Mirror AR `1200` (allow & surface in `manual_or_other`); keep `1300`/`1310`/`2150` blocked | **Approved** |
