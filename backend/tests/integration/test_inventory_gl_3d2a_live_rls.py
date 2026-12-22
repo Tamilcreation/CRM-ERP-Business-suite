@@ -425,22 +425,47 @@ async def test_live_a2_activation_races_both_orderings(op_name: str, ordering: s
                 trf_id = trf.id
                 trf_ver = trf.version
 
-        first_entered = asyncio.Event()
+        first_locked = asyncio.Event()
+        waiter_pid_ready = asyncio.Event()
+        waiter_pid: int | None = None
+
+        async def _wait_until_blocked_on_org_settings(pid: int) -> None:
+            """Poll pg_locks until `pid` genuinely waits on a row/relation lock (no sleep)."""
+            async with factory() as obs_db:
+                for _ in range(1000):
+                    waiting = await obs_db.scalar(
+                        text(
+                            "SELECT 1 FROM pg_locks "
+                            "WHERE pid = :pid AND granted = false LIMIT 1"
+                        ),
+                        {"pid": pid},
+                    )
+                    if waiting is not None:
+                        return
+                    await asyncio.sleep(0)
+                raise TimeoutError(f"Backend pid {pid} never waited on organization_settings lock.")
 
         async def _run_activate() -> None:
+            nonlocal waiter_pid
             if ordering == "op_first":
-                await first_entered.wait()
-                await asyncio.sleep(0.05)
+                await first_locked.wait()
             async with factory.begin() as db:
                 await set_tenant_context(db, org_id)
-                if ordering == "activate_first":
+                if ordering == "op_first":
+                    waiter_pid = int(
+                        (await db.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+                    )
+                    waiter_pid_ready.set()
+                else:
                     await db.execute(
                         select(OrganizationSetting.id)
                         .where(OrganizationSetting.tenant_id == org_id)
                         .with_for_update()
                     )
-                    first_entered.set()
-                    await asyncio.sleep(0.1)
+                    first_locked.set()
+                    await waiter_pid_ready.wait()
+                    assert waiter_pid is not None
+                    await _wait_until_blocked_on_org_settings(waiter_pid)
                 await activate_inventory_gl(
                     db,
                     principal=p,
@@ -449,19 +474,26 @@ async def test_live_a2_activation_races_both_orderings(op_name: str, ordering: s
                 )
 
         async def _run_op() -> None:
+            nonlocal waiter_pid
             if ordering == "activate_first":
-                await first_entered.wait()
-                await asyncio.sleep(0.05)
+                await first_locked.wait()
             async with factory.begin() as db:
                 await set_tenant_context(db, org_id)
-                if ordering == "op_first":
+                if ordering == "activate_first":
+                    waiter_pid = int(
+                        (await db.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+                    )
+                    waiter_pid_ready.set()
+                else:
                     await db.execute(
                         select(OrganizationSetting.id)
                         .where(OrganizationSetting.tenant_id == org_id)
                         .with_for_update(read=True)
                     )
-                    first_entered.set()
-                    await asyncio.sleep(0.1)
+                    first_locked.set()
+                    await waiter_pid_ready.wait()
+                    assert waiter_pid is not None
+                    await _wait_until_blocked_on_org_settings(waiter_pid)
                 if op_name == "grn_post":
                     await post_goods_receipt(
                         db,

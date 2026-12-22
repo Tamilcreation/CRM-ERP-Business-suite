@@ -14,6 +14,7 @@ import pytest
 from app.core.config import get_settings
 from app.core.database import get_db_session, set_tenant_context
 from app.core.db_target_guard import is_target_guard_required, verify_async_connection_target
+from app.core.redis import close_redis_client
 from app.main import create_app
 from app.modules.audit.models import AuditLog
 from app.modules.authentication.dependencies import (
@@ -39,6 +40,7 @@ async def test_crm_exports_commit_audit_rows_visible_in_new_session() -> None:
     engine = create_async_engine(url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
+        await close_redis_client()
         org_id = uuid.uuid4()
         async with factory.begin() as db:
             if is_target_guard_required():
@@ -104,7 +106,7 @@ async def test_crm_exports_commit_audit_rows_visible_in_new_session() -> None:
 
                 r3 = await client.get(
                     "/api/v1/crm/reports/overview/export",
-                    params={"start_date": start_s, "end_date": end_s},
+                    params={"start_date": start_s, "end_date_exclusive": end_s},
                 )
                 assert r3.status_code == 200, r3.text
         finally:
@@ -126,4 +128,5 @@ async def test_crm_exports_commit_audit_rows_visible_in_new_session() -> None:
             assert "crm.deal.exported" in actions
             assert "crm.report.exported" in actions
     finally:
+        await close_redis_client()
         await engine.dispose()
