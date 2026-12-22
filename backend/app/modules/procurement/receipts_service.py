@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
 from app.core.idempotency import begin_idempotency, complete_idempotency
@@ -1293,20 +1293,7 @@ async def reverse_goods_receipt(
         tenant_id=tenant_id,
         doc_type=ProcSequenceDocType.GRN_REVERSAL,
     )
-    reversal = ProcGoodsReceiptReversal(
-        tenant_id=tenant_id,
-        reversal_number=reversal_number,
-        goods_receipt_id=grn.id,
-        purchase_order_id=po.id,
-        warehouse_id=grn.warehouse_id,
-        actor_membership_id=principal.membership_id,
-        reason=payload.reason,
-        posted_at=now,
-        created_at=now,
-        created_by=principal.user_id,
-    )
-    session.add(reversal)
-    await session.flush()
+    reversal_id = uuid4()
 
     rts_je_id: UUID | None = None
     rts_gl_posting_date = None
@@ -1399,8 +1386,8 @@ async def reverse_goods_receipt(
             session,
             tenant_id=tenant_id,
             settings_row=settings_row,
-            reversal_id=reversal.id,
-            reversal_number=reversal.reversal_number,
+            reversal_id=reversal_id,
+            reversal_number=reversal_number,
             supplier_id=grn.supplier_id,
             inv_credit_amount=total_inv_cr,
             grni_debit_amount=total_grni_dr,
@@ -1408,9 +1395,26 @@ async def reverse_goods_receipt(
             posting_date=rts_gl_posting_date,
             actor_membership_id=principal.membership_id,
             actor_user_id=principal.user_id,
-            description=f"RTS {reversal.reversal_number} against {grn.grn_number}",
+            description=f"RTS {reversal_number} against {grn.grn_number}",
         )
-        reversal.journal_entry_id = rts_je_id
+
+    # Insert append-only reversal ONCE with journal_entry_id already set (never UPDATE).
+    reversal = ProcGoodsReceiptReversal(
+        id=reversal_id,
+        tenant_id=tenant_id,
+        reversal_number=reversal_number,
+        goods_receipt_id=grn.id,
+        purchase_order_id=po.id,
+        warehouse_id=grn.warehouse_id,
+        actor_membership_id=principal.membership_id,
+        reason=payload.reason,
+        posted_at=now,
+        created_at=now,
+        created_by=principal.user_id,
+        journal_entry_id=rts_je_id,
+    )
+    session.add(reversal)
+    await session.flush()
 
     for idx, (grn_line, po_line, qty_ret) in enumerate(return_requests, 1):
         ledger = await apply_stock_movement(
