@@ -1,6 +1,6 @@
 # Project status
 
-Baseline verified on 21 December 2026 at `19e748b` on `main` (targeted QA closure commits `626f4a5`, `19e748b`; prior full live QA commit `91ebc61` green in [CI run 50843464006](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/50843464006)). **Phase 3C Core Finance & GL is DONE**. **Phase 3D-1 (AR Invoicing, Tax/GST & Credit/Debit Notes) is DONE — requires qualified CA review before production use** ([Phase 3D Plan](phase3/phase3d-plan.md), [Phase 3D-1 Live QA Report](qa/phase3d1-live-qa-report.md)). **`3D-2` and `3D-3` are not started.**
+Baseline verified on 21 December 2026 at `19e748b` on `main` (targeted QA closure commits `626f4a5`, `19e748b`; prior full live QA commit `91ebc61` green in [CI run 50843464006](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/50843464006)). **Phase 3C Core Finance & GL is DONE**. **Phase 3D-1 (AR Invoicing, Tax/GST & Credit/Debit Notes) is DONE — requires qualified CA review before production use** ([Phase 3D Plan](phase3/phase3d-plan.md), [Phase 3D-1 Live QA Report](qa/phase3d1-live-qa-report.md)). **Portable `bs-demo` offline bundle verified at `e8371ff` ([CI run 51081984504](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51081984504) green; [Demo Runbook](demo/README.md)).** **`3D-2` and `3D-3` are not started.**
 
 ## Delivery status
 

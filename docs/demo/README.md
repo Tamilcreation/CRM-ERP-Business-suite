@@ -61,6 +61,29 @@ The default image targets `http://127.0.0.1:18000`. If serving behind the option
 # On target laptop: verify checksums & load images
 .\scripts\demo-import-images.ps1 -BundleDir .\demo-bundle
 
-# Start strictly offline
-.\scripts\demo-start.ps1 -NoBuild -PullNever -ImageTag <commit-sha>
+# Start strictly offline (from repo root)
+.\scripts\demo-start.ps1 -NoBuild -PullNever -ImageTag e8371ff
+
+# Or start directly from the extracted offline bundle directory
+cd .\demo-bundle
+.\scripts\demo-import-images.ps1 -BundleDir .
+.\scripts\demo-start.ps1 -NoBuild -PullNever -ImageTag e8371ff
 ```
+
+---
+
+## 5. Latest Verification (`e8371ff`)
+
+- **Verified runtime commit & CI:** `e8371ff` (`fix(demo): bind Next.js standalone to 0.0.0.0 and honor -ImageTag override`) — [CI run `51081984504`](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51081984504) green across all 3 jobs (Backend, Frontend, Live PostgreSQL RLS/Redis/Celery/Docker/Nginx).
+- **Fixes verified:** `HOSTNAME=0.0.0.0` in `infrastructure/docker/frontend.Dockerfile` resolves the container healthcheck (`127.0.0.1:3000/api/health`); `scripts/demo-start.ps1` now applies `-ImageTag` over existing `.env.demo` for all demo services (`backend`, `bootstrap`, `frontend`, `worker`) and waits for both backend readiness and frontend container health.
+- **Checks passed (existing preserved volumes + isolated fresh `bs-demo-fresh` offline bundle start with `--no-build --pull never`):**
+  - All 6 `.businesssuite.app` demo logins (`admin`, `sales.manager`, `sales.rep`, `readonly`, `billing`, `accountant`)
+  - Tenant isolation (`apex_accounts=2`, `northwind_accounts=0`, cross-tenant GET `404`, `sales.rep` switch to Northwind `403`)
+  - Sales-to-Invoice (`SO-2026-000001` / `SO-2026-000003` confirmed → draft AR invoice total `1475.00`)
+  - Repeated startup & persistence across `demo-stop.ps1` → `demo-start.ps1`
+  - Offline bundle audit: 12 files, zero `.env` or DB data, all SHA-256 checksums verified, `manifest.json` pinned to `e8371ff`
+- **Known limitations:**
+  - Local `bs-demo-backend:e8371ff` was layered from the verified `78453fd` dependency base because local downloads from `files.pythonhosted.org` stalled (~8.9 kB/s) and timed out. `pyproject.toml` is unchanged since `78453fd`, and CI run `51081984504` built both `backend` and `frontend` cleanly from scratch.
+  - Default `demo-start.ps1` readiness URLs assume default ports (`13000`/`18000`).
+  - Existing `bs-demo` volumes (`bs-demo_bs_demo_postgres_data`, `bs-demo_bs_demo_redis_data`) remain preserved pending separate approval before deletion.
+  - Synthetic demo data only; statutory GST logic requires qualified CA review before production use.
