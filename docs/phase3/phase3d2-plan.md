@@ -18,6 +18,14 @@
 > - **A9:** Activation is one-way in `2a`, atomic, and idempotent (`Idempotency-Key` replay returns the stored response even after `inventory_gl_enabled=true`). Preview is always recalculated under the activation lock; future-dated posted/reversed journals touching `1300`/`1310`/`2150` block activation (`409`).
 > - **Adoption Gate:** `inventory_gl_enabled` remains opt-in (`false` default). Real business adoption remains blocked until **Delivery/COGS** and **qualified CA review** are completed.
 >
+> **Recorded Deviation & `3D-2b` Dependency (22 December 2026):**
+> - **Manual Journal Block (Deviation from Original Plan):** While `inventory_gl_enabled=true`, generic `manual`, `opening_balance`, and reversal journal entries targeting controlled accounts (`1300 Inventory`, `1310 Inventory in Transit`, `2150 GRNI`) are blocked (`409 controlled_account_manual_posting_blocked`) to preserve subledger-to-GL tie-out. Inactive organizations (`inventory_gl_enabled=false`) remain completely unaffected.
+> - **`opening_seeded` GRNI (`2150`) Clearing:** Because AP vendor bills are deferred to **`3D-2b`**, `opening_seeded` `2150 GRNI` balances frozen during `3D-2a` cutover **cannot be cleared via AP bills (nor manually) until `3D-2b` ships** (only post-cutover RTS against `opening_seeded` lines reduces `2150`).
+> - **`3D-2a` Deployment Order:**
+>   1. `alembic upgrade head` (applies `20261222_0019_inventory_gl_cutover` as `db_migrator`)
+>   2. `python -m app.scripts.backfill_inventory_gl_3d2a --catalog-only` (upserts `finance:inventory_gl:read/manage`)
+>   3. `python -m app.scripts.backfill_inventory_gl_3d2a --all-orgs` *(or `--tenant-id <uuid>`)* (grants Admin permissions, creates `1310`/`5150`, promotes `5600` to `is_system=true`)
+>
 > **Baseline (22 December 2026):** `b023244` on `main` (prior runtime commit `e8371ff` green across all 3 jobs in [CI run 51081984504](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51081984504); docs-only `b023244` CI run [51087692534](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51087692534)).
 >
 > **Real Alembic Head (`verified in code`):** **`20261220_0018`** (`backend/migrations/versions/20261220_0018_ar_invoicing_gst.py`). Next migration IDs (per recommended phasing **E**): **`20261222_0019_inventory_gl_cutover`** (`3D-2a`) and **`20261222_0020_ap_bills_matching`** (`3D-2b`).
