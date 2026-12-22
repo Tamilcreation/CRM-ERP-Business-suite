@@ -18,13 +18,7 @@ _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 # Explicit allow-list for mutating routes that intentionally do not commit a DB session
 # inside the handler or service (key = (method, route path), value = concise reason).
-_NON_COMMITTING_ALLOWLIST: dict[tuple[str, str], str] = {
-    ("POST", "/api/v1/auth/refresh"): "Rotates cookies/session via auth service or stateless.",
-    ("POST", "/api/v1/auth/csrf"): "Issues CSRF token cookie with zero database writes.",
-    ("POST", "/api/v1/crm/leads/export"): "Read-only CSV export with audit inside helper.",
-    ("POST", "/api/v1/crm/deals/export"): "Read-only CSV export with audit inside helper.",
-    ("POST", "/api/v1/crm/reports/export"): "Read-only CSV export with audit inside helper.",
-}
+_NON_COMMITTING_ALLOWLIST: dict[tuple[str, str], str] = {}
 
 
 def _source_calls_commit(source: str) -> bool:
@@ -116,4 +110,17 @@ def test_detector_flags_route_without_commit() -> None:
         return {"ok": True}
 
     assert _endpoint_or_direct_services_commit(_committed_handler) is True
+
+
+def test_allowlist_entries_match_real_routes() -> None:
+    """Prevent stale phantom routes in _NON_COMMITTING_ALLOWLIST."""
+    app = create_app()
+    registered = {
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in (route.methods or set())
+    }
+    stale = [pair for pair in _NON_COMMITTING_ALLOWLIST if pair not in registered]
+    assert not stale, f"Stale allow-list entries not registered on FastAPI app: {stale}"
 

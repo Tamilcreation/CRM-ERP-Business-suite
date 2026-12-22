@@ -1144,3 +1144,98 @@ async def test_closed_period_and_invalid_mapping_roll_back_stock() -> None:
         )
         assert len(ledgers) == 0
 
+
+@pytest.mark.asyncio
+async def test_controlled_accounts_inactive_allowed_and_active_reversal_blocked() -> None:
+    """Prove inactive orgs allow manual/opening/reversal JEs on 1300/1310/2150; active blocks."""
+    factory, p, _org, settings, _wh1, _wh2, _prod, _sup, accts = await _make_env()
+    today_org = org_today(settings)
+
+    async with factory.begin() as db:
+        # 1. Inactive org: manual, opening_balance, and reversal all succeed on 1300/1310/2150.
+        manual_ids: dict[str, tuple[uuid.UUID, int]] = {}
+        for kind, code in (
+            ("manual", "1300"),
+            ("opening_balance", "1310"),
+            ("manual", "2150"),
+        ):
+            je = await create_journal_entry(
+                db,
+                principal=p,
+                payload=JournalEntryCreate(
+                    entry_kind=kind,
+                    posting_date=today_org,
+                    description=f"Inactive {kind} {code}",
+                    lines=[
+                        JournalLineInput(account_id=accts[code], debit_amount=Decimal("25.00")),
+                        JournalLineInput(account_id=accts["3300"], credit_amount=Decimal("25.00")),
+                    ],
+                ),
+                idempotency_key=str(uuid.uuid4()),
+            )
+            je_p = await post_journal_entry(
+                db,
+                principal=p,
+                entry_id=je.id,
+                payload=JournalPostRequest(expected_version=je.version),
+                idempotency_key=str(uuid.uuid4()),
+            )
+            manual_ids[code] = (je_p.id, je_p.version)
+
+        # Reverse 1310 while still inactive -> MUST succeed
+        je_1310_id, je_1310_ver = manual_ids["1310"]
+        await reverse_journal_entry(
+            db,
+            principal=p,
+            entry_id=je_1310_id,
+            payload=JournalReverseRequest(
+                expected_version=je_1310_ver,
+                reversal_date=today_org,
+                reason="Pre-cutover reversal OK",
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+
+        # Activate inventory GL (target 0 vs current 25/0/25 -> delta JE posts cleanly).
+        await activate_inventory_gl(
+            db,
+            principal=p,
+            payload=InventoryGlActivateRequest(cutover_date=today_org),
+            idempotency_key=str(uuid.uuid4()),
+        )
+
+        # 2. Active org: opening_balance JE on 1300 blocked (409)
+        with pytest.raises(AppError) as exc_ob:
+            await create_journal_entry(
+                db,
+                principal=p,
+                payload=JournalEntryCreate(
+                    entry_kind="opening_balance",
+                    posting_date=today_org,
+                    description="Blocked post-cutover opening_balance",
+                    lines=[
+                        JournalLineInput(account_id=accts["1300"], debit_amount=Decimal("10.00")),
+                        JournalLineInput(account_id=accts["3300"], credit_amount=Decimal("10.00")),
+                    ],
+                ),
+                idempotency_key=str(uuid.uuid4()),
+            )
+        assert exc_ob.value.code == "controlled_account_manual_posting_blocked"
+
+        # 3. Active org: reversing pre-cutover manual JE on 1300 or 2150 blocked (409)
+        for code in ("1300", "2150"):
+            jid, jver = manual_ids[code]
+            with pytest.raises(AppError) as exc_rev:
+                await reverse_journal_entry(
+                    db,
+                    principal=p,
+                    entry_id=jid,
+                    payload=JournalReverseRequest(
+                        expected_version=jver,
+                        reversal_date=today_org,
+                        reason="Blocked post-cutover reversal",
+                    ),
+                    idempotency_key=str(uuid.uuid4()),
+                )
+            assert exc_rev.value.code == "controlled_account_manual_posting_blocked"
+

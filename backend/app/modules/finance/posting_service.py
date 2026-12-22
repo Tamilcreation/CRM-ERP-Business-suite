@@ -378,7 +378,7 @@ async def reverse_journal_entry(
         .all()
     )
 
-    await get_finance_org_settings(session, tenant_id=tenant_id, for_share=True)
+    settings_row = await get_finance_org_settings(session, tenant_id=tenant_id, for_share=True)
     _, rev_period = await _lock_fy_and_period_for_share(
         session, tenant_id=tenant_id, period_id=rev_period_pre.id
     )
@@ -418,9 +418,19 @@ async def reverse_journal_entry(
             status_code=409,
         )
 
-    from app.modules.inventory_gl.posting import assert_journal_mutable_by_generic_endpoint
+    from app.modules.inventory_gl.posting import (
+        assert_journal_mutable_by_generic_endpoint,
+        assert_no_manual_posting_to_controlled_accounts,
+    )
 
     assert_journal_mutable_by_generic_endpoint(orig)
+    await assert_no_manual_posting_to_controlled_accounts(
+        session,
+        tenant_id=tenant_id,
+        settings_row=settings_row,
+        account_ids=pre_account_ids,
+        source_module=orig.source_module,
+    )
 
     override_reason = check_period_postable(
         rev_period,
