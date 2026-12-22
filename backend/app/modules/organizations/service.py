@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import clear_tenant_context, set_tenant_context, set_user_context
-from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.modules.audit.service import record_audit_event
 from app.modules.organizations.models import (
     Branch,
@@ -332,6 +332,12 @@ async def update_organization_settings(
         row.default_currency = payload.default_currency.upper()
         updated_fields.append("default_currency")
     if payload.timezone is not None:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(payload.timezone)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise BadRequestError(f"Invalid IANA timezone '{payload.timezone}'.") from exc
         row.timezone = payload.timezone
         updated_fields.append("timezone")
     if payload.locale is not None:
@@ -347,6 +353,10 @@ async def update_organization_settings(
         row.security_settings = payload.security_settings
         updated_fields.append("security_settings")
     if payload.allow_negative_stock is not None:
+        if payload.allow_negative_stock and row.inventory_gl_enabled:
+            raise ConflictError(
+                "allow_negative_stock cannot be enabled while inventory GL posting is active."
+            )
         row.allow_negative_stock = payload.allow_negative_stock
         updated_fields.append("allow_negative_stock")
     if payload.allow_self_approval_procurement is not None:
@@ -388,7 +398,9 @@ async def update_organization_settings(
     # Phase 3D-1 GST / e-invoicing / rounding / SoD / system-account fields (A4, A5, A14, A19, A20)
     from app.modules.ar.common import (
         ASSET_TYPES,
+        EQUITY_TYPES,
         EXPENSE_TYPES,
+        LIABILITY_TYPES,
         REVENUE_TYPES,
         unprocessable_entity,
         validate_account_for_posting,
@@ -457,6 +469,12 @@ async def update_organization_settings(
         ("sales_contra_account_id", REVENUE_TYPES, True),
         ("round_off_income_account_id", REVENUE_TYPES, False),
         ("round_off_expense_account_id", EXPENSE_TYPES, False),
+        ("inventory_account_id", ASSET_TYPES, False),
+        ("inventory_in_transit_account_id", ASSET_TYPES, False),
+        ("inventory_adjustment_account_id", EXPENSE_TYPES, False),
+        ("grni_account_id", LIABILITY_TYPES, False),
+        ("ppv_account_id", EXPENSE_TYPES, False),
+        ("opening_balance_equity_account_id", EQUITY_TYPES, False),
     )
     for field_name, exp_types, req_contra in acct_specs:
         if field_name in fields_set:

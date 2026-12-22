@@ -1,6 +1,6 @@
 """Pydantic v2 schemas for organizations, settings, and branches."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -90,6 +90,15 @@ class OrganizationSettingRead(BaseSchema):
     sales_contra_account_id: UUID | None
     round_off_income_account_id: UUID | None
     round_off_expense_account_id: UUID | None
+    inventory_gl_enabled: bool
+    inventory_gl_cutover_date: date | None
+    inventory_gl_cutover_at: datetime | None
+    inventory_account_id: UUID | None
+    inventory_in_transit_account_id: UUID | None
+    inventory_adjustment_account_id: UUID | None
+    grni_account_id: UUID | None
+    ppv_account_id: UUID | None
+    opening_balance_equity_account_id: UUID | None
     updated_at: datetime
 
 
@@ -128,6 +137,12 @@ class OrganizationSettingUpdate(BaseSchema):
     sales_contra_account_id: UUID | None = None
     round_off_income_account_id: UUID | None = None
     round_off_expense_account_id: UUID | None = None
+    inventory_account_id: UUID | None = None
+    inventory_in_transit_account_id: UUID | None = None
+    inventory_adjustment_account_id: UUID | None = None
+    grni_account_id: UUID | None = None
+    ppv_account_id: UUID | None = None
+    opening_balance_equity_account_id: UUID | None = None
 
 
 class BranchCreate(BaseSchema):

@@ -1,13 +1,14 @@
 """SQLAlchemy 2.x models for organizations, settings, and branches."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -152,6 +153,51 @@ class OrganizationSetting(
             name="fk_org_settings_tenant_round_exp_acct",
             ondelete="RESTRICT",
         ),
+        CheckConstraint(
+            "(inventory_gl_enabled = false) OR "
+            "(inventory_gl_cutover_date IS NOT NULL AND inventory_gl_cutover_at IS NOT NULL)",
+            name="org_settings_inv_gl_cutover_consistent",
+        ),
+        CheckConstraint(
+            "(inventory_gl_enabled = false) OR (allow_negative_stock = false)",
+            name="org_settings_inv_gl_no_negative_stock",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "inventory_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_inv_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "inventory_in_transit_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_inv_transit_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "inventory_adjustment_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_inv_adj_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "grni_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_grni_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "ppv_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_ppv_acct",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "opening_balance_equity_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_obe_acct",
+            ondelete="RESTRICT",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -223,6 +269,30 @@ class OrganizationSetting(
         Uuid(as_uuid=True), nullable=True
     )
     round_off_expense_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    # Phase 3D-2a Inventory-to-GL cutover & account overrides (A8: 2a-only)
+    inventory_gl_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    inventory_gl_cutover_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    inventory_gl_cutover_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    inventory_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    inventory_in_transit_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    inventory_adjustment_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    grni_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    ppv_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    opening_balance_equity_account_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), nullable=True
     )
 

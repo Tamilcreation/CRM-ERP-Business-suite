@@ -1,7 +1,7 @@
 """SQLAlchemy 2.x models for Sub-Phase 3A Inventory Core entities."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
@@ -9,6 +9,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -50,6 +51,7 @@ class StockMovementType(StrEnum):
     ADJUSTMENT_OUT = "adjustment_out"
     TRANSFER_OUT = "transfer_out"
     TRANSFER_IN = "transfer_in"
+    TRANSFER_CANCEL_IN = "transfer_cancel_in"
     RESERVATION_FULFILL = "reservation_fulfill"
     RECEIPT = "receipt"
     RETURN_TO_SUPPLIER = "return_to_supplier"
@@ -295,9 +297,20 @@ class InvStockLedger(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
         ),
         CheckConstraint(
             "movement_type IN ('opening_balance', 'adjustment_in', 'adjustment_out', "
-            "'transfer_out', 'transfer_in', 'reservation_fulfill', 'receipt', "
-            "'return_to_supplier')",
+            "'transfer_out', 'transfer_in', 'transfer_cancel_in', 'reservation_fulfill', "
+            "'receipt', 'return_to_supplier')",
             name="movement_type_valid",
+        ),
+        CheckConstraint(
+            "(is_post_cutover = false) OR "
+            "(value_delta IS NOT NULL AND gl_posting_date IS NOT NULL)",
+            name="inv_stock_ledger_post_cutover_fields",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "journal_entry_id"],
+            ["fin_journal_entries.tenant_id", "fin_journal_entries.id"],
+            name="fk_inv_stock_ledger_tenant_je",
+            ondelete="RESTRICT",
         ),
         CheckConstraint("quantity_delta <> 0", name="quantity_delta_non_zero"),
         CheckConstraint(
@@ -357,6 +370,13 @@ class InvStockLedger(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    # Phase 3D-2a post-cutover valuation & GL link (NULL/false for historical rows)
+    value_delta: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    gl_posting_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    is_post_cutover: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class InvStockReservation(
@@ -467,6 +487,24 @@ class InvStockTransfer(
             name="fk_inv_stock_transfers_tenant_dest_wh",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "dispatch_journal_entry_id"],
+            ["fin_journal_entries.tenant_id", "fin_journal_entries.id"],
+            name="fk_inv_stock_transfers_tenant_disp_je",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "receive_journal_entry_id"],
+            ["fin_journal_entries.tenant_id", "fin_journal_entries.id"],
+            name="fk_inv_stock_transfers_tenant_recv_je",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "cancel_journal_entry_id"],
+            ["fin_journal_entries.tenant_id", "fin_journal_entries.id"],
+            name="fk_inv_stock_transfers_tenant_cncl_je",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "source_warehouse_id <> destination_warehouse_id",
             name="distinct_warehouses",
@@ -511,6 +549,15 @@ class InvStockTransfer(
     received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    dispatch_journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    receive_journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    cancel_journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
 
 
 class InvStockTransferLine(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):

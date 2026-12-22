@@ -242,6 +242,7 @@ async def validate_tax_account_if_set(
 
 ASSET_TYPES = frozenset({AccountType.ASSET.value})
 LIABILITY_TYPES = frozenset({AccountType.LIABILITY.value})
+EQUITY_TYPES = frozenset({AccountType.EQUITY.value})
 REVENUE_TYPES = frozenset({AccountType.REVENUE.value})
 EXPENSE_TYPES = frozenset({AccountType.EXPENSE.value})
 

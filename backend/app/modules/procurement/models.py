@@ -606,6 +606,17 @@ class ProcGoodsReceipt(
             name="fk_proc_goods_receipts_tenant_poster",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "journal_entry_id"],
+            ["fin_journal_entries.tenant_id", "fin_journal_entries.id"],
+            name="fk_proc_goods_receipts_tenant_je",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "pre_cutover_gl_status IS NULL OR "
+            "pre_cutover_gl_status IN ('opening_seeded', 'legacy_unposted')",
+            name="proc_grn_pre_cutover_gl_status_valid",
+        ),
         CheckConstraint("status IN ('draft', 'posted')", name="status_valid"),
         CheckConstraint(
             "(status = 'posted' AND posted_at IS NOT NULL AND posted_by_membership_id IS NOT NULL) "
@@ -654,6 +665,10 @@ class ProcGoodsReceipt(
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    pre_cutover_gl_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
 
 
 class ProcGoodsReceiptLine(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
@@ -768,6 +783,12 @@ class ProcGoodsReceiptReversal(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
             name="fk_proc_grn_reversals_tenant_actor",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "journal_entry_id"],
+            ["fin_journal_entries.tenant_id", "fin_journal_entries.id"],
+            name="fk_proc_grn_reversals_tenant_je",
+            ondelete="RESTRICT",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -789,6 +810,9 @@ class ProcGoodsReceiptReversal(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
 
 
 class ProcGoodsReceiptReversalLine(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):

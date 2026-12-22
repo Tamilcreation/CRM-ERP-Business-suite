@@ -977,6 +977,27 @@ AR_3D1_PERMISSIONS: tuple[PermissionSpec, ...] = (
 )
 AR_3D1_PERMISSION_CODES = frozenset(spec.code for spec in AR_3D1_PERMISSIONS)
 
+# Phase 3D-2a Inventory-to-GL & cutover permissions (Organization Admin default only).
+INVENTORY_GL_3D2A_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "finance:inventory_gl:read",
+        "finance",
+        "inventory_gl",
+        "read",
+        "View inventory-to-GL cutover preview and control reconciliation.",
+    ),
+    PermissionSpec(
+        "finance:inventory_gl:manage",
+        "finance",
+        "inventory_gl",
+        "manage",
+        "Activate inventory-to-GL cutover and post opening balance delta.",
+    ),
+)
+INVENTORY_GL_3D2A_PERMISSION_CODES = frozenset(
+    spec.code for spec in INVENTORY_GL_3D2A_PERMISSIONS
+)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
@@ -988,6 +1009,7 @@ ALL_PERMISSIONS = (
     + PROCUREMENT_3B_PERMISSIONS
     + FINANCE_3C_PERMISSIONS
     + AR_3D1_PERMISSIONS
+    + INVENTORY_GL_3D2A_PERMISSIONS
 )
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)

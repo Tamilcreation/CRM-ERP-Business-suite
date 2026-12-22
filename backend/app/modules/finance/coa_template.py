@@ -59,6 +59,14 @@ GENERIC_SMB_COA_TEMPLATE: tuple[AccountTemplateSpec, ...] = (
         is_system=True,
     ),
     AccountTemplateSpec(
+        "1310",
+        "Inventory in Transit",
+        AccountType.ASSET,
+        parent_code="1000",
+        account_subtype="inventory_in_transit",
+        is_system=True,
+    ),
+    AccountTemplateSpec(
         "1400",
         "Prepaid Expenses",
         AccountType.ASSET,
@@ -270,6 +278,14 @@ GENERIC_SMB_COA_TEMPLATE: tuple[AccountTemplateSpec, ...] = (
         is_system=True,
     ),
     AccountTemplateSpec(
+        "5150",
+        "Purchase Price Variance",
+        AccountType.EXPENSE,
+        parent_code="5000",
+        account_subtype="purchase_price_variance",
+        is_system=True,
+    ),
+    AccountTemplateSpec(
         "5200",
         "Salaries & Wages",
         AccountType.EXPENSE,
@@ -303,6 +319,7 @@ GENERIC_SMB_COA_TEMPLATE: tuple[AccountTemplateSpec, ...] = (
         AccountType.EXPENSE,
         parent_code="5000",
         account_subtype="inventory_adjustment",
+        is_system=True,
     ),
     AccountTemplateSpec(
         "5900",

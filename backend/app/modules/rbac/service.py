@@ -22,6 +22,7 @@ from app.modules.rbac.catalog import (
     CRM_2D_PERMISSION_CODES,
     FINANCE_3C_PERMISSION_CODES,
     INVENTORY_3A_PERMISSION_CODES,
+    INVENTORY_GL_3D2A_PERMISSION_CODES,
     ORG_ADMIN_PERMISSION_CODES,
     ORG_MEMBER_PERMISSION_CODES,
     PROCUREMENT_3B_PERMISSION_CODES,
@@ -80,6 +81,13 @@ async def ar_permissions_present(session: AsyncSession) -> bool:
         select(Permission.code).where(Permission.code.in_(AR_3D1_PERMISSION_CODES))
     )
     return AR_3D1_PERMISSION_CODES.issubset(codes)
+
+
+async def inventory_gl_permissions_present(session: AsyncSession) -> bool:
+    codes = await session.scalars(
+        select(Permission.code).where(Permission.code.in_(INVENTORY_GL_3D2A_PERMISSION_CODES))
+    )
+    return INVENTORY_GL_3D2A_PERMISSION_CODES.issubset(codes)
 
 
 async def check_report_permission_catalog() -> tuple[bool, str]:
@@ -286,6 +294,7 @@ async def _sync_default_crm_roles(
     procurement_only: bool = False,
     finance_only: bool = False,
     ar_only: bool = False,
+    inventory_gl_only: bool = False,
 ) -> dict[str, int]:
     """Idempotently ensure default roles have catalog grants for each delivered phase."""
     await set_tenant_context(session, tenant_id)
@@ -302,6 +311,8 @@ async def _sync_default_crm_roles(
         raise ServiceUnavailableError("Finance 3C permission catalog is unavailable.")
     if ar_only and not AR_3D1_PERMISSION_CODES.issubset(perm_map):
         raise ServiceUnavailableError("AR 3D-1 permission catalog is unavailable.")
+    if inventory_gl_only and not INVENTORY_GL_3D2A_PERMISSION_CODES.issubset(perm_map):
+        raise ServiceUnavailableError("Inventory GL 3D-2a permission catalog is unavailable.")
 
     existing_roles = {
         r.slug: r
@@ -354,6 +365,8 @@ async def _sync_default_crm_roles(
         scoped_filter = FINANCE_3C_PERMISSION_CODES
     elif ar_only:
         scoped_filter = AR_3D1_PERMISSION_CODES
+    elif inventory_gl_only:
+        scoped_filter = INVENTORY_GL_3D2A_PERMISSION_CODES
 
     for slug, name, description, codes in default_role_specs:
         role = existing_roles.get(slug)
@@ -375,6 +388,7 @@ async def _sync_default_crm_roles(
                 and code not in PROCUREMENT_3B_PERMISSION_CODES
                 and code not in FINANCE_3C_PERMISSION_CODES
                 and code not in AR_3D1_PERMISSION_CODES
+                and code not in INVENTORY_GL_3D2A_PERMISSION_CODES
             )
         if role is None:
             role = Role(
@@ -501,6 +515,13 @@ async def backfill_organization_rbac_3d1(
 ) -> dict[str, int]:
     """Grant 3D-1 AR/GST defaults on canonical system roles (Org Admin only)."""
     return await _sync_default_crm_roles(session, tenant_id=tenant_id, ar_only=True)
+
+
+async def backfill_organization_rbac_3d2a(
+    session: AsyncSession, *, tenant_id: UUID
+) -> dict[str, int]:
+    """Grant 3D-2a Inventory-to-GL defaults on canonical system roles (Org Admin only)."""
+    return await _sync_default_crm_roles(session, tenant_id=tenant_id, inventory_gl_only=True)
 
 
 async def get_membership_effective_permissions(
