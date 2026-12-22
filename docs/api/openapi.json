@@ -15970,6 +15970,132 @@
           }
         }
       }
+    },
+    "/api/v1/finance/inventory-gl/cutover-preview": {
+      "get": {
+        "tags": [
+          "Inventory-to-GL"
+        ],
+        "summary": "Preview Inventory Gl Cutover Endpoint",
+        "description": "Return live cutover readiness, blockers, and current/target/delta balances.",
+        "operationId": "preview_inventory_gl_cutover_endpoint_api_v1_finance_inventory_gl_cutover_preview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryGlCutoverPreviewRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/inventory-gl/activate": {
+      "post": {
+        "tags": [
+          "Inventory-to-GL"
+        ],
+        "summary": "Activate Inventory Gl Endpoint",
+        "description": "Activate one-way Inventory-to-GL cutover and persist opening snapshots.",
+        "operationId": "activate_inventory_gl_endpoint_api_v1_finance_inventory_gl_activate_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InventoryGlActivateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryGlActivateResultRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reconciliation/inventory-control": {
+      "get": {
+        "tags": [
+          "Inventory-to-GL"
+        ],
+        "summary": "Reconcile Inventory Control Endpoint",
+        "description": "Reconcile stored opening snapshots + post-cutover ledger deltas against GL 1300/1310.",
+        "operationId": "reconcile_inventory_control_endpoint_api_v1_finance_reconciliation_inventory_control_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryControlReconciliationRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15999,6 +16125,46 @@
         ],
         "title": "AcceptedMembershipResponse",
         "description": "Response returned when accepting an organization invitation."
+      },
+      "AccountBalanceDeltaRead": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "account_code": {
+            "type": "string",
+            "title": "Account Code"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "current_gl_balance": {
+            "type": "string",
+            "title": "Current Gl Balance"
+          },
+          "target_value": {
+            "type": "string",
+            "title": "Target Value"
+          },
+          "delta_amount": {
+            "type": "string",
+            "title": "Delta Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_code",
+          "account_name",
+          "current_gl_balance",
+          "target_value",
+          "delta_amount"
+        ],
+        "title": "AccountBalanceDeltaRead",
+        "description": "Current GL balance, target sub-ledger value, and delta to post on activation (A1)."
       },
       "AccountStatus": {
         "type": "string",
@@ -20338,6 +20504,37 @@
         ],
         "title": "CurrencyTotalRead"
       },
+      "CutoverBlockerRead": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "CutoverBlockerRead",
+        "description": "Blocking condition preventing Inventory-to-GL activation (A4)."
+      },
       "DealAmountRead": {
         "properties": {
           "outcome": {
@@ -23064,6 +23261,418 @@
         "title": "HealthResponse",
         "description": "Health-check response contract for liveness and readiness probes."
       },
+      "IncompleteBalanceItemRead": {
+        "properties": {
+          "warehouse_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Warehouse Id"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "on_hand_qty": {
+            "type": "string",
+            "title": "On Hand Qty"
+          },
+          "wac_status": {
+            "type": "string",
+            "title": "Wac Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warehouse_id",
+          "product_id",
+          "on_hand_qty",
+          "wac_status"
+        ],
+        "title": "IncompleteBalanceItemRead",
+        "description": "Positive stock balance missing valid WAC valuation."
+      },
+      "InventoryControlReconciliationRead": {
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "cutover_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Cutover Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "inventory_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Inventory Account Id"
+          },
+          "inventory_account_code": {
+            "type": "string",
+            "title": "Inventory Account Code"
+          },
+          "in_transit_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "In Transit Account Id"
+          },
+          "in_transit_account_code": {
+            "type": "string",
+            "title": "In Transit Account Code"
+          },
+          "opening_on_hand_value": {
+            "type": "string",
+            "title": "Opening On Hand Value"
+          },
+          "post_cutover_on_hand_delta": {
+            "type": "string",
+            "title": "Post Cutover On Hand Delta"
+          },
+          "subledger_on_hand_value": {
+            "type": "string",
+            "title": "Subledger On Hand Value"
+          },
+          "gl_on_hand_balance": {
+            "type": "string",
+            "title": "Gl On Hand Balance"
+          },
+          "gl_on_hand_system_posted": {
+            "type": "string",
+            "title": "Gl On Hand System Posted"
+          },
+          "gl_on_hand_manual_or_other": {
+            "type": "string",
+            "title": "Gl On Hand Manual Or Other"
+          },
+          "variance_on_hand": {
+            "type": "string",
+            "title": "Variance On Hand"
+          },
+          "opening_in_transit_value": {
+            "type": "string",
+            "title": "Opening In Transit Value"
+          },
+          "post_cutover_in_transit_delta": {
+            "type": "string",
+            "title": "Post Cutover In Transit Delta"
+          },
+          "subledger_in_transit_value": {
+            "type": "string",
+            "title": "Subledger In Transit Value"
+          },
+          "gl_in_transit_balance": {
+            "type": "string",
+            "title": "Gl In Transit Balance"
+          },
+          "gl_in_transit_system_posted": {
+            "type": "string",
+            "title": "Gl In Transit System Posted"
+          },
+          "gl_in_transit_manual_or_other": {
+            "type": "string",
+            "title": "Gl In Transit Manual Or Other"
+          },
+          "variance_in_transit": {
+            "type": "string",
+            "title": "Variance In Transit"
+          },
+          "is_reconciled": {
+            "type": "boolean",
+            "title": "Is Reconciled"
+          },
+          "valuation_complete": {
+            "type": "boolean",
+            "title": "Valuation Complete"
+          },
+          "incomplete_balances": {
+            "items": {
+              "$ref": "#/components/schemas/IncompleteBalanceItemRead"
+            },
+            "type": "array",
+            "title": "Incomplete Balances"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of_date",
+          "cutover_date",
+          "currency",
+          "inventory_account_id",
+          "inventory_account_code",
+          "in_transit_account_id",
+          "in_transit_account_code",
+          "opening_on_hand_value",
+          "post_cutover_on_hand_delta",
+          "subledger_on_hand_value",
+          "gl_on_hand_balance",
+          "gl_on_hand_system_posted",
+          "gl_on_hand_manual_or_other",
+          "variance_on_hand",
+          "opening_in_transit_value",
+          "post_cutover_in_transit_delta",
+          "subledger_in_transit_value",
+          "gl_in_transit_balance",
+          "gl_in_transit_system_posted",
+          "gl_in_transit_manual_or_other",
+          "variance_in_transit",
+          "is_reconciled",
+          "valuation_complete",
+          "incomplete_balances"
+        ],
+        "title": "InventoryControlReconciliationRead",
+        "description": "As-of tie-out between stored opening snapshots + ledger deltas and GL 1300/1310 (A5)."
+      },
+      "InventoryGlActivateRequest": {
+        "properties": {
+          "cutover_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Cutover Date"
+          },
+          "opening_grn_lines": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningGrnLineInput"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Opening Grn Lines"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cutover_date"
+        ],
+        "title": "InventoryGlActivateRequest",
+        "description": "Payload to activate one-way Inventory-to-GL cutover (A1, A3, A6, A9)."
+      },
+      "InventoryGlActivateResultRead": {
+        "properties": {
+          "inventory_gl_enabled": {
+            "type": "boolean",
+            "title": "Inventory Gl Enabled"
+          },
+          "cutover_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Cutover Date"
+          },
+          "cutover_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cutover At"
+          },
+          "functional_currency": {
+            "type": "string",
+            "title": "Functional Currency"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "journal_entry_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Number"
+          },
+          "opening_snapshot_count": {
+            "type": "integer",
+            "title": "Opening Snapshot Count"
+          },
+          "in_transit_snapshot_count": {
+            "type": "integer",
+            "title": "In Transit Snapshot Count"
+          },
+          "opening_grn_seeded_count": {
+            "type": "integer",
+            "title": "Opening Grn Seeded Count"
+          },
+          "legacy_unposted_grn_count": {
+            "type": "integer",
+            "title": "Legacy Unposted Grn Count"
+          },
+          "accounts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AccountBalanceDeltaRead"
+            },
+            "type": "object",
+            "title": "Accounts"
+          },
+          "opening_balance_equity_delta": {
+            "type": "string",
+            "title": "Opening Balance Equity Delta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inventory_gl_enabled",
+          "cutover_date",
+          "cutover_at",
+          "functional_currency",
+          "journal_entry_id",
+          "journal_entry_number",
+          "opening_snapshot_count",
+          "in_transit_snapshot_count",
+          "opening_grn_seeded_count",
+          "legacy_unposted_grn_count",
+          "accounts",
+          "opening_balance_equity_delta"
+        ],
+        "title": "InventoryGlActivateResultRead",
+        "description": "Result of activating Inventory-to-GL cutover (A1, A9)."
+      },
+      "InventoryGlCutoverPreviewRead": {
+        "properties": {
+          "inventory_gl_enabled": {
+            "type": "boolean",
+            "title": "Inventory Gl Enabled"
+          },
+          "inventory_gl_cutover_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory Gl Cutover Date"
+          },
+          "inventory_gl_cutover_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory Gl Cutover At"
+          },
+          "org_timezone": {
+            "type": "string",
+            "title": "Org Timezone"
+          },
+          "expected_cutover_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Expected Cutover Date"
+          },
+          "functional_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Functional Currency"
+          },
+          "can_activate": {
+            "type": "boolean",
+            "title": "Can Activate"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/CutoverBlockerRead"
+            },
+            "type": "array",
+            "title": "Blockers"
+          },
+          "accounts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AccountBalanceDeltaRead"
+            },
+            "type": "object",
+            "title": "Accounts"
+          },
+          "opening_balance_equity_delta": {
+            "type": "string",
+            "title": "Opening Balance Equity Delta"
+          },
+          "positive_balance_count": {
+            "type": "integer",
+            "title": "Positive Balance Count"
+          },
+          "in_transit_line_count": {
+            "type": "integer",
+            "title": "In Transit Line Count"
+          },
+          "future_dated_journal_count": {
+            "type": "integer",
+            "title": "Future Dated Journal Count"
+          },
+          "future_dated_journal_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Future Dated Journal Ids"
+          },
+          "pre_cutover_grn_lines": {
+            "items": {
+              "$ref": "#/components/schemas/PreCutoverGrnLineRead"
+            },
+            "type": "array",
+            "title": "Pre Cutover Grn Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inventory_gl_enabled",
+          "inventory_gl_cutover_date",
+          "inventory_gl_cutover_at",
+          "org_timezone",
+          "expected_cutover_date",
+          "functional_currency",
+          "can_activate",
+          "blockers",
+          "accounts",
+          "opening_balance_equity_delta",
+          "positive_balance_count",
+          "in_transit_line_count",
+          "future_dated_journal_count",
+          "future_dated_journal_ids",
+          "pre_cutover_grn_lines"
+        ],
+        "title": "InventoryGlCutoverPreviewRead",
+        "description": "Live cutover readiness & current/target/delta preview (A1, A3, A4, A6)."
+      },
       "InvitationAcceptRequest": {
         "properties": {
           "token": {
@@ -25567,6 +26176,49 @@
         ],
         "title": "NoteUpdate"
       },
+      "OpeningGrnLineInput": {
+        "properties": {
+          "grn_line_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Grn Line Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 9999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit Cost"
+          }
+        },
+        "type": "object",
+        "required": [
+          "grn_line_id",
+          "quantity",
+          "unit_cost"
+        ],
+        "title": "OpeningGrnLineInput",
+        "description": "Explicit pre-cutover GRN line selection to seed into opening GRNI (2150) (A6)."
+      },
       "OrganizationCreate": {
         "properties": {
           "name": {
@@ -25886,6 +26538,106 @@
             ],
             "title": "Round Off Expense Account Id"
           },
+          "inventory_gl_enabled": {
+            "type": "boolean",
+            "title": "Inventory Gl Enabled"
+          },
+          "inventory_gl_cutover_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory Gl Cutover Date"
+          },
+          "inventory_gl_cutover_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory Gl Cutover At"
+          },
+          "inventory_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory Account Id"
+          },
+          "inventory_in_transit_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory In Transit Account Id"
+          },
+          "inventory_adjustment_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory Adjustment Account Id"
+          },
+          "grni_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grni Account Id"
+          },
+          "ppv_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ppv Account Id"
+          },
+          "opening_balance_equity_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Balance Equity Account Id"
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time",
@@ -25927,6 +26679,15 @@
           "sales_contra_account_id",
           "round_off_income_account_id",
           "round_off_expense_account_id",
+          "inventory_gl_enabled",
+          "inventory_gl_cutover_date",
+          "inventory_gl_cutover_at",
+          "inventory_account_id",
+          "inventory_in_transit_account_id",
+          "inventory_adjustment_account_id",
+          "grni_account_id",
+          "ppv_account_id",
+          "opening_balance_equity_account_id",
           "updated_at"
         ],
         "title": "OrganizationSettingRead",
@@ -26279,6 +27040,78 @@
               }
             ],
             "title": "Round Off Expense Account Id"
+          },
+          "inventory_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory Account Id"
+          },
+          "inventory_in_transit_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory In Transit Account Id"
+          },
+          "inventory_adjustment_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventory Adjustment Account Id"
+          },
+          "grni_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grni Account Id"
+          },
+          "ppv_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ppv Account Id"
+          },
+          "opening_balance_equity_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Balance Equity Account Id"
           }
         },
         "type": "object",
@@ -27552,6 +28385,62 @@
         "additionalProperties": false,
         "type": "object",
         "title": "PipelineUpdate"
+      },
+      "PreCutoverGrnLineRead": {
+        "properties": {
+          "grn_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Grn Id"
+          },
+          "grn_number": {
+            "type": "string",
+            "title": "Grn Number"
+          },
+          "grn_line_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Grn Line Id"
+          },
+          "po_number": {
+            "type": "string",
+            "title": "Po Number"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "net_received_qty": {
+            "type": "string",
+            "title": "Net Received Qty"
+          },
+          "unit_cost": {
+            "type": "string",
+            "title": "Unit Cost"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "line_value": {
+            "type": "string",
+            "title": "Line Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "grn_id",
+          "grn_number",
+          "grn_line_id",
+          "po_number",
+          "sku",
+          "net_received_qty",
+          "unit_cost",
+          "currency",
+          "line_value"
+        ],
+        "title": "PreCutoverGrnLineRead",
+        "description": "Posted pre-cutover GRN line eligible for opening GRNI seeding (A6)."
       },
       "PriceBookCreate": {
         "properties": {
@@ -33388,6 +34277,7 @@
           "adjustment_out",
           "transfer_out",
           "transfer_in",
+          "transfer_cancel_in",
           "reservation_fulfill",
           "receipt",
           "return_to_supplier"

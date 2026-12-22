@@ -121,6 +121,15 @@ export interface OrganizationSetting {
   sales_contra_account_id: string | null;
   round_off_income_account_id: string | null;
   round_off_expense_account_id: string | null;
+  inventory_gl_enabled: boolean;
+  inventory_gl_cutover_date: string | null;
+  inventory_gl_cutover_at: string | null;
+  inventory_account_id: string | null;
+  inventory_in_transit_account_id: string | null;
+  inventory_adjustment_account_id: string | null;
+  grni_account_id: string | null;
+  ppv_account_id: string | null;
+  opening_balance_equity_account_id: string | null;
   updated_at: string;
 }
 
@@ -153,6 +162,12 @@ export interface OrganizationSettingUpdatePayload {
   sales_contra_account_id?: string | null;
   round_off_income_account_id?: string | null;
   round_off_expense_account_id?: string | null;
+  inventory_account_id?: string | null;
+  inventory_in_transit_account_id?: string | null;
+  inventory_adjustment_account_id?: string | null;
+  grni_account_id?: string | null;
+  ppv_account_id?: string | null;
+  opening_balance_equity_account_id?: string | null;
 }
 
 export interface AuthContextResponse {

@@ -1,0 +1,737 @@
+"""Tests for Phase 3D-2a Inventory-to-GL posting, cutover, and amendments A1-A9."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+from app.common.models import Base
+from app.core.database import get_db_session
+from app.core.exceptions import AppError, ConflictError
+from app.core.security import require_csrf_protection
+from app.main import create_app
+from app.modules.authentication.dependencies import (
+    TenantPrincipalContext,
+    require_active_organization,
+)
+from app.modules.finance.coa_service import initialize_finance, list_accounts
+from app.modules.finance.journals_service import (
+    create_journal_entry,
+    delete_journal_entry,
+    update_journal_entry,
+)
+from app.modules.finance.models import FinJournalEntry, FinJournalLine
+from app.modules.finance.posting_service import post_journal_entry, reverse_journal_entry
+from app.modules.finance.schemas import (
+    FinanceInitializeRequest,
+    JournalEntryCreate,
+    JournalEntryUpdate,
+    JournalLineInput,
+    JournalPostRequest,
+    JournalReverseRequest,
+)
+from app.modules.inventory.models import (
+    InvStockBalance,
+    InvStockLedger,
+    InvWarehouse,
+    StockMovementType,
+)
+from app.modules.inventory.schemas import (
+    StockAdjustmentCreate,
+    StockTransferCreate,
+    StockTransferLineInput,
+)
+from app.modules.inventory.stock_service import create_stock_adjustment
+from app.modules.inventory.transfers_service import (
+    cancel_transfer,
+    create_transfer,
+    dispatch_transfer,
+    receive_transfer,
+)
+from app.modules.inventory_gl import models as _inv_gl_models  # noqa: F401
+from app.modules.inventory_gl.models import InvGlOpeningGrnLine, OpeningGrnLineStatus
+from app.modules.inventory_gl.posting import org_today
+from app.modules.inventory_gl.schemas import InventoryGlActivateRequest, OpeningGrnLineInput
+from app.modules.inventory_gl.service import (
+    activate_inventory_gl,
+    get_cutover_preview,
+    get_inventory_control_reconciliation,
+)
+from app.modules.organizations.models import Organization, OrganizationSetting
+from app.modules.organizations.schemas import OrganizationSettingUpdate
+from app.modules.organizations.service import update_organization_settings
+from app.modules.procurement.models import ProcSupplier
+from app.modules.procurement.orders_service import approve_purchase_order, create_purchase_order
+from app.modules.procurement.receipts_service import (
+    create_goods_receipt,
+    post_goods_receipt,
+    reverse_goods_receipt,
+)
+from app.modules.procurement.schemas import (
+    GoodsReceiptCreate,
+    GoodsReceiptLineInput,
+    GoodsReceiptReversalLineInput,
+    GoodsReceiptReverseRequest,
+    ProcurementVersionActionRequest,
+    PurchaseOrderCreate,
+    PurchaseOrderLineInput,
+)
+from app.modules.rbac.catalog import ALL_PERMISSIONS
+from app.modules.sales.models import ProductType, SalesProduct
+from app.modules.users.models import OrganizationMembership, User
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+
+async def _make_env(
+    *, currency: str = "INR", timezone: str = "UTC", init_gl: bool = True
+) -> tuple[
+    async_sessionmaker[AsyncSession],
+    TenantPrincipalContext,
+    Organization,
+    OrganizationSetting,
+    InvWarehouse,
+    InvWarehouse,
+    SalesProduct,
+    ProcSupplier,
+    dict[str, uuid.UUID],
+]:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
+
+    today = date.today()
+    async with factory.begin() as db:
+        u = User(id=uuid.uuid4(), email="invgl@test.local", password_hash="$x")
+        org = Organization(id=uuid.uuid4(), name="InvGL Org", slug=f"invgl-{uuid.uuid4().hex[:6]}")
+        db.add_all([u, org])
+        await db.flush()
+        settings = OrganizationSetting(
+            tenant_id=org.id,
+            default_currency=currency,
+            timezone=timezone,
+            allow_self_approval_procurement=True,
+            allow_self_posting_journal=True,
+        )
+        m = OrganizationMembership(tenant_id=org.id, user_id=u.id, status="active")
+        wh1 = InvWarehouse(tenant_id=org.id, code="MAIN", name="Main", is_default=True)
+        wh2 = InvWarehouse(tenant_id=org.id, code="WEST", name="West", is_default=False)
+        prod = SalesProduct(
+            tenant_id=org.id,
+            sku="WIDGET-01",
+            name="Widget 01",
+            product_type=ProductType.GOOD.value,
+            unit_of_measure="unit",
+            currency=currency,
+            default_unit_price=Decimal("100.00"),
+        )
+        sup = ProcSupplier(
+            tenant_id=org.id, code="SUP-1", name="Supplier 1", currency=currency, is_active=True
+        )
+        db.add_all([settings, m, wh1, wh2, prod, sup])
+        await db.flush()
+
+        principal = TenantPrincipalContext(
+            user_id=u.id,
+            email=u.email,
+            session_id=uuid.uuid4(),
+            active_organization_id=org.id,
+            membership_id=m.id,
+            permissions=frozenset(spec.code for spec in ALL_PERMISSIONS),
+        )
+        acct_by_code: dict[str, uuid.UUID] = {}
+        if init_gl:
+            await initialize_finance(
+                db,
+                principal=principal,
+                payload=FinanceInitializeRequest(
+                    functional_currency=currency,
+                    fiscal_year_start_month=1,
+                    initial_fiscal_year_start_year=today.year,
+                ),
+                idempotency_key=f"gl-init-{org.id}",
+            )
+            accts = (await list_accounts(db, principal=principal, limit=100)).items
+            acct_by_code = {a.code: a.id for a in accts}
+    return factory, principal, org, settings, wh1, wh2, prod, sup, acct_by_code
+
+
+async def _create_and_post_grn(
+    db: AsyncSession,
+    principal: TenantPrincipalContext,
+    sup: ProcSupplier,
+    wh: InvWarehouse,
+    prod: SalesProduct,
+    *,
+    qty: Decimal,
+    unit_cost: Decimal,
+    received_date: date | None = None,
+    currency: str = "INR",
+):
+    po = await create_purchase_order(
+        db,
+        principal=principal,
+        payload=PurchaseOrderCreate(
+            supplier_id=sup.id,
+            warehouse_id=wh.id,
+            currency=currency,
+            lines=[
+                PurchaseOrderLineInput(
+                    product_id=prod.id, quantity=qty, unit_cost=unit_cost, discount_pct=Decimal("0")
+                )
+            ],
+        ),
+        idempotency_key=str(uuid.uuid4()),
+    )
+    po = await approve_purchase_order(
+        db,
+        principal=principal,
+        po_id=po.id,
+        payload=ProcurementVersionActionRequest(expected_version=po.version),
+        idempotency_key=str(uuid.uuid4()),
+    )
+    grn = await create_goods_receipt(
+        db,
+        principal=principal,
+        payload=GoodsReceiptCreate(
+            purchase_order_id=po.id,
+            received_date=received_date or date.today(),
+            lines=[GoodsReceiptLineInput(po_line_id=po.lines[0].id, quantity_received=qty)],
+        ),
+        idempotency_key=str(uuid.uuid4()),
+    )
+    grn = await post_goods_receipt(
+        db,
+        principal=principal,
+        grn_id=grn.id,
+        payload=ProcurementVersionActionRequest(expected_version=grn.version),
+        idempotency_key=str(uuid.uuid4()),
+    )
+    return po, grn
+
+
+@pytest.mark.asyncio
+async def test_pre_cutover_org_unchanged_zero_gl_journals() -> None:
+    factory, p, org, _s, wh1, _wh2, prod, sup, _accts = await _make_env()
+    async with factory.begin() as db:
+        await create_stock_adjustment(
+            db,
+            principal=p,
+            payload=StockAdjustmentCreate(
+                warehouse_id=wh1.id,
+                product_id=prod.id,
+                movement_type="opening_balance",
+                quantity=Decimal("5.0000"),
+                unit_cost=Decimal("100.0000"),
+                reason="pre-cutover",
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        await _create_and_post_grn(
+            db, p, sup, wh1, prod, qty=Decimal("2.0000"), unit_cost=Decimal("120.0000")
+        )
+        je_count = len(
+            (
+                await db.execute(
+                    select(FinJournalEntry).where(FinJournalEntry.tenant_id == org.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert je_count == 0
+        ledgers = list(
+            (
+                await db.execute(
+                    select(InvStockLedger).where(InvStockLedger.tenant_id == org.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert all(not r.is_post_cutover and r.value_delta is None for r in ledgers)
+
+
+@pytest.mark.asyncio
+async def test_activation_a1_delta_a3_date_a4_blockers_a6_grn_a9_replay() -> None:
+    factory, p, org, settings, wh1, wh2, prod, sup, accts = await _make_env(timezone="Asia/Kolkata")
+    today_org = org_today(settings)
+
+    async with factory.begin() as db:
+        # Pre-cutover: GRN1 10 @ 100 (opening_seeded) + GRN2 5 @ 100 (legacy_unposted)
+        _, grn1 = await _create_and_post_grn(
+            db, p, sup, wh1, prod, qty=Decimal("10.0000"), unit_cost=Decimal("100.0000")
+        )
+        _, grn2 = await _create_and_post_grn(
+            db, p, sup, wh1, prod, qty=Decimal("5.0000"), unit_cost=Decimal("100.0000")
+        )
+        # Pre-cutover manual JE on 1300 = Dr 300.00 / Cr 3300 300.00 (A1 delta must be 1200.00!)
+        je_m = await create_journal_entry(
+            db,
+            principal=p,
+            payload=JournalEntryCreate(
+                posting_date=today_org,
+                description="Pre-cutover manual 1300",
+                lines=[
+                    JournalLineInput(account_id=accts["1300"], debit_amount=Decimal("300.00")),
+                    JournalLineInput(account_id=accts["3300"], credit_amount=Decimal("300.00")),
+                ],
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        await post_journal_entry(
+            db,
+            principal=p,
+            entry_id=je_m.id,
+            payload=JournalPostRequest(expected_version=je_m.version),
+            idempotency_key=str(uuid.uuid4()),
+        )
+
+        # A3: Past/future cutover_date rejected (422)
+        with pytest.raises(AppError) as exc_dt:
+            await activate_inventory_gl(
+                db,
+                principal=p,
+                payload=InventoryGlActivateRequest(cutover_date=today_org - timedelta(days=1)),
+                idempotency_key=str(uuid.uuid4()),
+            )
+        assert exc_dt.value.status_code == 422
+        assert exc_dt.value.code == "invalid_cutover_date"
+
+        # Preview checks A1 current/target/delta
+        prev = await get_cutover_preview(db, principal=p)
+        assert prev.can_activate is True
+        assert prev.accounts["inventory"].current_gl_balance == Decimal("300.00")
+        assert prev.accounts["inventory"].target_value == Decimal("1500.00")
+        assert prev.accounts["inventory"].delta_amount == Decimal("1200.00")
+
+        # Activate with GRN1 selected as opening_seeded (A6); GRN2 becomes legacy_unposted
+        act_key = f"act-{uuid.uuid4()}"
+        act_payload = InventoryGlActivateRequest(
+            cutover_date=today_org,
+            opening_grn_lines=[
+                OpeningGrnLineInput(
+                    grn_line_id=grn1.lines[0].id,
+                    quantity=Decimal("10.0000"),
+                    unit_cost=Decimal("100.0000"),
+                )
+            ],
+        )
+        res = await activate_inventory_gl(
+            db, principal=p, payload=act_payload, idempotency_key=act_key
+        )
+        assert res.inventory_gl_enabled is True
+        assert res.accounts["inventory"].delta_amount == Decimal("1200.00")
+        assert res.accounts["grni"].target_value == Decimal("1000.00")
+        assert res.opening_balance_equity_delta == Decimal("200.00")
+        assert res.opening_grn_seeded_count == 1
+        assert res.legacy_unposted_grn_count == 1
+
+        # A9: Replay with same Idempotency-Key returns exact original result post-activation!
+        replay = await activate_inventory_gl(
+            db, principal=p, payload=act_payload, idempotency_key=act_key
+        )
+        assert replay.journal_entry_id == res.journal_entry_id
+        assert replay.opening_grn_seeded_count == 1
+
+        # A9: New key returns 409 already enabled
+        with pytest.raises(AppError) as exc_dup:
+            await activate_inventory_gl(
+                db, principal=p, payload=act_payload, idempotency_key=str(uuid.uuid4())
+            )
+        assert exc_dup.value.status_code == 409
+        assert exc_dup.value.code == "inventory_gl_already_enabled"
+
+        # Verify A6 frozen classifications
+        snaps = {
+            r.grn_line_id: r
+            for r in (
+                await db.execute(
+                    select(InvGlOpeningGrnLine).where(InvGlOpeningGrnLine.tenant_id == org.id)
+                )
+            )
+            .scalars()
+            .all()
+        }
+        assert snaps[grn1.lines[0].id].status == OpeningGrnLineStatus.OPENING_SEEDED.value
+        assert snaps[grn2.lines[0].id].status == OpeningGrnLineStatus.LEGACY_UNPOSTED.value
+
+        # A4: Enabling allow_negative_stock while active is blocked (409)
+        with pytest.raises(ConflictError):
+            await update_organization_settings(
+                db,
+                tenant_id=org.id,
+                actor_user_id=p.user_id,
+                actor_membership_id=p.membership_id,
+                payload=OrganizationSettingUpdate(allow_negative_stock=True),
+            )
+
+        # A7: Manual JE targeting 1300/1310/2150 blocked while active
+        for code in ("1300", "1310", "2150"):
+            with pytest.raises(AppError) as exc_ctrl:
+                await create_journal_entry(
+                    db,
+                    principal=p,
+                    payload=JournalEntryCreate(
+                        posting_date=today_org,
+                        description=f"Forbidden manual {code}",
+                        lines=[
+                            JournalLineInput(account_id=accts[code], debit_amount=Decimal("10.00")),
+                            JournalLineInput(
+                                account_id=accts["5900"], credit_amount=Decimal("10.00")
+                            ),
+                        ],
+                    ),
+                    idempotency_key=str(uuid.uuid4()),
+                )
+            assert exc_ctrl.value.code == "controlled_account_manual_posting_blocked"
+
+        # A7: Generic reverse/edit/delete of cutover system JE blocked
+        assert res.journal_entry_id is not None
+        cut_je = (
+            await db.execute(
+                select(FinJournalEntry).where(FinJournalEntry.id == res.journal_entry_id)
+            )
+        ).scalar_one()
+        with pytest.raises(AppError) as exc_rev:
+            await reverse_journal_entry(
+                db,
+                principal=p,
+                entry_id=cut_je.id,
+                payload=JournalReverseRequest(
+                    expected_version=cut_je.version,
+                    reversal_date=today_org,
+                    reason="Should fail",
+                ),
+                idempotency_key=str(uuid.uuid4()),
+            )
+        assert exc_rev.value.code == "system_journal_immutable"
+        with pytest.raises(AppError):
+            await update_journal_entry(
+                db,
+                principal=p,
+                entry_id=cut_je.id,
+                payload=JournalEntryUpdate(expected_version=cut_je.version, description="hack"),
+            )
+        with pytest.raises(AppError):
+            await delete_journal_entry(
+                db, principal=p, entry_id=cut_je.id, expected_version=cut_je.version
+            )
+
+        # Post-cutover RTS on legacy_unposted GRN2 debits 5600 (NOT 2150!)
+        grn2_after = await reverse_goods_receipt(
+            db,
+            principal=p,
+            grn_id=grn2.id,
+            payload=GoodsReceiptReverseRequest(
+                expected_version=grn2.version,
+                reason="Return legacy unposted",
+                lines=[
+                    GoodsReceiptReversalLineInput(
+                        grn_line_id=grn2.lines[0].id, quantity_returned=Decimal("2.0000")
+                    )
+                ],
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert len(grn2_after.reversals) == 1
+        rts_je = (
+            await db.execute(
+                select(FinJournalEntry).where(
+                    FinJournalEntry.source_type == "grn_reversal",
+                    FinJournalEntry.source_id == grn2_after.reversals[0].id,
+                )
+            )
+        ).scalar_one()
+        rts_lines = list(
+            (
+                await db.execute(
+                    select(FinJournalLine).where(FinJournalLine.journal_entry_id == rts_je.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert any(
+            ln.account_id == accts["5600"] and ln.debit_amount == Decimal("200.00")
+            for ln in rts_lines
+        )
+        assert all(ln.account_id != accts["2150"] for ln in rts_lines)
+
+        # Reconciliation on activation day matches 1300 & 1310 with 0.00 variance!
+        recon = await get_inventory_control_reconciliation(
+            db, principal=p, as_of_date=today_org
+        )
+        assert recon.is_reconciled is True
+        assert recon.variance_on_hand == Decimal("0.00")
+        assert recon.variance_in_transit == Decimal("0.00")
+        assert recon.subledger_on_hand_value == Decimal("1300.00")
+
+
+@pytest.mark.asyncio
+async def test_a4_blockers_and_future_dated_journals() -> None:
+    factory, p, org, settings, wh1, _wh2, prod, _sup, accts = await _make_env()
+    today_org = org_today(settings)
+    async with factory.begin() as db:
+        # Uncosted adjustment creates incomplete WAC
+        await create_stock_adjustment(
+            db,
+            principal=p,
+            payload=StockAdjustmentCreate(
+                warehouse_id=wh1.id,
+                product_id=prod.id,
+                movement_type="adjustment_in",
+                quantity=Decimal("3.0000"),
+                reason="uncosted",
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        # Future-dated journal on 1300
+        je_fut = await create_journal_entry(
+            db,
+            principal=p,
+            payload=JournalEntryCreate(
+                posting_date=today_org + timedelta(days=2),
+                description="Future 1300",
+                lines=[
+                    JournalLineInput(account_id=accts["1300"], debit_amount=Decimal("50.00")),
+                    JournalLineInput(account_id=accts["3300"], credit_amount=Decimal("50.00")),
+                ],
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        await post_journal_entry(
+            db,
+            principal=p,
+            entry_id=je_fut.id,
+            payload=JournalPostRequest(expected_version=je_fut.version),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        prev = await get_cutover_preview(db, principal=p)
+        codes = {b.code for b in prev.blockers}
+        assert "incomplete_wac_exists" in codes
+        assert "future_dated_inventory_journals_exist" in codes
+        assert prev.can_activate is False
+
+
+@pytest.mark.asyncio
+async def test_mixed_awkward_decimal_operations_tie_out_exact_zero_variance() -> None:
+    factory, p, org, settings, wh1, wh2, prod, sup, accts = await _make_env()
+    today_org = org_today(settings)
+
+    async with factory.begin() as db:
+        await activate_inventory_gl(
+            db,
+            principal=p,
+            payload=InventoryGlActivateRequest(cutover_date=today_org),
+            idempotency_key=str(uuid.uuid4()),
+        )
+
+        # Awkward decimal receipt #1: 3.3333 @ 10.1111
+        _, grn1 = await _create_and_post_grn(
+            db, p, sup, wh1, prod, qty=Decimal("3.3333"), unit_cost=Decimal("10.1111")
+        )
+        # Awkward decimal receipt #2: 7.7777 @ 19.3337 (shifts WAC!)
+        await _create_and_post_grn(
+            db, p, sup, wh1, prod, qty=Decimal("7.7777"), unit_cost=Decimal("19.3337")
+        )
+        # Adjustment in: 1.1111 @ 14.5555
+        await create_stock_adjustment(
+            db,
+            principal=p,
+            payload=StockAdjustmentCreate(
+                warehouse_id=wh1.id,
+                product_id=prod.id,
+                movement_type="adjustment_in",
+                quantity=Decimal("1.1111"),
+                unit_cost=Decimal("14.5555"),
+                reason="cycle count gain",
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        # Transfer dispatch -> receive
+        trf1 = await create_transfer(
+            db,
+            principal=p,
+            payload=StockTransferCreate(
+                source_warehouse_id=wh1.id,
+                destination_warehouse_id=wh2.id,
+                lines=[StockTransferLineInput(product_id=prod.id, quantity=Decimal("2.2222"))],
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        trf1 = await dispatch_transfer(
+            db,
+            principal=p,
+            transfer_id=trf1.id,
+            expected_version=trf1.version,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        await receive_transfer(
+            db,
+            principal=p,
+            transfer_id=trf1.id,
+            expected_version=trf1.version,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        # Transfer dispatch -> CANCEL while in transit (TRANSFER_CANCEL_IN!)
+        trf2 = await create_transfer(
+            db,
+            principal=p,
+            payload=StockTransferCreate(
+                source_warehouse_id=wh1.id,
+                destination_warehouse_id=wh2.id,
+                lines=[StockTransferLineInput(product_id=prod.id, quantity=Decimal("1.5000"))],
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        trf2 = await dispatch_transfer(
+            db,
+            principal=p,
+            transfer_id=trf2.id,
+            expected_version=trf2.version,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        await cancel_transfer(
+            db, principal=p, transfer_id=trf2.id, expected_version=trf2.version
+        )
+        # Verify TRANSFER_CANCEL_IN movement row exists
+        cancel_row = await db.scalar(
+            select(InvStockLedger).where(
+                InvStockLedger.tenant_id == org.id,
+                InvStockLedger.movement_type == StockMovementType.TRANSFER_CANCEL_IN.value,
+            )
+        )
+        assert cancel_row is not None
+
+        # RTS where commercial cost (10.1111) != blended WAC -> posts diff to 5150 PPV!
+        await reverse_goods_receipt(
+            db,
+            principal=p,
+            grn_id=grn1.id,
+            payload=GoodsReceiptReverseRequest(
+                expected_version=grn1.version,
+                reason="Damaged awkward decimal batch",
+                lines=[
+                    GoodsReceiptReversalLineInput(
+                        grn_line_id=grn1.lines[0].id, quantity_returned=Decimal("1.3333")
+                    )
+                ],
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        ppv_lines = list(
+            (
+                await db.execute(
+                    select(FinJournalLine).where(
+                        FinJournalLine.tenant_id == org.id,
+                        FinJournalLine.account_id == accts["5150"],
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(ppv_lines) == 1
+
+        # Adjustment out
+        await create_stock_adjustment(
+            db,
+            principal=p,
+            payload=StockAdjustmentCreate(
+                warehouse_id=wh2.id,
+                product_id=prod.id,
+                movement_type="adjustment_out",
+                quantity=Decimal("0.5000"),
+                reason="scrap",
+            ),
+            idempotency_key=str(uuid.uuid4()),
+        )
+
+        # Final as-of reconciliation MUST be exact 0.00 variance on BOTH 1300 and 1310!
+        recon = await get_inventory_control_reconciliation(
+            db, principal=p, as_of_date=today_org
+        )
+        assert recon.valuation_complete is True
+        assert recon.variance_on_hand == Decimal("0.00")
+        assert recon.variance_in_transit == Decimal("0.00")
+        assert recon.is_reconciled is True
+        # Double-check against live inv_stock_balances valuation sum
+        live_bals = list(
+            (
+                await db.execute(
+                    select(InvStockBalance).where(
+                        InvStockBalance.tenant_id == org.id,
+                        InvStockBalance.on_hand_qty > Decimal("0"),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        live_sum = sum(
+            (
+                (b.on_hand_qty * b.wac_unit_cost).quantize(Decimal("0.01"))
+                for b in live_bals
+                if b.wac_unit_cost is not None
+            ),
+            Decimal("0.00"),
+        )
+        assert live_sum == recon.gl_on_hand_balance
+
+
+@pytest.mark.asyncio
+async def test_http_activate_persists_across_new_session() -> None:
+    factory, p, org, settings, _wh1, _wh2, _prod, _sup, _accts = await _make_env()
+    today_org = org_today(settings)
+    app = create_app()
+
+    async def _override_session():  # type: ignore[no-untyped-def]
+        async with factory() as s:
+            try:
+                yield s
+            except Exception:
+                await s.rollback()
+                raise
+
+    async def _override_org() -> TenantPrincipalContext:
+        return p
+
+    async def _noop_csrf() -> None:
+        return None
+
+    app.dependency_overrides[get_db_session] = _override_session
+    app.dependency_overrides[require_csrf_protection] = _noop_csrf
+    app.dependency_overrides[require_active_organization] = _override_org
+
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            r = await client.post(
+                "/api/v1/finance/inventory-gl/activate",
+                json={"cutover_date": today_org.isoformat()},
+                headers={"Idempotency-Key": "http-act-1"},
+            )
+            assert r.status_code == 200, r.text
+            assert r.json()["inventory_gl_enabled"] is True
+
+            # Verify persistence from a BRAND-NEW SQLAlchemy session!
+            async with factory() as check_db:
+                row = await check_db.scalar(
+                    select(OrganizationSetting).where(OrganizationSetting.tenant_id == org.id)
+                )
+                assert row is not None and row.inventory_gl_enabled is True
+
+            r_rec = await client.get(
+                "/api/v1/finance/reconciliation/inventory-control",
+                params={"as_of_date": today_org.isoformat()},
+            )
+            assert r_rec.status_code == 200, r_rec.text
+            assert r_rec.json()["is_reconciled"] is True
+    finally:
+        app.dependency_overrides.clear()
