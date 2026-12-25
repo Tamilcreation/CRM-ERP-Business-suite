@@ -349,6 +349,15 @@ class OrganizationSetting(
     rcm_output_igst_account_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), nullable=True
     )
+    # Phase 3D-3a Customer Receipts settings (independent release gate; default OFF)
+    receipts_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    receipts_activated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    receipts_default_advance_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    receipts_allow_self_post: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class Branch(
