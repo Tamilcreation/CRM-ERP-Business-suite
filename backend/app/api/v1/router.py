@@ -13,6 +13,7 @@ from app.modules.finance.router import router as finance_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.inventory_gl.router import router as inventory_gl_router
 from app.modules.organizations.router import router as organizations_router
+from app.modules.payments.router import router as payments_router
 from app.modules.procurement.router import router as procurement_router
 from app.modules.rbac.router import (
     permissions_router,
@@ -46,3 +47,4 @@ api_v1_router.include_router(finance_router)
 api_v1_router.include_router(ar_router)
 api_v1_router.include_router(ap_router)
 api_v1_router.include_router(inventory_gl_router)
+api_v1_router.include_router(payments_router)
