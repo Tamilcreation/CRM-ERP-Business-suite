@@ -280,6 +280,7 @@ async def update_payment_account(
         row.is_active = payload.is_active
     row.version += 1
     await session.flush()
+    await session.refresh(row, attribute_names=["created_at", "updated_at"])
 
     result = PaymentAccountRead.model_validate(row)
     await record_audit_event(

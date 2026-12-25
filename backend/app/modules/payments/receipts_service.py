@@ -312,6 +312,7 @@ def _serialize_alloc_inputs(items: list[ReceiptAllocationInput]) -> list[dict[st
 async def _build_receipt_read(
     session: AsyncSession, *, tenant_id: UUID, pay: FinPayment
 ) -> ReceiptRead:
+    await session.refresh(pay, attribute_names=["created_at", "updated_at"])
     bal_map = await get_payment_balances_map(session, tenant_id=tenant_id, payment_ids=[pay.id])
     allocated, available = bal_map.get(pay.id, (ZERO, ZERO))
     if pay.crm_account_id is None:

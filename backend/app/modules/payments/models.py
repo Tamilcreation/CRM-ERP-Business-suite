@@ -165,7 +165,7 @@ class FinBankMovement(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
             name="fk_fin_bank_movements_tenant_acct",
         ),
         CheckConstraint(
-            "length(btrim(canonical_transaction_id)) >= 1",
+            "length(trim(canonical_transaction_id)) >= 1",
             name="fin_bank_movements_canon_nonempty",
         ),
         Index(
@@ -175,9 +175,7 @@ class FinBankMovement(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
         ),
     )
 
-    physical_bank_account_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), nullable=False
-    )
+    physical_bank_account_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     canonical_transaction_id: Mapped[str] = mapped_column(String(120), nullable=False)
     raw_transaction_id: Mapped[str] = mapped_column(String(120), nullable=False)
     created_by_membership_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
@@ -261,6 +259,7 @@ class FinPayment(Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMixin):
             "payment_number",
             unique=True,
             postgresql_where=text("payment_number IS NOT NULL"),
+            sqlite_where=text("payment_number IS NOT NULL"),
         ),
         Index(
             "uq_fin_payments_tenant_bank_mvt",
@@ -268,6 +267,7 @@ class FinPayment(Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMixin):
             "bank_movement_id",
             unique=True,
             postgresql_where=text("bank_movement_id IS NOT NULL"),
+            sqlite_where=text("bank_movement_id IS NOT NULL"),
         ),
         Index(
             "uq_fin_payments_tenant_cash_voucher",
@@ -276,6 +276,9 @@ class FinPayment(Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMixin):
             "cash_voucher_no",
             unique=True,
             postgresql_where=text(
+                "cash_voucher_no IS NOT NULL AND status IN ('posted', 'reversed')"
+            ),
+            sqlite_where=text(
                 "cash_voucher_no IS NOT NULL AND status IN ('posted', 'reversed')"
             ),
         ),
@@ -428,6 +431,7 @@ class FinPaymentEvent(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
             "payment_id",
             unique=True,
             postgresql_where=text("event_kind = 'post'"),
+            sqlite_where=text("event_kind = 'post'"),
         ),
         Index(
             "uq_fin_payment_events_one_reverse",
@@ -435,6 +439,7 @@ class FinPaymentEvent(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
             "payment_id",
             unique=True,
             postgresql_where=text("event_kind = 'reverse'"),
+            sqlite_where=text("event_kind = 'reverse'"),
         ),
         Index(
             "uq_fin_payment_events_one_inverse",
@@ -442,6 +447,7 @@ class FinPaymentEvent(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
             "original_event_id",
             unique=True,
             postgresql_where=text("original_event_id IS NOT NULL"),
+            sqlite_where=text("original_event_id IS NOT NULL"),
         ),
         Index("ix_fin_payment_events_tenant_date", "tenant_id", "effective_date"),
         Index("ix_fin_payment_events_tenant_batch", "tenant_id", "batch_id"),
@@ -519,6 +525,7 @@ class FinPaymentAllocation(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
             "original_allocation_id",
             unique=True,
             postgresql_where=text("original_allocation_id IS NOT NULL"),
+            sqlite_where=text("original_allocation_id IS NOT NULL"),
         ),
         Index("ix_fin_pay_alloc_tenant_inv", "tenant_id", "invoice_id"),
         Index("ix_fin_pay_alloc_tenant_pay", "tenant_id", "payment_id"),
@@ -566,6 +573,7 @@ class FinDocumentSettlementVersion(Base, UUIDPrimaryKeyMixin, TenantScopedMixin)
             "invoice_id",
             unique=True,
             postgresql_where=text("invoice_id IS NOT NULL"),
+            sqlite_where=text("invoice_id IS NOT NULL"),
         ),
     )
 
