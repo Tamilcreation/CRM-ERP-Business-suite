@@ -3,6 +3,7 @@
 import {
   ArrowLeft,
   CheckCircle2,
+  FilePlus2,
   Pencil,
   RotateCcw,
   ShieldAlert,
@@ -12,6 +13,13 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import {
+  AP_PERMS,
+  ApBillStatusBadge,
+  ApFeedback,
+  RETURN_ATTRIBUTION_OPTIONS,
+  type ReturnAttributionOption,
+} from "@/components/finance/ap-helpers";
 import { PageHeader } from "@/components/layout/page-header";
 import {
   compareQty4,
@@ -41,7 +49,9 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useApBills, useCreateApBillFromGrn } from "@/hooks/use-ap";
 import { useAuth } from "@/hooks/use-auth";
 import {
   useDeleteGoodsReceipt,
@@ -52,6 +62,7 @@ import {
   useUpdateGoodsReceipt,
 } from "@/hooks/use-procurement";
 import { toast } from "@/stores/toast-store";
+import type { ApPriceMode } from "@/types/ap";
 import type {
   GoodsReceiptDetailRead,
   GoodsReceiptLineRead,
@@ -91,12 +102,22 @@ function ReceiptDetailContent() {
   const canPost = hasPermission(PROCUREMENT_PERMS.RECEIPTS_POST);
   const canReverse = hasPermission(PROCUREMENT_PERMS.RECEIPTS_REVERSE);
   const canReadOrders = hasPermission(PROCUREMENT_PERMS.ORDERS_READ);
+  const canCreateBill = hasPermission(AP_PERMS.BILLS_CREATE);
+  const canReadBills = hasPermission(AP_PERMS.BILLS_READ);
+  const canCreateApNote = hasPermission(AP_PERMS.NOTES_CREATE);
 
   const grnQuery = useGoodsReceiptDetail(grnId, Boolean(grnId));
   const grn = grnQuery.data;
 
   const isDraft = grn?.status === "draft";
   const isPosted = grn?.status === "posted";
+
+  const linkedBillsQuery = useApBills(
+    { goods_receipt_id: grnId, limit: 50 },
+    Boolean(grnId && isPosted && canReadBills)
+  );
+  const createBillFromGrnMutation = useCreateApBillFromGrn();
+  const billDraftKey = useIdempotencyIntent();
 
   const poQuery = usePurchaseOrderDetail(
     grn?.purchase_order_id ?? "",
@@ -128,6 +149,21 @@ function ReceiptDetailContent() {
   const [rtsOpen, setRtsOpen] = useState(false);
   const [rtsReason, setRtsReason] = useState("");
   const [rtsQtyByGrnLine, setRtsQtyByGrnLine] = useState<Record<string, string>>({});
+  const [rtsAttrByGrnLine, setRtsAttrByGrnLine] = useState<
+    Record<string, ReturnAttributionOption>
+  >({});
+
+  // Create Supplier Bill Draft modal
+  const [billModalOpen, setBillModalOpen] = useState(false);
+  const [billError, setBillError] = useState<unknown>(null);
+  const [billInvNo, setBillInvNo] = useState("");
+  const [billInvDate, setBillInvDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [billPostingDate, setBillPostingDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [billDueDate, setBillDueDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [billPriceMode, setBillPriceMode] = useState<ApPriceMode>("exclusive");
+  const [billNotes, setBillNotes] = useState("");
 
   function resetDraftState(latest?: GoodsReceiptDetailRead) {
     setIsEditingDraft(false);
@@ -213,14 +249,46 @@ function ReceiptDetailContent() {
   function openRtsModal() {
     if (!grn) return;
     const init: Record<string, string> = {};
+    const initAttr: Record<string, ReturnAttributionOption> = {};
     for (const line of grn.lines) {
       init[line.id] = "0.0000";
+      initAttr[line.id] = "auto";
     }
     setRtsQtyByGrnLine(init);
+    setRtsAttrByGrnLine(initAttr);
     setRtsReason("");
     setActionError(null);
     reverseKey.resetKey();
     setRtsOpen(true);
+  }
+
+  async function handleCreateBillFromGrn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!grn) return;
+    setBillError(null);
+    try {
+      const created = await billDraftKey.runOnce((key) =>
+        createBillFromGrnMutation.mutateAsync({
+          grnId: grn.id,
+          payload: {
+            supplier_invoice_number: billInvNo.trim(),
+            supplier_invoice_date: billInvDate,
+            posting_date: billPostingDate,
+            due_date: billDueDate,
+            price_mode: billPriceMode,
+            notes: billNotes.trim() || null,
+          },
+          idempotencyKey: key,
+        })
+      );
+      if (created) {
+        setBillModalOpen(false);
+        toast({ title: "Created draft supplier bill from GRN.", variant: "success" });
+        router.push(`/finance/bills/${created.id}`);
+      }
+    } catch (err) {
+      setBillError(err);
+    }
   }
 
   async function handleRtsSubmit(event: FormEvent<HTMLFormElement>) {
@@ -232,6 +300,7 @@ function ReceiptDetailContent() {
       .map((line) => ({
         grn_line_id: line.id,
         quantity_returned: (rtsQtyByGrnLine[line.id] ?? "0").trim(),
+        return_attribution: rtsAttrByGrnLine[line.id] ?? "auto",
       }))
       .filter((line) => compareQty4(String(line.quantity_returned), "0") > 0);
 
@@ -338,6 +407,65 @@ function ReceiptDetailContent() {
         <span className="tabular-nums">{formatMoney(row.unit_cost, row.currency)}</span>
       ),
     },
+    ...(canReadBills && isPosted
+      ? ([
+          {
+            key: "ap_grni",
+            header: "GRNI / Billing",
+            align: "right",
+            cell: (row: GoodsReceiptLineRead) => {
+              if (row.ap_summary_status !== "available") {
+                const label =
+                  row.ap_summary_status === "restricted"
+                    ? "Restricted"
+                    : row.ap_summary_status === "historical_mismatch"
+                      ? "Historical mismatch"
+                      : row.ap_summary_status === "not_posted"
+                        ? "Not posted"
+                        : "Unavailable";
+                return (
+                  <div className="text-right text-[11px] text-muted-foreground">
+                    <Badge
+                      variant={
+                        row.ap_summary_status === "historical_mismatch"
+                          ? "danger"
+                          : "secondary"
+                      }
+                    >
+                      {label}
+                    </Badge>
+                    {row.ap_summary_message ? (
+                      <p className="mt-0.5 max-w-[180px] text-wrap">
+                        {row.ap_summary_message}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              }
+              return (
+                <div className="space-y-0.5 text-right font-mono text-[11px] tabular-nums">
+                  <div>
+                    <Badge variant="outline">{row.grni_pool_kind ?? "—"}</Badge>
+                  </div>
+                  <div className="text-muted-foreground">
+                    GRNI: {row.grni_credit_amount ?? "—"}
+                  </div>
+                  <div>Billed: {row.billed_qty ?? "—"}</div>
+                  <div className="font-semibold text-foreground">
+                    Rem: {row.remaining_billable_qty ?? "—"}
+                  </div>
+                  {row.pending_credit_qty &&
+                  compareQty4(row.pending_credit_qty, "0") > 0 ? (
+                    <div className="text-warning">
+                      Pend. Credit: {row.pending_credit_qty}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            },
+          },
+        ] as DataTableColumn<GoodsReceiptLineRead>[])
+      : []),
   ];
 
   const transitionBusy =
@@ -396,6 +524,23 @@ function ReceiptDetailContent() {
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 <span>Delete</span>
+              </Button>
+            ) : null}
+
+            {isPosted && canCreateBill ? (
+              <Button
+                type="button"
+                disabled={transitionBusy}
+                className="min-h-[44px] sm:min-h-0"
+                onClick={() => {
+                  billDraftKey.resetKey();
+                  setBillError(null);
+                  setBillInvNo("");
+                  setBillModalOpen(true);
+                }}
+              >
+                <FilePlus2 className="h-4 w-4" aria-hidden="true" />
+                <span>Create Bill Draft</span>
               </Button>
             ) : null}
 
@@ -623,6 +768,64 @@ function ReceiptDetailContent() {
         />
       )}
 
+      {isPosted && canReadBills ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Linked Supplier Bills</CardTitle>
+            <CardDescription>
+              Draft, posted, and void AP bills linked to {grn.grn_number}.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {linkedBillsQuery.isLoading ? (
+              <Skeleton className="h-16 w-full" />
+            ) : linkedBillsQuery.isError ? (
+              <p className="text-xs text-danger">Could not load linked supplier bills.</p>
+            ) : (linkedBillsQuery.data?.items ?? []).length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No supplier bills linked to this goods receipt yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-muted-foreground">
+                      <th className="py-1.5 pr-3">Bill #</th>
+                      <th className="py-1.5 pr-3">Supplier Invoice #</th>
+                      <th className="py-1.5 pr-3">Status</th>
+                      <th className="py-1.5 pr-3">Posting Date</th>
+                      <th className="py-1.5 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(linkedBillsQuery.data?.items ?? []).map((b) => (
+                      <tr key={b.id} className="border-b border-border/50 last:border-0">
+                        <td className="py-2 pr-3 font-mono">
+                          <Link
+                            href={`/finance/bills/${b.id}`}
+                            className="font-medium text-primary hover:underline"
+                          >
+                            {b.bill_number ?? "DRAFT"}
+                          </Link>
+                        </td>
+                        <td className="py-2 pr-3 font-mono">{b.supplier_invoice_number}</td>
+                        <td className="py-2 pr-3">
+                          <ApBillStatusBadge status={b.status} />
+                        </td>
+                        <td className="py-2 pr-3 font-mono tabular-nums">{b.posting_date}</td>
+                        <td className="py-2 text-right font-mono tabular-nums">
+                          {b.currency} {b.grand_total}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
       {grn.reversals.length > 0 ? (
         <Card>
           <CardHeader>
@@ -656,29 +859,85 @@ function ReceiptDetailContent() {
                         <th className="py-1.5 pr-3">Product</th>
                         <th className="py-1.5 pr-3 text-right">Returned Qty</th>
                         <th className="py-1.5 pr-3 text-right">Commercial Cost</th>
-                        <th className="py-1.5 text-right">Valuation Cost</th>
+                        <th className="py-1.5 pr-3 text-right">Valuation Cost</th>
+                        <th className="py-1.5 text-right">GRNI / Settlement</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {rev.lines.map((rl) => (
-                        <tr key={rl.id} className="border-b border-border/50 last:border-0">
-                          <td className="py-2 pr-3 font-mono font-medium text-foreground">
-                            {rl.sku}
-                          </td>
-                          <td className="py-2 pr-3 text-foreground">{rl.product_name}</td>
-                          <td className="py-2 pr-3 text-right font-medium tabular-nums">
-                            {rl.quantity_returned}
-                          </td>
-                          <td className="py-2 pr-3 text-right tabular-nums">
-                            {formatMoney(rl.commercial_unit_cost, rl.currency)}
-                          </td>
-                          <td className="py-2 text-right tabular-nums">
-                            {rl.valuation_unit_cost && rl.valuation_currency
-                              ? formatMoney(rl.valuation_unit_cost, rl.valuation_currency)
-                              : "—"}
-                          </td>
-                        </tr>
-                      ))}
+                      {rev.lines.map((rl) => {
+                        const firstPostedBill = (linkedBillsQuery.data?.items ?? []).find(
+                          (b) => b.status === "posted"
+                        );
+                        const hasPendingCredit =
+                          rl.ap_summary_status === "available" &&
+                          rl.pending_credit_qty !== null &&
+                          compareQty4(rl.pending_credit_qty, "0") > 0;
+                        return (
+                          <tr key={rl.id} className="border-b border-border/50 last:border-0">
+                            <td className="py-2 pr-3 font-mono font-medium text-foreground">
+                              {rl.sku}
+                            </td>
+                            <td className="py-2 pr-3 text-foreground">{rl.product_name}</td>
+                            <td className="py-2 pr-3 text-right font-medium tabular-nums">
+                              {rl.quantity_returned}
+                            </td>
+                            <td className="py-2 pr-3 text-right tabular-nums">
+                              {formatMoney(rl.commercial_unit_cost, rl.currency)}
+                            </td>
+                            <td className="py-2 pr-3 text-right tabular-nums">
+                              {rl.valuation_unit_cost && rl.valuation_currency
+                                ? formatMoney(rl.valuation_unit_cost, rl.valuation_currency)
+                                : "—"}
+                            </td>
+                            <td className="py-2 text-right font-mono text-[11px] tabular-nums">
+                              {rl.ap_summary_status !== "available" ? (
+                                <Badge
+                                  variant={
+                                    rl.ap_summary_status === "historical_missing_metadata"
+                                      ? "warning"
+                                      : "secondary"
+                                  }
+                                >
+                                  {rl.ap_summary_status === "restricted"
+                                    ? "Restricted"
+                                    : "Missing metadata"}
+                                </Badge>
+                              ) : (
+                                <div className="space-y-0.5">
+                                  <div>
+                                    Attr: <span className="font-semibold">{rl.return_attribution ?? "—"}</span>
+                                  </div>
+                                  <div className="text-muted-foreground">
+                                    GRNI: {rl.grni_qty_reversed ?? "—"} · Legacy:{" "}
+                                    {rl.legacy_qty_reversed ?? "—"}
+                                  </div>
+                                  <div className="text-muted-foreground">
+                                    Billed ret: {rl.billed_qty_returned ?? "—"} · Settled:{" "}
+                                    {rl.settled_credit_qty ?? "—"}
+                                  </div>
+                                  {hasPendingCredit ? (
+                                    <div className="space-y-1">
+                                      <span className="font-semibold text-warning">
+                                        Pending credit: {rl.pending_credit_qty}
+                                      </span>
+                                      {canCreateApNote && firstPostedBill ? (
+                                        <div>
+                                          <Link
+                                            href={`/finance/ap-notes/new?bill_id=${firstPostedBill.id}&grn_id=${grn.id}&grn_reversal_line_id=${rl.id}`}
+                                            className="text-primary hover:underline"
+                                          >
+                                            Settle via AP Debit Note
+                                          </Link>
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -753,24 +1012,56 @@ function ReceiptDetailContent() {
                       </p>
                     ) : null}
                   </div>
-                  <div className="w-full sm:w-36">
-                    <Label htmlFor={`rts-qty-${line.id}`} className="sr-only">
-                      Return quantity for {line.sku}
-                    </Label>
-                    <Input
-                      id={`rts-qty-${line.id}`}
-                      type="number"
-                      step="0.0001"
-                      min="0"
-                      value={rtsQtyByGrnLine[line.id] ?? "0.0000"}
-                      onChange={(e) =>
-                        setRtsQtyByGrnLine((prev) => ({
-                          ...prev,
-                          [line.id]: e.target.value,
-                        }))
-                      }
-                      aria-invalid={Boolean(serverLineError)}
-                    />
+                  <div className="w-full space-y-2 sm:w-56">
+                    <div>
+                      <Label htmlFor={`rts-qty-${line.id}`} className="sr-only">
+                        Return quantity for {line.sku}
+                      </Label>
+                      <Input
+                        id={`rts-qty-${line.id}`}
+                        type="number"
+                        step="0.0001"
+                        min="0"
+                        value={rtsQtyByGrnLine[line.id] ?? "0.0000"}
+                        onChange={(e) =>
+                          setRtsQtyByGrnLine((prev) => ({
+                            ...prev,
+                            [line.id]: e.target.value,
+                          }))
+                        }
+                        aria-invalid={Boolean(serverLineError)}
+                        className="min-h-[44px] sm:min-h-0"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor={`rts-attr-${line.id}`} className="text-[11px]">
+                        Return Attribution
+                      </Label>
+                      <Select
+                        id={`rts-attr-${line.id}`}
+                        value={rtsAttrByGrnLine[line.id] ?? "auto"}
+                        onChange={(e) =>
+                          setRtsAttrByGrnLine((prev) => ({
+                            ...prev,
+                            [line.id]: e.target.value as ReturnAttributionOption,
+                          }))
+                        }
+                        className="min-h-[44px] text-xs sm:min-h-0"
+                      >
+                        {RETURN_ATTRIBUTION_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </Select>
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">
+                        {
+                          RETURN_ATTRIBUTION_OPTIONS.find(
+                            (o) => o.value === (rtsAttrByGrnLine[line.id] ?? "auto")
+                          )?.hint
+                        }
+                      </p>
+                    </div>
                   </div>
                 </div>
               );
@@ -783,6 +1074,98 @@ function ReceiptDetailContent() {
             </Button>
             <Button type="submit" variant="danger" disabled={reverseMutation.isPending}>
               Confirm Return to Supplier
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={billModalOpen}
+        onClose={() => setBillModalOpen(false)}
+        title={`Create Supplier Bill Draft — ${grn.grn_number}`}
+        description="Creates a draft PO/GRN supplier bill from the remaining billable quantities on this posted goods receipt."
+      >
+        <form onSubmit={(event) => void handleCreateBillFromGrn(event)} className="space-y-4">
+          <ApFeedback error={billError} fallback="Could not create supplier bill draft." />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="grn-bill-inv-no">Supplier Invoice # *</Label>
+              <Input
+                id="grn-bill-inv-no"
+                required
+                maxLength={100}
+                value={billInvNo}
+                onChange={(e) => setBillInvNo(e.target.value)}
+                placeholder="e.g. SUP/2026/042"
+                className="min-h-[44px] font-mono sm:min-h-0"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="grn-bill-inv-date">Supplier Invoice Date *</Label>
+              <Input
+                id="grn-bill-inv-date"
+                type="date"
+                required
+                value={billInvDate}
+                onChange={(e) => setBillInvDate(e.target.value)}
+                className="min-h-[44px] sm:min-h-0"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="grn-bill-post-date">GL Posting Date *</Label>
+              <Input
+                id="grn-bill-post-date"
+                type="date"
+                required
+                value={billPostingDate}
+                onChange={(e) => setBillPostingDate(e.target.value)}
+                className="min-h-[44px] sm:min-h-0"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="grn-bill-due-date">Due Date *</Label>
+              <Input
+                id="grn-bill-due-date"
+                type="date"
+                required
+                value={billDueDate}
+                onChange={(e) => setBillDueDate(e.target.value)}
+                className="min-h-[44px] sm:min-h-0"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="grn-bill-price-mode">Price Mode</Label>
+              <Select
+                id="grn-bill-price-mode"
+                value={billPriceMode}
+                onChange={(e) => setBillPriceMode(e.target.value as ApPriceMode)}
+                className="min-h-[44px] sm:min-h-0"
+              >
+                <option value="exclusive">Tax Exclusive</option>
+                <option value="inclusive">Tax Inclusive</option>
+              </Select>
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="grn-bill-notes">Notes</Label>
+              <Input
+                id="grn-bill-notes"
+                maxLength={2000}
+                value={billNotes}
+                onChange={(e) => setBillNotes(e.target.value)}
+                className="min-h-[44px] sm:min-h-0"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 border-t border-border pt-4">
+            <Button type="button" variant="outline" onClick={() => setBillModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={createBillFromGrnMutation.isPending}
+              className="min-h-[44px] sm:min-h-0"
+            >
+              Create Draft Bill
             </Button>
           </div>
         </form>

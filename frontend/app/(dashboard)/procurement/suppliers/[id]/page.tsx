@@ -1,9 +1,11 @@
 "use client";
 
-import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+
+import { AP_PERMS } from "@/components/finance/ap-helpers";
 
 import {
   formatWarehouseAddress,
@@ -30,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSupplierOutstanding } from "@/hooks/use-ap";
 import { useAuth } from "@/hooks/use-auth";
 import {
   useDeleteSupplier,
@@ -63,8 +66,15 @@ function SupplierDetailContent() {
   const { hasPermission } = useAuth();
 
   const canManage = hasPermission(PROCUREMENT_PERMS.SUPPLIERS_MANAGE);
+  const canReadApBills = hasPermission(AP_PERMS.BILLS_READ);
+  const [balanceAsOf, setBalanceAsOf] = useState(() => new Date().toISOString().slice(0, 10));
 
   const supplierQuery = useSupplierDetail(supplierId, Boolean(supplierId));
+  const outstandingQuery = useSupplierOutstanding(
+    supplierId,
+    balanceAsOf,
+    Boolean(supplierId && canReadApBills)
+  );
   const updateMutation = useUpdateSupplier(supplierId);
   const deleteMutation = useDeleteSupplier();
 
@@ -558,6 +568,83 @@ function SupplierDetailContent() {
           </Card>
         </div>
       )}
+
+      {canReadApBills ? (
+        <Card>
+          <CardHeader className="flex flex-wrap items-end justify-between gap-3">
+            <div className="space-y-1">
+              <CardTitle>AP Outstanding Balance</CardTitle>
+              <CardDescription>
+                Posted bills + AP credit notes − AP debit notes − paid. Supplier payments and
+                allocations are deferred to Phase 3D-3; unpaid balances have not been settled.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="space-y-1">
+                <Label htmlFor="supplier-balance-as-of">As-of Date</Label>
+                <Input
+                  id="supplier-balance-as-of"
+                  type="date"
+                  value={balanceAsOf}
+                  onChange={(e) => setBalanceAsOf(e.target.value)}
+                  className="min-h-[44px] sm:min-h-0"
+                />
+              </div>
+              <Button variant="outline" asChild className="min-h-[44px] sm:min-h-0">
+                <Link href={`/finance/bills?supplier_id=${supplier.id}`}>
+                  <span>View Supplier Bills</span>
+                  <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {outstandingQuery.isLoading ? (
+              <Skeleton className="h-20 w-full" />
+            ) : outstandingQuery.isError || !outstandingQuery.data ? (
+              <p className="text-xs text-danger">
+                Supplier outstanding balance is unavailable. Incomplete values are never shown as
+                zero.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
+                <div className="rounded-lg border border-border bg-surface-subtle p-3">
+                  <p className="text-muted-foreground">Posted Bills (+)</p>
+                  <p className="mt-1 font-mono text-sm font-medium tabular-nums">
+                    {outstandingQuery.data.currency} {outstandingQuery.data.posted_bills_total}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-surface-subtle p-3">
+                  <p className="text-muted-foreground">Credit Notes (+)</p>
+                  <p className="mt-1 font-mono text-sm font-medium tabular-nums">
+                    {outstandingQuery.data.currency}{" "}
+                    {outstandingQuery.data.posted_credit_notes_total}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-surface-subtle p-3">
+                  <p className="text-muted-foreground">Debit Notes (−)</p>
+                  <p className="mt-1 font-mono text-sm font-medium tabular-nums">
+                    {outstandingQuery.data.currency}{" "}
+                    {outstandingQuery.data.posted_debit_notes_total}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-surface-subtle p-3">
+                  <p className="text-muted-foreground">Amount Paid (3D-3)</p>
+                  <p className="mt-1 font-mono text-sm font-medium tabular-nums">
+                    {outstandingQuery.data.currency} {outstandingQuery.data.amount_paid}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">
+                  <p className="text-muted-foreground">Outstanding Payable</p>
+                  <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-foreground">
+                    {outstandingQuery.data.currency} {outstandingQuery.data.outstanding_balance}
+                  </p>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <ConfirmDialog
         open={confirmDeleteOpen}
