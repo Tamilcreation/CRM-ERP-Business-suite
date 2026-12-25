@@ -943,10 +943,15 @@ async def post_ap_note(
         for_posting=True,
     )
 
-    note_stmt = select(ApCreditDebitNote).where(
-        ApCreditDebitNote.tenant_id == tenant_id,
-        ApCreditDebitNote.id == note_id,
-        ApCreditDebitNote.deleted_at.is_(None),
+    # populate_existing=True avoids stale identity-map values from pre_note under READ COMMITTED.
+    note_stmt = (
+        select(ApCreditDebitNote)
+        .where(
+            ApCreditDebitNote.tenant_id == tenant_id,
+            ApCreditDebitNote.id == note_id,
+            ApCreditDebitNote.deleted_at.is_(None),
+        )
+        .execution_options(populate_existing=True)
     )
     if session.get_bind().dialect.name == "postgresql":
         note_stmt = note_stmt.with_for_update()

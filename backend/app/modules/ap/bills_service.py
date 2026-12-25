@@ -1501,8 +1501,11 @@ async def post_bill(
     )
 
     # Lock bill row after PO/GRN locks (global lock order).
-    bill_stmt = select(ApBill).where(
-        ApBill.tenant_id == tenant_id, ApBill.id == bill_id, ApBill.deleted_at.is_(None)
+    # populate_existing=True avoids stale identity-map values from pre_bill under READ COMMITTED.
+    bill_stmt = (
+        select(ApBill)
+        .where(ApBill.tenant_id == tenant_id, ApBill.id == bill_id, ApBill.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
     )
     if session.get_bind().dialect.name == "postgresql":
         bill_stmt = bill_stmt.with_for_update()
@@ -1934,8 +1937,10 @@ async def void_bill(
                 gl.id: gl for gl in (await session.execute(gl_stmt)).scalars().all()
             }
 
-    stmt = select(ApBill).where(
-        ApBill.tenant_id == tenant_id, ApBill.id == bill_id, ApBill.deleted_at.is_(None)
+    stmt = (
+        select(ApBill)
+        .where(ApBill.tenant_id == tenant_id, ApBill.id == bill_id, ApBill.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
     )
     if session.get_bind().dialect.name == "postgresql":
         stmt = stmt.with_for_update()
