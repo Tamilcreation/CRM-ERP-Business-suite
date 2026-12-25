@@ -601,9 +601,10 @@ async def test_live_ap_concurrency_races_and_zero_variance_tie_out() -> None:
         async def _hold_grn_and_bill() -> str:
             async with factory.begin() as db:
                 await set_tenant_context(db, org_id)
+                # Lock the PO root row (same first lock as post_bill & reverse_goods_receipt).
                 await db.execute(
-                    text("SELECT id FROM proc_goods_receipts WHERE id = :id FOR UPDATE"),
-                    {"id": grn_id},
+                    text("SELECT id FROM proc_purchase_orders WHERE id = :id FOR UPDATE"),
+                    {"id": po_id},
                 )
                 holder_ready.set()
                 await release_holder.wait()
@@ -644,9 +645,13 @@ async def test_live_ap_concurrency_races_and_zero_variance_tie_out() -> None:
 
         t_bill = asyncio.create_task(_hold_grn_and_bill())
         t_rts = asyncio.create_task(_rts_waiter())
-        await _wait_for_blocked_waiter(factory, baseline_waiting=baseline_wait)
-        release_holder.set()
-        b_out, r_out = await asyncio.gather(t_bill, t_rts)
+        try:
+            await _wait_for_blocked_waiter(factory, baseline_waiting=baseline_wait)
+        finally:
+            release_holder.set()
+        b_out, r_out = await asyncio.wait_for(
+            asyncio.gather(t_bill, t_rts), timeout=30.0
+        )
         assert b_out == "billed"
         assert r_out == "rts_ok"  # Option 1 allocates 4 unbilled + 2 already_billed!
 
