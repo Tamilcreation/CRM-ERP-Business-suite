@@ -20,12 +20,13 @@ from app.modules.ap.bills_service import (
     delete_bill,
     export_bills_csv,
     get_bill,
+    get_bill_match_details,
     list_bills,
     post_bill,
     update_bill,
     void_bill,
 )
-from app.modules.ap.models import ApBillStatus, ApNoteType
+from app.modules.ap.models import ApBillStatus, ApNoteStatus, ApNoteType
 from app.modules.ap.notes_service import (
     create_ap_note,
     delete_ap_note,
@@ -46,6 +47,7 @@ from app.modules.ap.schemas import (
     ApBillDetailRead,
     ApBillFromGrnRequest,
     ApBillListRead,
+    ApBillMatchDetailsRead,
     ApBillUpdate,
     ApControlReconciliationRead,
     ApMatchOverrideRequest,
@@ -67,11 +69,22 @@ router = APIRouter(prefix="/finance", tags=["Finance AP"])
 async def api_export_bills_csv(
     request: Request,
     bill_status: ApBillStatus | None = Query(default=None, alias="status"),
+    supplier_id: UUID | None = Query(default=None),
+    purchase_order_id: UUID | None = Query(default=None),
+    goods_receipt_id: UUID | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=120),
     principal: TenantPrincipalContext = Depends(require_permission("finance:ap_bills:export")),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
     csv_text = await export_bills_csv(
-        session, principal=principal, status=bill_status, request=request
+        session,
+        principal=principal,
+        status=bill_status,
+        supplier_id=supplier_id,
+        purchase_order_id=purchase_order_id,
+        goods_receipt_id=goods_receipt_id,
+        q=q,
+        request=request,
     )
     await session.commit()
     return Response(
@@ -85,6 +98,9 @@ async def api_export_bills_csv(
 async def api_list_bills(
     bill_status: ApBillStatus | None = Query(default=None, alias="status"),
     supplier_id: UUID | None = Query(default=None),
+    purchase_order_id: UUID | None = Query(default=None),
+    goods_receipt_id: UUID | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     principal: TenantPrincipalContext = Depends(require_permission("finance:ap_bills:read")),
@@ -95,6 +111,9 @@ async def api_list_bills(
         principal=principal,
         status=bill_status,
         supplier_id=supplier_id,
+        purchase_order_id=purchase_order_id,
+        goods_receipt_id=goods_receipt_id,
+        q=q,
         limit=limit,
         offset=offset,
     )
@@ -151,6 +170,15 @@ async def api_get_bill(
     session: AsyncSession = Depends(get_db_session),
 ) -> ApBillDetailRead:
     return await get_bill(session, principal=principal, bill_id=bill_id)
+
+
+@router.get("/bills/{bill_id}/match-details", response_model=ApBillMatchDetailsRead)
+async def api_get_bill_match_details(
+    bill_id: UUID,
+    principal: TenantPrincipalContext = Depends(require_permission("finance:ap_bills:read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ApBillMatchDetailsRead:
+    return await get_bill_match_details(session, principal=principal, bill_id=bill_id)
 
 
 @router.patch("/bills/{bill_id}", response_model=ApBillDetailRead)
@@ -256,11 +284,20 @@ async def api_void_bill(
 async def api_export_ap_notes_csv(
     request: Request,
     note_type: ApNoteType | None = Query(default=None),
+    note_status: ApNoteStatus | None = Query(default=None, alias="status"),
+    original_bill_id: UUID | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=120),
     principal: TenantPrincipalContext = Depends(require_permission("finance:ap_notes:export")),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
     csv_text = await export_ap_notes_csv(
-        session, principal=principal, note_type=note_type, request=request
+        session,
+        principal=principal,
+        note_type=note_type,
+        status=note_status,
+        original_bill_id=original_bill_id,
+        q=q,
+        request=request,
     )
     await session.commit()
     return Response(
@@ -273,7 +310,9 @@ async def api_export_ap_notes_csv(
 @router.get("/ap-notes", response_model=ApNoteListRead)
 async def api_list_ap_notes(
     note_type: ApNoteType | None = Query(default=None),
+    note_status: ApNoteStatus | None = Query(default=None, alias="status"),
     original_bill_id: UUID | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     principal: TenantPrincipalContext = Depends(require_permission("finance:ap_notes:read")),
@@ -283,7 +322,9 @@ async def api_list_ap_notes(
         session,
         principal=principal,
         note_type=note_type,
+        status=note_status,
         original_bill_id=original_bill_id,
+        q=q,
         limit=limit,
         offset=offset,
     )

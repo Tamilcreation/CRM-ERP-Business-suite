@@ -323,6 +323,18 @@ export interface GoodsReceiptLineRead {
   unit_cost: string;
   currency: string;
   ledger_entry_id: string | null;
+  ap_summary_status:
+    | "available"
+    | "not_posted"
+    | "restricted"
+    | "historical_mismatch"
+    | "unavailable";
+  ap_summary_message: string | null;
+  grni_pool_kind: "post_cutover" | "opening_seeded" | "legacy_unposted" | null;
+  grni_credit_amount: string | null;
+  billed_qty: string | null;
+  remaining_billable_qty: string | null;
+  pending_credit_qty: string | null;
 }
 
 export interface GoodsReceiptReversalLineRead {
@@ -340,6 +352,22 @@ export interface GoodsReceiptReversalLineRead {
   valuation_unit_cost: string | null;
   valuation_currency: string | null;
   ledger_entry_id: string;
+  ap_summary_status: "available" | "restricted" | "historical_missing_metadata";
+  ap_summary_message: string | null;
+  return_attribution:
+    | "auto"
+    | "unseeded"
+    | "opening_seeded"
+    | "already_billed"
+    | null;
+  grni_qty_reversed: string | null;
+  legacy_qty_reversed: string | null;
+  billed_qty_returned: string | null;
+  grni_debit_amount: string | null;
+  billed_grni_debit_amount: string | null;
+  legacy_adj_debit_amount: string | null;
+  settled_credit_qty: string | null;
+  pending_credit_qty: string | null;
 }
 
 export interface GoodsReceiptReversalRead {

@@ -318,105 +318,27 @@ async def _verify_historical_grn_and_reversals(
             )
 
 
-async def load_grni_line_pool_state(
-    session: AsyncSession,
+@dataclass(frozen=True, slots=True)
+class GrniLinePoolResult:
+    """Batch pool lookup result distinguishing historical mismatches from zero balances."""
+
+    pool: GrniLinePoolState | None
+    availability_status: Literal["available", "historical_mismatch"]
+    availability_message: str | None = None
+
+
+def _build_pool_state_from_rows(
     *,
-    tenant_id: UUID,
-    settings_row: OrganizationSetting | None,
-    grn: ProcGoodsReceipt,
     grn_line: ProcGoodsReceiptLine,
+    snap: InvGlOpeningGrnLine | None,
+    rev_rows: list[tuple[ProcGoodsReceiptReversal, ProcGoodsReceiptReversalLine]],
+    posted_bill_lines: list[ApBillLine],
+    settled_credit_qty: Decimal,
+    historical_verified: bool,
 ) -> GrniLinePoolState:
-    """Reconstruct authoritative remaining quantities and amounts for one GRN line."""
-    snap = await session.scalar(
-        select(InvGlOpeningGrnLine).where(
-            InvGlOpeningGrnLine.tenant_id == tenant_id,
-            InvGlOpeningGrnLine.grn_line_id == grn_line.id,
-        )
-    )
-    rev_rows: list[tuple[ProcGoodsReceiptReversal, ProcGoodsReceiptReversalLine]] = [
-        (row[0], row[1])
-        for row in (
-            await session.execute(
-                select(ProcGoodsReceiptReversal, ProcGoodsReceiptReversalLine)
-                .join(
-                    ProcGoodsReceiptReversalLine,
-                    (ProcGoodsReceiptReversalLine.tenant_id == ProcGoodsReceiptReversal.tenant_id)
-                    & (ProcGoodsReceiptReversalLine.reversal_id == ProcGoodsReceiptReversal.id),
-                )
-                .where(
-                    ProcGoodsReceiptReversalLine.tenant_id == tenant_id,
-                    ProcGoodsReceiptReversalLine.grn_line_id == grn_line.id,
-                )
-                .order_by(
-                    ProcGoodsReceiptReversal.posted_at.asc(),
-                    ProcGoodsReceiptReversalLine.line_number.asc(),
-                )
-            )
-        ).all()
-    ]
-
-    historical_verified = True
-    if (
-        snap is None and grn.journal_entry_id is not None and grn_line.grni_credit_amount is None
-    ) or any(
-        rev.journal_entry_id is not None and rl.grni_qty_reversed is None
-        for rev, rl in rev_rows
-    ):
-        await _verify_historical_grn_and_reversals(
-            session,
-            tenant_id=tenant_id,
-            settings_row=settings_row,
-            grn=grn,
-            grn_line=grn_line,
-            snap=snap,
-            reversals=rev_rows,
-        )
-        historical_verified = True
-
-    posted_bill_lines = list(
-        (
-            await session.execute(
-                select(ApBillLine)
-                .join(
-                    ApBill,
-                    (ApBill.tenant_id == ApBillLine.tenant_id)
-                    & (ApBill.id == ApBillLine.bill_id),
-                )
-                .where(
-                    ApBillLine.tenant_id == tenant_id,
-                    ApBillLine.grn_line_id == grn_line.id,
-                    ApBill.deleted_at.is_(None),
-                    ApBill.status == ApBillStatus.POSTED.value,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
+    """Pure reconstruction of GRNI pool state from pre-loaded rows (single source of truth)."""
     prior_billed_qty = quantize_qty(sum((bl.quantity for bl in posted_bill_lines), ZERO_QTY))
     prior_billed_amt = round2(sum((bl.grni_amount for bl in posted_bill_lines), ZERO_MONEY))
-
-    # Pending supplier-credit settlement against billed RTS reversal lines (B5)
-    rev_line_ids = [rl.id for _, rl in rev_rows]
-    settled_credit_qty = ZERO_QTY
-    if rev_line_ids:
-        settled_val = await session.scalar(
-            select(func.coalesce(func.sum(ApCreditDebitNoteLine.quantity), ZERO_QTY))
-            .join(
-                ApCreditDebitNote,
-                (ApCreditDebitNote.tenant_id == ApCreditDebitNoteLine.tenant_id)
-                & (ApCreditDebitNote.id == ApCreditDebitNoteLine.note_id),
-            )
-            .where(
-                ApCreditDebitNoteLine.tenant_id == tenant_id,
-                ApCreditDebitNoteLine.grn_reversal_line_id.in_(rev_line_ids),
-                ApCreditDebitNoteLine.is_quantity_settlement.is_(True),
-                ApCreditDebitNote.deleted_at.is_(None),
-                ApCreditDebitNote.status == ApNoteStatus.POSTED.value,
-                ApCreditDebitNote.note_type == ApNoteType.DEBIT_NOTE.value,
-            )
-        )
-        settled_credit_qty = quantize_qty(Decimal(settled_val or ZERO_QTY))
 
     if snap is not None and snap.status == OpeningGrnLineStatus.LEGACY_UNPOSTED.value:
         pre_and_post_rts = quantize_qty(sum((rl.quantity_returned for _, rl in rev_rows), ZERO_QTY))
@@ -566,6 +488,265 @@ async def load_grni_line_pool_state(
         billed_returnable_amount_remaining=billed_ret_amt_rem,
         pending_credit_qty=pending_credit_qty,
         historical_verified=historical_verified,
+    )
+
+
+async def load_settled_qty_by_reversal_line_ids(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    reversal_line_ids: list[UUID],
+) -> dict[UUID, Decimal]:
+    """Batched lookup of posted AP Debit Note settlement quantities per RTS reversal line."""
+    if not reversal_line_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(
+                ApCreditDebitNoteLine.grn_reversal_line_id,
+                func.coalesce(func.sum(ApCreditDebitNoteLine.quantity), ZERO_QTY),
+            )
+            .join(
+                ApCreditDebitNote,
+                (ApCreditDebitNote.tenant_id == ApCreditDebitNoteLine.tenant_id)
+                & (ApCreditDebitNote.id == ApCreditDebitNoteLine.note_id),
+            )
+            .where(
+                ApCreditDebitNoteLine.tenant_id == tenant_id,
+                ApCreditDebitNoteLine.grn_reversal_line_id.in_(reversal_line_ids),
+                ApCreditDebitNoteLine.is_quantity_settlement.is_(True),
+                ApCreditDebitNote.deleted_at.is_(None),
+                ApCreditDebitNote.status == ApNoteStatus.POSTED.value,
+                ApCreditDebitNote.note_type == ApNoteType.DEBIT_NOTE.value,
+            )
+            .group_by(ApCreditDebitNoteLine.grn_reversal_line_id)
+        )
+    ).all()
+    return {rl_id: quantize_qty(Decimal(qty or ZERO_QTY)) for rl_id, qty in rows if rl_id}
+
+
+async def load_grni_line_pool_states_batch(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    settings_row: OrganizationSetting | None,
+    pairs: list[tuple[ProcGoodsReceipt, ProcGoodsReceiptLine]],
+) -> dict[UUID, GrniLinePoolResult]:
+    """Load GRNI pool state for many GRN lines in constant batched queries (no N+1).
+
+    Catches ONLY `AppError(code='historical_grni_reconciliation_mismatch')` per line so
+    unrelated failures always propagate.
+    """
+    if not pairs:
+        return {}
+    line_ids = [gl.id for _, gl in pairs]
+
+    snaps = {
+        s.grn_line_id: s
+        for s in (
+            await session.execute(
+                select(InvGlOpeningGrnLine).where(
+                    InvGlOpeningGrnLine.tenant_id == tenant_id,
+                    InvGlOpeningGrnLine.grn_line_id.in_(line_ids),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    }
+
+    rev_by_line: dict[UUID, list[tuple[ProcGoodsReceiptReversal, ProcGoodsReceiptReversalLine]]] = (
+        {}
+    )
+    all_rev_line_ids: list[UUID] = []
+    for rev, rl in (
+        await session.execute(
+            select(ProcGoodsReceiptReversal, ProcGoodsReceiptReversalLine)
+            .join(
+                ProcGoodsReceiptReversalLine,
+                (ProcGoodsReceiptReversalLine.tenant_id == ProcGoodsReceiptReversal.tenant_id)
+                & (ProcGoodsReceiptReversalLine.reversal_id == ProcGoodsReceiptReversal.id),
+            )
+            .where(
+                ProcGoodsReceiptReversalLine.tenant_id == tenant_id,
+                ProcGoodsReceiptReversalLine.grn_line_id.in_(line_ids),
+            )
+            .order_by(
+                ProcGoodsReceiptReversal.posted_at.asc(),
+                ProcGoodsReceiptReversalLine.line_number.asc(),
+            )
+        )
+    ).all():
+        rev_by_line.setdefault(rl.grn_line_id, []).append((rev, rl))
+        all_rev_line_ids.append(rl.id)
+
+    bills_by_line: dict[UUID, list[ApBillLine]] = {}
+    for bl in (
+        (
+            await session.execute(
+                select(ApBillLine)
+                .join(
+                    ApBill,
+                    (ApBill.tenant_id == ApBillLine.tenant_id)
+                    & (ApBill.id == ApBillLine.bill_id),
+                )
+                .where(
+                    ApBillLine.tenant_id == tenant_id,
+                    ApBillLine.grn_line_id.in_(line_ids),
+                    ApBill.deleted_at.is_(None),
+                    ApBill.status == ApBillStatus.POSTED.value,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    ):
+        if bl.grn_line_id is not None:
+            bills_by_line.setdefault(bl.grn_line_id, []).append(bl)
+
+    settled_by_rl = await load_settled_qty_by_reversal_line_ids(
+        session, tenant_id=tenant_id, reversal_line_ids=all_rev_line_ids
+    )
+
+    results: dict[UUID, GrniLinePoolResult] = {}
+    for grn, gl in pairs:
+        snap = snaps.get(gl.id)
+        rev_rows = rev_by_line.get(gl.id, [])
+        needs_hist_check = (
+            snap is None
+            and grn.journal_entry_id is not None
+            and gl.grni_credit_amount is None
+        ) or any(
+            rev.journal_entry_id is not None and rl.grni_qty_reversed is None
+            for rev, rl in rev_rows
+        )
+        if needs_hist_check:
+            try:
+                await _verify_historical_grn_and_reversals(
+                    session,
+                    tenant_id=tenant_id,
+                    settings_row=settings_row,
+                    grn=grn,
+                    grn_line=gl,
+                    snap=snap,
+                    reversals=rev_rows,
+                )
+            except AppError as exc:
+                if exc.code != "historical_grni_reconciliation_mismatch":
+                    raise
+                results[gl.id] = GrniLinePoolResult(
+                    pool=None,
+                    availability_status="historical_mismatch",
+                    availability_message=exc.message,
+                )
+                continue
+
+        settled_total = quantize_qty(
+            sum((settled_by_rl.get(rl.id, ZERO_QTY) for _, rl in rev_rows), ZERO_QTY)
+        )
+        pool = _build_pool_state_from_rows(
+            grn_line=gl,
+            snap=snap,
+            rev_rows=rev_rows,
+            posted_bill_lines=bills_by_line.get(gl.id, []),
+            settled_credit_qty=settled_total,
+            historical_verified=True,
+        )
+        results[gl.id] = GrniLinePoolResult(
+            pool=pool,
+            availability_status="available",
+            availability_message=None,
+        )
+    return results
+
+
+async def load_grni_line_pool_state(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    settings_row: OrganizationSetting | None,
+    grn: ProcGoodsReceipt,
+    grn_line: ProcGoodsReceiptLine,
+) -> GrniLinePoolState:
+    """Reconstruct authoritative remaining quantities and amounts for one GRN line."""
+    snap = await session.scalar(
+        select(InvGlOpeningGrnLine).where(
+            InvGlOpeningGrnLine.tenant_id == tenant_id,
+            InvGlOpeningGrnLine.grn_line_id == grn_line.id,
+        )
+    )
+    rev_rows: list[tuple[ProcGoodsReceiptReversal, ProcGoodsReceiptReversalLine]] = [
+        (row[0], row[1])
+        for row in (
+            await session.execute(
+                select(ProcGoodsReceiptReversal, ProcGoodsReceiptReversalLine)
+                .join(
+                    ProcGoodsReceiptReversalLine,
+                    (ProcGoodsReceiptReversalLine.tenant_id == ProcGoodsReceiptReversal.tenant_id)
+                    & (ProcGoodsReceiptReversalLine.reversal_id == ProcGoodsReceiptReversal.id),
+                )
+                .where(
+                    ProcGoodsReceiptReversalLine.tenant_id == tenant_id,
+                    ProcGoodsReceiptReversalLine.grn_line_id == grn_line.id,
+                )
+                .order_by(
+                    ProcGoodsReceiptReversal.posted_at.asc(),
+                    ProcGoodsReceiptReversalLine.line_number.asc(),
+                )
+            )
+        ).all()
+    ]
+
+    if (
+        snap is None and grn.journal_entry_id is not None and grn_line.grni_credit_amount is None
+    ) or any(
+        rev.journal_entry_id is not None and rl.grni_qty_reversed is None
+        for rev, rl in rev_rows
+    ):
+        await _verify_historical_grn_and_reversals(
+            session,
+            tenant_id=tenant_id,
+            settings_row=settings_row,
+            grn=grn,
+            grn_line=grn_line,
+            snap=snap,
+            reversals=rev_rows,
+        )
+
+    posted_bill_lines = list(
+        (
+            await session.execute(
+                select(ApBillLine)
+                .join(
+                    ApBill,
+                    (ApBill.tenant_id == ApBillLine.tenant_id)
+                    & (ApBill.id == ApBillLine.bill_id),
+                )
+                .where(
+                    ApBillLine.tenant_id == tenant_id,
+                    ApBillLine.grn_line_id == grn_line.id,
+                    ApBill.deleted_at.is_(None),
+                    ApBill.status == ApBillStatus.POSTED.value,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    rev_line_ids = [rl.id for _, rl in rev_rows]
+    settled_map = await load_settled_qty_by_reversal_line_ids(
+        session, tenant_id=tenant_id, reversal_line_ids=rev_line_ids
+    )
+    settled_credit_qty = quantize_qty(
+        sum((settled_map.get(rl_id, ZERO_QTY) for rl_id in rev_line_ids), ZERO_QTY)
+    )
+    return _build_pool_state_from_rows(
+        grn_line=grn_line,
+        snap=snap,
+        rev_rows=rev_rows,
+        posted_bill_lines=posted_bill_lines,
+        settled_credit_qty=settled_credit_qty,
+        historical_verified=True,
     )
 
 

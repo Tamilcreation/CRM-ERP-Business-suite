@@ -40,6 +40,11 @@ from app.modules.procurement.common import (
     unprocessable_entity,
     visible_po_exists_expr,
 )
+from app.modules.procurement.grni_allocation import (
+    GrniLinePoolResult,
+    load_grni_line_pool_states_batch,
+    load_settled_qty_by_reversal_line_ids,
+)
 from app.modules.procurement.models import (
     GoodsReceiptStatus,
     ProcGoodsReceipt,
@@ -193,12 +198,21 @@ def _to_grn_read(
     )
 
 
+def _as_return_attr(
+    raw: str | None,
+) -> str | None:
+    if raw in ("auto", "unseeded", "opening_seeded", "already_billed"):
+        return raw
+    return None
+
+
 async def _serialize_grn_detail(
     session: AsyncSession,
     *,
     tenant_id: UUID,
     grn: ProcGoodsReceipt,
     lines: Sequence[ProcGoodsReceiptLine],
+    principal: TenantPrincipalContext | None = None,
     po_number: str | None = None,
 ) -> GoodsReceiptDetailRead:
     reversals = list(
@@ -266,8 +280,74 @@ async def _serialize_grn_detail(
         member_names=member_names,
     )
     grn_line_by_id = {line.id: line for line in lines}
-    line_reads = [
-        GoodsReceiptLineRead(
+    perms = principal.permissions if principal is not None else frozenset()
+    can_read_ap_bills = "finance:ap_bills:read" in perms
+    can_read_ap_settlement = can_read_ap_bills or ("finance:ap_notes:read" in perms)
+
+    # Batch-load authoritative GRNI/AP pool summaries ONLY for authorized AP readers (no N+1).
+    pool_results: dict[UUID, GrniLinePoolResult] = {}
+    settings_row: OrganizationSetting | None = None
+    if can_read_ap_bills and grn.status == GoodsReceiptStatus.POSTED.value and lines:
+        settings_row = await session.scalar(
+            select(OrganizationSetting).where(OrganizationSetting.tenant_id == tenant_id)
+        )
+        inv_gl_on = bool(settings_row.inventory_gl_enabled) if settings_row is not None else False
+        if inv_gl_on:
+            pool_results = await load_grni_line_pool_states_batch(
+                session,
+                tenant_id=tenant_id,
+                settings_row=settings_row,
+                pairs=[(grn, ln) for ln in lines],
+            )
+
+    all_rev_line_ids = [rl.id for rev in reversals for rl in rev_lines_by_rev.get(rev.id, [])]
+    settled_by_rl: dict[UUID, Decimal] = {}
+    if can_read_ap_settlement and all_rev_line_ids:
+        settled_by_rl = await load_settled_qty_by_reversal_line_ids(
+            session, tenant_id=tenant_id, reversal_line_ids=all_rev_line_ids
+        )
+
+    def _build_line_read(line: ProcGoodsReceiptLine) -> GoodsReceiptLineRead:
+        ap_status: str
+        ap_msg: str | None = None
+        pool_kind: str | None = None
+        grni_amt: Decimal | None = None
+        billed_q: Decimal | None = None
+        rem_q: Decimal | None = None
+        pend_q: Decimal | None = None
+
+        if not can_read_ap_bills:
+            ap_status = "restricted"
+        elif grn.status != GoodsReceiptStatus.POSTED.value:
+            ap_status = "not_posted"
+        elif settings_row is None or not settings_row.inventory_gl_enabled:
+            ap_status = "unavailable"
+            ap_msg = "Inventory GL is not enabled for this organization; GRNI billing pool is N/A."
+        else:
+            pr = pool_results.get(line.id)
+            if pr is None:
+                ap_status = "unavailable"
+                ap_msg = "GRNI pool state unavailable."
+            elif pr.availability_status == "historical_mismatch" or pr.pool is None:
+                ap_status = "historical_mismatch"
+                ap_msg = pr.availability_message
+            else:
+                ap_status = "available"
+                pool_kind = pr.pool.kind
+                grni_amt = (
+                    pr.pool.original_grni_amount
+                    if pr.pool.kind != "legacy_unposted"
+                    else None
+                )
+                billed_q = pr.pool.prior_billed_qty
+                rem_q = (
+                    pr.pool.unbilled_grni_qty_remaining
+                    if pr.pool.kind != "legacy_unposted"
+                    else None
+                )
+                pend_q = pr.pool.pending_credit_qty
+
+        return GoodsReceiptLineRead(
             id=line.id,
             goods_receipt_id=line.goods_receipt_id,
             po_line_id=line.po_line_id,
@@ -281,9 +361,92 @@ async def _serialize_grn_detail(
             unit_cost=line.unit_cost,
             currency=line.currency,
             ledger_entry_id=line.ledger_entry_id,
+            ap_summary_status=ap_status,
+            ap_summary_message=ap_msg,
+            grni_pool_kind=pool_kind,
+            grni_credit_amount=grni_amt,
+            billed_qty=billed_q,
+            remaining_billable_qty=rem_q,
+            pending_credit_qty=pend_q,
         )
-        for line in lines
-    ]
+
+    def _build_rev_line_read(rl: ProcGoodsReceiptReversalLine) -> GoodsReceiptReversalLineRead:
+        if not can_read_ap_settlement:
+            return GoodsReceiptReversalLineRead(
+                id=rl.id,
+                reversal_id=rl.reversal_id,
+                grn_line_id=rl.grn_line_id,
+                po_line_id=rl.po_line_id,
+                product_id=rl.product_id,
+                line_number=rl.line_number,
+                sku=grn_line_by_id[rl.grn_line_id].sku_snapshot,
+                product_name=grn_line_by_id[rl.grn_line_id].name_snapshot,
+                quantity_returned=rl.quantity_returned,
+                commercial_unit_cost=rl.commercial_unit_cost,
+                currency=rl.currency,
+                valuation_unit_cost=rl.valuation_unit_cost,
+                valuation_currency=rl.valuation_currency,
+                ledger_entry_id=rl.ledger_entry_id,
+                ap_summary_status="restricted",
+            )
+        has_alloc_meta = rl.grni_qty_reversed is not None
+        if not has_alloc_meta:
+            return GoodsReceiptReversalLineRead(
+                id=rl.id,
+                reversal_id=rl.reversal_id,
+                grn_line_id=rl.grn_line_id,
+                po_line_id=rl.po_line_id,
+                product_id=rl.product_id,
+                line_number=rl.line_number,
+                sku=grn_line_by_id[rl.grn_line_id].sku_snapshot,
+                product_name=grn_line_by_id[rl.grn_line_id].name_snapshot,
+                quantity_returned=rl.quantity_returned,
+                commercial_unit_cost=rl.commercial_unit_cost,
+                currency=rl.currency,
+                valuation_unit_cost=rl.valuation_unit_cost,
+                valuation_currency=rl.valuation_currency,
+                ledger_entry_id=rl.ledger_entry_id,
+                ap_summary_status="historical_missing_metadata",
+                ap_summary_message=(
+                    "Historical RTS predates GRNI allocation metadata; "
+                    "allocation amounts and settlement eligibility are unavailable."
+                ),
+            )
+        billed_ret = rl.billed_qty_returned
+        settled_q = settled_by_rl.get(rl.id, Decimal("0.0000"))
+        pending_q = (
+            max(Decimal("0.0000"), quantize_qty(billed_ret - settled_q))
+            if billed_ret is not None
+            else None
+        )
+        return GoodsReceiptReversalLineRead(
+            id=rl.id,
+            reversal_id=rl.reversal_id,
+            grn_line_id=rl.grn_line_id,
+            po_line_id=rl.po_line_id,
+            product_id=rl.product_id,
+            line_number=rl.line_number,
+            sku=grn_line_by_id[rl.grn_line_id].sku_snapshot,
+            product_name=grn_line_by_id[rl.grn_line_id].name_snapshot,
+            quantity_returned=rl.quantity_returned,
+            commercial_unit_cost=rl.commercial_unit_cost,
+            currency=rl.currency,
+            valuation_unit_cost=rl.valuation_unit_cost,
+            valuation_currency=rl.valuation_currency,
+            ledger_entry_id=rl.ledger_entry_id,
+            ap_summary_status="available",
+            return_attribution=_as_return_attr(rl.return_attribution),
+            grni_qty_reversed=rl.grni_qty_reversed,
+            legacy_qty_reversed=rl.legacy_qty_reversed,
+            billed_qty_returned=rl.billed_qty_returned,
+            grni_debit_amount=rl.grni_debit_amount,
+            billed_grni_debit_amount=rl.billed_grni_debit_amount,
+            legacy_adj_debit_amount=rl.legacy_adj_debit_amount,
+            settled_credit_qty=settled_q,
+            pending_credit_qty=pending_q,
+        )
+
+    line_reads = [_build_line_read(line) for line in lines]
     wh_code = warehouse_labels.get(grn.warehouse_id, ("UNKNOWN", "Unknown warehouse"))[0]
     resolved_po_number = po_numbers.get(grn.purchase_order_id, "UNKNOWN")
     reversal_reads = [
@@ -301,25 +464,7 @@ async def _serialize_grn_detail(
             reason=rev.reason,
             posted_at=rev.posted_at,
             created_at=rev.created_at,
-            lines=[
-                GoodsReceiptReversalLineRead(
-                    id=rl.id,
-                    reversal_id=rl.reversal_id,
-                    grn_line_id=rl.grn_line_id,
-                    po_line_id=rl.po_line_id,
-                    product_id=rl.product_id,
-                    line_number=rl.line_number,
-                    sku=grn_line_by_id[rl.grn_line_id].sku_snapshot,
-                    product_name=grn_line_by_id[rl.grn_line_id].name_snapshot,
-                    quantity_returned=rl.quantity_returned,
-                    commercial_unit_cost=rl.commercial_unit_cost,
-                    currency=rl.currency,
-                    valuation_unit_cost=rl.valuation_unit_cost,
-                    valuation_currency=rl.valuation_currency,
-                    ledger_entry_id=rl.ledger_entry_id,
-                )
-                for rl in rev_lines_by_rev.get(rev.id, [])
-            ],
+            lines=[_build_rev_line_read(rl) for rl in rev_lines_by_rev.get(rev.id, [])],
         )
         for rev in reversals
     ]
@@ -546,7 +691,9 @@ async def get_goods_receipt_detail(
         .scalars()
         .all()
     )
-    return await _serialize_grn_detail(session, tenant_id=tenant_id, grn=grn, lines=lines)
+    return await _serialize_grn_detail(
+        session, tenant_id=tenant_id, grn=grn, lines=lines, principal=principal
+    )
 
 
 async def create_goods_receipt(
@@ -663,7 +810,12 @@ async def create_goods_receipt(
     await session.flush()
 
     detail = await _serialize_grn_detail(
-        session, tenant_id=tenant_id, grn=grn, lines=created_lines, po_number=po.po_number
+        session,
+        tenant_id=tenant_id,
+        grn=grn,
+        lines=created_lines,
+        principal=principal,
+        po_number=po.po_number,
     )
     await record_audit_event(
         session,
@@ -812,7 +964,12 @@ async def update_goods_receipt(
     await session.refresh(grn)
 
     detail = await _serialize_grn_detail(
-        session, tenant_id=tenant_id, grn=grn, lines=current_lines, po_number=po.po_number
+        session,
+        tenant_id=tenant_id,
+        grn=grn,
+        lines=current_lines,
+        principal=principal,
+        po_number=po.po_number,
     )
     await record_audit_event(
         session,
@@ -1132,7 +1289,12 @@ async def post_goods_receipt(
     await session.refresh(po)
 
     detail = await _serialize_grn_detail(
-        session, tenant_id=tenant_id, grn=grn, lines=grn_lines, po_number=po.po_number
+        session,
+        tenant_id=tenant_id,
+        grn=grn,
+        lines=grn_lines,
+        principal=principal,
+        po_number=po.po_number,
     )
     await record_audit_event(
         session,
@@ -1497,7 +1659,12 @@ async def reverse_goods_receipt(
     await session.refresh(po)
 
     detail = await _serialize_grn_detail(
-        session, tenant_id=tenant_id, grn=grn, lines=grn_lines, po_number=po.po_number
+        session,
+        tenant_id=tenant_id,
+        grn=grn,
+        lines=grn_lines,
+        principal=principal,
+        po_number=po.po_number,
     )
     await record_audit_event(
         session,

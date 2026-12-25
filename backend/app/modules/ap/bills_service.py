@@ -18,7 +18,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from fastapi import Request
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,8 +67,10 @@ from app.modules.ap.schemas import (
     ApBillDetailRead,
     ApBillFromGrnRequest,
     ApBillLineInput,
+    ApBillLineMatchDetailRead,
     ApBillLineRead,
     ApBillListRead,
+    ApBillMatchDetailsRead,
     ApBillRead,
     ApBillUpdate,
     ApMatchOverrideRequest,
@@ -90,7 +92,7 @@ from app.modules.ar.money import (
 )
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.dependencies import TenantPrincipalContext
-from app.modules.crm.common import EXPORT_MAX_ROWS, render_csv_rows
+from app.modules.crm.common import EXPORT_MAX_ROWS, escape_like_pattern, render_csv_rows
 from app.modules.finance.models import (
     FinJournalLine,
     JournalSourceModule,
@@ -100,8 +102,10 @@ from app.modules.finance.posting_service import check_period_postable, post_syst
 from app.modules.finance.schemas import JournalEntryDetailRead, JournalLineInput
 from app.modules.organizations.models import OrganizationSetting
 from app.modules.procurement.grni_allocation import (
+    GrniLinePoolResult,
     allocate_cumulative,
     load_grni_line_pool_state,
+    load_grni_line_pool_states_batch,
     quantize_qty,
 )
 from app.modules.procurement.models import (
@@ -1017,28 +1021,81 @@ async def create_bill_from_grn(
     )
 
 
+def _bill_filter_conds(
+    *,
+    tenant_id: UUID,
+    status: ApBillStatus | None = None,
+    supplier_id: UUID | None = None,
+    purchase_order_id: UUID | None = None,
+    goods_receipt_id: UUID | None = None,
+    q: str | None = None,
+) -> list[object]:
+    """Shared tenant-scoped filters for bill list and CSV export parity."""
+    conds: list[object] = [ApBill.tenant_id == tenant_id, ApBill.deleted_at.is_(None)]
+    if status is not None:
+        conds.append(ApBill.status == status.value)
+    if supplier_id is not None:
+        conds.append(ApBill.supplier_id == supplier_id)
+    if purchase_order_id is not None:
+        conds.append(ApBill.purchase_order_id == purchase_order_id)
+    if goods_receipt_id is not None:
+        conds.append(
+            exists(
+                select(1)
+                .select_from(ApBillLine)
+                .join(
+                    ProcGoodsReceiptLine,
+                    (ProcGoodsReceiptLine.tenant_id == ApBillLine.tenant_id)
+                    & (ProcGoodsReceiptLine.id == ApBillLine.grn_line_id),
+                )
+                .where(
+                    ApBillLine.tenant_id == tenant_id,
+                    ApBillLine.bill_id == ApBill.id,
+                    ProcGoodsReceiptLine.goods_receipt_id == goods_receipt_id,
+                )
+            )
+        )
+    if q is not None and q.strip():
+        pattern = f"%{escape_like_pattern(q.strip().lower())}%"
+        conds.append(
+            or_(
+                func.lower(func.coalesce(ApBill.bill_number, "")).like(pattern, escape="\\"),
+                func.lower(ApBill.supplier_invoice_number).like(pattern, escape="\\"),
+                func.lower(ApBill.normalized_supplier_invoice_number).like(pattern, escape="\\"),
+                func.lower(ApBill.supplier_name_snapshot).like(pattern, escape="\\"),
+            )
+        )
+    return conds
+
+
 async def list_bills(
     session: AsyncSession,
     *,
     principal: TenantPrincipalContext,
     status: ApBillStatus | None = None,
     supplier_id: UUID | None = None,
+    purchase_order_id: UUID | None = None,
+    goods_receipt_id: UUID | None = None,
+    q: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> ApBillListRead:
     require_ap_permission(principal, "finance:ap_bills:read")
     tenant_id = principal.active_organization_id
-    conds = [ApBill.tenant_id == tenant_id, ApBill.deleted_at.is_(None)]
-    if status is not None:
-        conds.append(ApBill.status == status.value)
-    if supplier_id is not None:
-        conds.append(ApBill.supplier_id == supplier_id)
-    total = int((await session.scalar(select(func.count(ApBill.id)).where(*conds))) or 0)
+    conds = _bill_filter_conds(
+        tenant_id=tenant_id,
+        status=status,
+        supplier_id=supplier_id,
+        purchase_order_id=purchase_order_id,
+        goods_receipt_id=goods_receipt_id,
+        q=q,
+    )
+    total = int((await session.scalar(select(func.count(ApBill.id)).where(*conds))) or 0)  # type: ignore[arg-type]
     rows = list(
         (
             await session.execute(
                 select(ApBill)
-                .where(*conds)
+                .where(*conds)  # type: ignore[arg-type]
                 .order_by(ApBill.created_at.desc(), ApBill.id.desc())
                 .limit(limit)
                 .offset(offset)
@@ -1052,6 +1109,397 @@ async def list_bills(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+async def get_bill_match_details(
+    session: AsyncSession, *, principal: TenantPrincipalContext, bill_id: UUID
+) -> ApBillMatchDetailsRead:
+    """Return authoritative 3-way match comparison separating stored snapshots from live pools."""
+    require_ap_permission(principal, "finance:ap_bills:read")
+    tenant_id = principal.active_organization_id
+    settings_row = await load_org_settings_ap(session, tenant_id=tenant_id)
+    tolerance_pct = Decimal(settings_row.ap_price_variance_tolerance_pct)
+
+    bill = await session.scalar(
+        select(ApBill).where(
+            ApBill.tenant_id == tenant_id, ApBill.id == bill_id, ApBill.deleted_at.is_(None)
+        )
+    )
+    if bill is None:
+        raise NotFoundError("Supplier bill not found.")
+    bill_lines = await _load_bill_lines(session, tenant_id=tenant_id, bill_id=bill.id)
+    is_draft = bill.status in (ApBillStatus.DRAFT.value, ApBillStatus.PENDING_APPROVAL.value)
+
+    po_number: str | None = None
+    po_lines_map: dict[UUID, ProcPurchaseOrderLine] = {}
+    if bill.purchase_order_id is not None:
+        po_row = await session.scalar(
+            select(ProcPurchaseOrder).where(
+                ProcPurchaseOrder.tenant_id == tenant_id,
+                ProcPurchaseOrder.id == bill.purchase_order_id,
+                ProcPurchaseOrder.deleted_at.is_(None),
+            )
+        )
+        if po_row is not None:
+            po_number = po_row.po_number
+        po_lines_map = {
+            pl.id: pl
+            for pl in (
+                await session.execute(
+                    select(ProcPurchaseOrderLine).where(
+                        ProcPurchaseOrderLine.tenant_id == tenant_id,
+                        ProcPurchaseOrderLine.purchase_order_id == bill.purchase_order_id,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        }
+
+    grn_line_ids = sorted({ln.grn_line_id for ln in bill_lines if ln.grn_line_id is not None})
+    grn_lines_map: dict[UUID, ProcGoodsReceiptLine] = {}
+    grns_map: dict[UUID, ProcGoodsReceipt] = {}
+    pool_results: dict[UUID, GrniLinePoolResult] = {}
+    if grn_line_ids:
+        grn_lines_map = {
+            gl.id: gl
+            for gl in (
+                await session.execute(
+                    select(ProcGoodsReceiptLine).where(
+                        ProcGoodsReceiptLine.tenant_id == tenant_id,
+                        ProcGoodsReceiptLine.id.in_(grn_line_ids),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        }
+        grn_ids = sorted({gl.goods_receipt_id for gl in grn_lines_map.values()})
+        if grn_ids:
+            grns_map = {
+                g.id: g
+                for g in (
+                    await session.execute(
+                        select(ProcGoodsReceipt).where(
+                            ProcGoodsReceipt.tenant_id == tenant_id,
+                            ProcGoodsReceipt.id.in_(grn_ids),
+                            ProcGoodsReceipt.deleted_at.is_(None),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            }
+        pairs = [
+            (grns_map[gl.goods_receipt_id], gl)
+            for gl in grn_lines_map.values()
+            if gl.goods_receipt_id in grns_map
+        ]
+        if settings_row.inventory_gl_enabled and pairs:
+            pool_results = await load_grni_line_pool_states_batch(
+                session,
+                tenant_id=tenant_id,
+                settings_row=settings_row,
+                pairs=pairs,
+            )
+
+    # Batch-load OTHER posted bills qty for PO service lines (excluding current bill!)
+    svc_po_line_ids = sorted(
+        {
+            ln.po_line_id
+            for ln in bill_lines
+            if bill.bill_kind == ApBillKind.PO_SERVICE.value and ln.po_line_id is not None
+        }
+    )
+    svc_other_billed: dict[UUID, Decimal] = {}
+    if svc_po_line_ids:
+        for pl_id, qty_sum in (
+            await session.execute(
+                select(
+                    ApBillLine.po_line_id,
+                    func.coalesce(func.sum(ApBillLine.quantity), ZERO_QTY),
+                )
+                .join(
+                    ApBill,
+                    (ApBill.tenant_id == ApBillLine.tenant_id)
+                    & (ApBill.id == ApBillLine.bill_id),
+                )
+                .where(
+                    ApBillLine.tenant_id == tenant_id,
+                    ApBillLine.po_line_id.in_(svc_po_line_ids),
+                    ApBill.id != bill.id,
+                    ApBill.deleted_at.is_(None),
+                    ApBill.status == ApBillStatus.POSTED.value,
+                )
+                .group_by(ApBillLine.po_line_id)
+            )
+        ).all():
+            if pl_id is not None:
+                svc_other_billed[pl_id] = quantize_qty(Decimal(qty_sum or ZERO_QTY))
+
+    # For posted bills, also exclude the current bill's qty from prior_billed_qty for PO_GRN lines!
+    detail_lines: list[ApBillLineMatchDetailRead] = []
+    for ln in bill_lines:
+        po_line = po_lines_map.get(ln.po_line_id) if ln.po_line_id is not None else None
+        po_eff_cost = _compute_po_line_effective_cost(po_line) if po_line is not None else None
+        po_qty = po_line.quantity if po_line is not None else None
+
+        price_var_unit: Decimal | None = None
+        price_var_pct: Decimal | None = None
+        price_ok: bool | None = None
+        ref_cost = po_eff_cost if po_eff_cost is not None else ln.expected_unit_cost
+        if ref_cost is not None and bill.bill_kind != ApBillKind.STANDALONE.value:
+            price_var_unit = round4(ln.effective_unit_price - ref_cost)
+            if ref_cost > ZERO:
+                price_var_pct = round2((abs(price_var_unit) * Decimal("100")) / ref_cost)
+            price_ok = evaluate_price_match(
+                effective_unit_price=ln.effective_unit_price,
+                expected_unit_cost=ref_cost,
+                tolerance_pct=tolerance_pct,
+            )
+
+        if bill.bill_kind == ApBillKind.STANDALONE.value:
+            detail_lines.append(
+                ApBillLineMatchDetailRead(
+                    bill_line_id=ln.id,
+                    line_number=ln.line_number,
+                    description=ln.description,
+                    po_line_id=None,
+                    grn_line_id=None,
+                    current_bill_qty=ln.quantity,
+                    bill_unit_price=ln.unit_price,
+                    bill_discount_pct=ln.discount_pct,
+                    bill_effective_unit_price=ln.effective_unit_price,
+                    stored_expected_unit_cost=ln.expected_unit_cost,
+                    stored_grni_source=ln.grni_source,
+                    stored_grni_amount=ln.grni_amount,
+                    stored_ppv_amount=ln.ppv_amount,
+                    availability_status="not_applicable",
+                    availability_message="Standalone bill is not linked to a PO or GRN.",
+                )
+            )
+            continue
+
+        if bill.bill_kind == ApBillKind.PO_SERVICE.value:
+            other_billed = (
+                svc_other_billed.get(ln.po_line_id, ZERO_QTY)
+                if ln.po_line_id is not None
+                else ZERO_QTY
+            )
+            rem_qty = (
+                max(ZERO_QTY, quantize_qty(po_qty - other_billed))
+                if po_qty is not None
+                else None
+            )
+            over_q = (
+                max(ZERO_QTY, quantize_qty(ln.quantity - rem_qty))
+                if rem_qty is not None and is_draft
+                else ZERO_QTY
+            )
+            detail_lines.append(
+                ApBillLineMatchDetailRead(
+                    bill_line_id=ln.id,
+                    line_number=ln.line_number,
+                    description=ln.description,
+                    po_line_id=ln.po_line_id,
+                    grn_line_id=None,
+                    current_bill_qty=ln.quantity,
+                    bill_unit_price=ln.unit_price,
+                    bill_discount_pct=ln.discount_pct,
+                    bill_effective_unit_price=ln.effective_unit_price,
+                    stored_expected_unit_cost=ln.expected_unit_cost,
+                    stored_grni_source=ln.grni_source,
+                    stored_grni_amount=ln.grni_amount,
+                    stored_ppv_amount=ln.ppv_amount,
+                    availability_status="available" if po_line is not None else "unavailable",
+                    availability_message=(
+                        None if po_line is not None else "Linked PO line not found."
+                    ),
+                    po_qty=po_qty,
+                    po_effective_unit_cost=po_eff_cost,
+                    previously_billed_qty=other_billed,
+                    current_draft_qty=ln.quantity if is_draft else ZERO_QTY,
+                    remaining_billable_qty=rem_qty,
+                    over_billed_qty=over_q if rem_qty is not None else None,
+                    price_variance_per_unit=price_var_unit,
+                    price_variance_pct=price_var_pct,
+                    price_within_tolerance=price_ok,
+                    qty_within_limit=(
+                        (ln.quantity <= rem_qty) if rem_qty is not None and is_draft else True
+                    ),
+                )
+            )
+            continue
+
+        # po_grn line
+        gl = grn_lines_map.get(ln.grn_line_id) if ln.grn_line_id is not None else None
+        grn = grns_map.get(gl.goods_receipt_id) if gl is not None else None
+        if gl is None or grn is None:
+            detail_lines.append(
+                ApBillLineMatchDetailRead(
+                    bill_line_id=ln.id,
+                    line_number=ln.line_number,
+                    description=ln.description,
+                    po_line_id=ln.po_line_id,
+                    grn_line_id=ln.grn_line_id,
+                    current_bill_qty=ln.quantity,
+                    bill_unit_price=ln.unit_price,
+                    bill_discount_pct=ln.discount_pct,
+                    bill_effective_unit_price=ln.effective_unit_price,
+                    stored_expected_unit_cost=ln.expected_unit_cost,
+                    stored_grni_source=ln.grni_source,
+                    stored_grni_amount=ln.grni_amount,
+                    stored_ppv_amount=ln.ppv_amount,
+                    availability_status="unavailable",
+                    availability_message="Linked GRN line could not be loaded.",
+                    po_qty=po_qty,
+                    po_effective_unit_cost=po_eff_cost,
+                    price_variance_per_unit=price_var_unit,
+                    price_variance_pct=price_var_pct,
+                    price_within_tolerance=price_ok,
+                )
+            )
+            continue
+
+        if not settings_row.inventory_gl_enabled:
+            detail_lines.append(
+                ApBillLineMatchDetailRead(
+                    bill_line_id=ln.id,
+                    line_number=ln.line_number,
+                    description=ln.description,
+                    po_line_id=ln.po_line_id,
+                    grn_line_id=ln.grn_line_id,
+                    current_bill_qty=ln.quantity,
+                    bill_unit_price=ln.unit_price,
+                    bill_discount_pct=ln.discount_pct,
+                    bill_effective_unit_price=ln.effective_unit_price,
+                    stored_expected_unit_cost=ln.expected_unit_cost,
+                    stored_grni_source=ln.grni_source,
+                    stored_grni_amount=ln.grni_amount,
+                    stored_ppv_amount=ln.ppv_amount,
+                    availability_status="unavailable",
+                    availability_message=(
+                        "Inventory GL is not enabled; live GRNI pool availability is unavailable."
+                    ),
+                    po_qty=po_qty,
+                    po_effective_unit_cost=po_eff_cost,
+                    grn_id=grn.id,
+                    grn_number=grn.grn_number,
+                    grn_qty_received=gl.quantity_received,
+                    grn_returned_qty=gl.returned_qty,
+                    price_variance_per_unit=price_var_unit,
+                    price_variance_pct=price_var_pct,
+                    price_within_tolerance=price_ok,
+                )
+            )
+            continue
+
+        pr = pool_results.get(gl.id)
+        if pr is None or pr.availability_status == "historical_mismatch" or pr.pool is None:
+            detail_lines.append(
+                ApBillLineMatchDetailRead(
+                    bill_line_id=ln.id,
+                    line_number=ln.line_number,
+                    description=ln.description,
+                    po_line_id=ln.po_line_id,
+                    grn_line_id=ln.grn_line_id,
+                    current_bill_qty=ln.quantity,
+                    bill_unit_price=ln.unit_price,
+                    bill_discount_pct=ln.discount_pct,
+                    bill_effective_unit_price=ln.effective_unit_price,
+                    stored_expected_unit_cost=ln.expected_unit_cost,
+                    stored_grni_source=ln.grni_source,
+                    stored_grni_amount=ln.grni_amount,
+                    stored_ppv_amount=ln.ppv_amount,
+                    availability_status=(
+                        "historical_mismatch"
+                        if pr is not None and pr.availability_status == "historical_mismatch"
+                        else "unavailable"
+                    ),
+                    availability_message=(
+                        pr.availability_message if pr is not None else "GRNI pool unavailable."
+                    ),
+                    po_qty=po_qty,
+                    po_effective_unit_cost=po_eff_cost,
+                    grn_id=grn.id,
+                    grn_number=grn.grn_number,
+                    grn_qty_received=gl.quantity_received,
+                    grn_returned_qty=gl.returned_qty,
+                    price_variance_per_unit=price_var_unit,
+                    price_variance_pct=price_var_pct,
+                    price_within_tolerance=price_ok,
+                )
+            )
+            continue
+
+        pool = pr.pool
+        # Exclude THIS bill's qty if already POSTED (drafts aren't in prior_billed_qty).
+        other_billed_q = (
+            max(ZERO_QTY, quantize_qty(pool.prior_billed_qty - ln.quantity))
+            if bill.status == ApBillStatus.POSTED.value
+            else pool.prior_billed_qty
+        )
+        rem_q = pool.unbilled_grni_qty_remaining if pool.kind != "legacy_unposted" else None
+        over_q = (
+            max(ZERO_QTY, quantize_qty(ln.quantity - rem_q))
+            if rem_q is not None and is_draft
+            else ZERO_QTY
+        )
+        detail_lines.append(
+            ApBillLineMatchDetailRead(
+                bill_line_id=ln.id,
+                line_number=ln.line_number,
+                description=ln.description,
+                po_line_id=ln.po_line_id,
+                grn_line_id=ln.grn_line_id,
+                current_bill_qty=ln.quantity,
+                bill_unit_price=ln.unit_price,
+                bill_discount_pct=ln.discount_pct,
+                bill_effective_unit_price=ln.effective_unit_price,
+                stored_expected_unit_cost=ln.expected_unit_cost,
+                stored_grni_source=ln.grni_source,
+                stored_grni_amount=ln.grni_amount,
+                stored_ppv_amount=ln.ppv_amount,
+                availability_status="available",
+                po_qty=po_qty,
+                po_effective_unit_cost=po_eff_cost,
+                grn_id=grn.id,
+                grn_number=grn.grn_number,
+                grn_qty_received=gl.quantity_received,
+                grn_returned_qty=gl.returned_qty,
+                grni_pool_kind=pool.kind,
+                grni_credit_amount=(
+                    pool.original_grni_amount if pool.kind != "legacy_unposted" else None
+                ),
+                previously_billed_qty=other_billed_q,
+                current_draft_qty=ln.quantity if is_draft else ZERO_QTY,
+                remaining_billable_qty=rem_q,
+                pending_credit_qty=pool.pending_credit_qty,
+                over_billed_qty=over_q if rem_q is not None else None,
+                price_variance_per_unit=price_var_unit,
+                price_variance_pct=price_var_pct,
+                price_within_tolerance=price_ok,
+                qty_within_limit=(
+                    (ln.quantity <= rem_q) if rem_q is not None and is_draft else True
+                ),
+            )
+        )
+
+    return ApBillMatchDetailsRead(
+        bill_id=bill.id,
+        bill_number=bill.bill_number,
+        bill_kind=ApBillKind(bill.bill_kind),
+        bill_status=ApBillStatus(bill.status),
+        purchase_order_id=bill.purchase_order_id,
+        po_number=po_number,
+        currency=bill.currency,
+        match_status=ApMatchStatus(bill.match_status),
+        match_override_reason=bill.match_override_reason,
+        match_override_by_membership_id=bill.match_override_by_membership_id,
+        match_override_at=bill.match_override_at,
+        price_tolerance_pct=tolerance_pct,
+        lines=detail_lines,
     )
 
 
@@ -2068,18 +2516,27 @@ async def export_bills_csv(
     *,
     principal: TenantPrincipalContext,
     status: ApBillStatus | None = None,
+    supplier_id: UUID | None = None,
+    purchase_order_id: UUID | None = None,
+    goods_receipt_id: UUID | None = None,
+    q: str | None = None,
     request: Request | None = None,
 ) -> str:
     require_ap_permission(principal, "finance:ap_bills:export")
     tenant_id = principal.active_organization_id
-    conds = [ApBill.tenant_id == tenant_id, ApBill.deleted_at.is_(None)]
-    if status is not None:
-        conds.append(ApBill.status == status.value)
+    conds = _bill_filter_conds(
+        tenant_id=tenant_id,
+        status=status,
+        supplier_id=supplier_id,
+        purchase_order_id=purchase_order_id,
+        goods_receipt_id=goods_receipt_id,
+        q=q,
+    )
     rows = list(
         (
             await session.execute(
                 select(ApBill)
-                .where(*conds)
+                .where(*conds)  # type: ignore[arg-type]
                 .order_by(ApBill.posting_date.desc(), ApBill.id.desc())
                 .limit(EXPORT_MAX_ROWS)
             )

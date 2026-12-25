@@ -869,6 +869,32 @@ async def test_live_ap_http_routes_commit_visible_in_new_session() -> None:
                 f"/api/v1/finance/reconciliation/grni-control?as_of_date={today_s}"
             )
             assert r_rg.status_code == 200 and r_rg.json()["is_reconciled"] is True
+            r_md = await client.get(f"/api/v1/finance/bills/{bp['id']}/match-details")
+            assert r_md.status_code == 200
+            assert r_md.json()["lines"][0]["availability_status"] == "not_applicable"
+            r_fl = await client.get("/api/v1/finance/bills?q=http-bill-1")
+            assert r_fl.status_code == 200 and r_fl.json()["total"] == 1
+            r_nf = await client.get("/api/v1/finance/ap-notes?status=posted&q=http-dn-1")
+            assert r_nf.status_code == 200 and r_nf.json()["total"] == 1
+
+        # Cross-tenant isolation check on match-details under app_runtime
+        env_other = await _bootstrap_ap_org(factory, slug_prefix="apother")
+        other_org_id: uuid.UUID = env_other["org_id"]  # type: ignore[assignment]
+        other_maker: TenantPrincipalContext = env_other["maker"]  # type: ignore[assignment]
+
+        async def _override_other_db() -> object:
+            async with factory() as s:
+                await set_tenant_context(s, other_org_id)
+                yield s
+
+        async def _override_other_org() -> TenantPrincipalContext:
+            return other_maker
+
+        app.dependency_overrides[get_db_session] = _override_other_db
+        app.dependency_overrides[require_active_organization] = _override_other_org
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r_cross = await client.get(f"/api/v1/finance/bills/{bp['id']}/match-details")
+            assert r_cross.status_code == 404
 
         # Verify committed docs AND audit log entries from a BRAND-NEW DB session!
         async with factory() as verify_db:

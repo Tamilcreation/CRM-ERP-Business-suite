@@ -201,7 +201,7 @@ All new tenant-scoped tables follow [Tenant-Safe Schema Pattern](../tenant-safe-
 - Added GL linkage columns on `proc_goods_receipts` (`journal_entry_id`, `pre_cutover_gl_status`), `proc_goods_receipt_reversals` (`journal_entry_id`), `inv_stock_ledger` (`value_delta`, `gl_posting_date`, `journal_entry_id`, `is_post_cutover`, plus `transfer_cancel_in` movement type), and `inv_stock_transfers` (`dispatch_journal_entry_id`, `receive_journal_entry_id`, `cancel_journal_entry_id`).
 - Created immutable append-only snapshot tables (with `FORCE RLS`, composite tenant FKs, and mutation-blocking triggers): `inv_gl_opening_snapshots`, `inv_gl_in_transit_snapshots`, and `inv_gl_opening_grn_lines`.
 
-### 2.2 Migration `20261222_0020_ap_bills_matching` (`3D-2b` — **Proposed, Not Yet Written**)
+### 2.2 Migration `20261222_0020_ap_bills_matching` (`3D-2b` — **Implemented**)
 0. **Additive columns on `organization_settings` (deferred from `0019` per A8):**
    - `ap_allow_self_issue_bill BOOLEAN NOT NULL DEFAULT false` *(SoD default; audited toggle matching 3B/3C/3D-1)*
    - `ap_price_variance_tolerance_pct NUMERIC(5,2) NOT NULL DEFAULT 0.00` (`CHECK >= 0 AND <= 100`)

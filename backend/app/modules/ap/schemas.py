@@ -382,3 +382,63 @@ class SupplierOutstandingRead(BaseSchema):
     posted_debit_notes_total: Decimal
     amount_paid: Decimal
     outstanding_balance: Decimal
+
+
+class ApBillLineMatchDetailRead(BaseSchema):
+    """Per-line 3-way match comparison separating stored snapshots from live pool availability."""
+
+    bill_line_id: UUID
+    line_number: int
+    description: str
+    po_line_id: UUID | None
+    grn_line_id: UUID | None
+    # Stored document line values (immutable snapshot for posted/void bills)
+    current_bill_qty: Decimal
+    bill_unit_price: Decimal
+    bill_discount_pct: Decimal
+    bill_effective_unit_price: Decimal
+    stored_expected_unit_cost: Decimal | None
+    stored_grni_source: str | None
+    stored_grni_amount: Decimal
+    stored_ppv_amount: Decimal
+    # Live PO / GRN / GRNI pool availability (never mutates stored accounting snapshots)
+    availability_status: Literal[
+        "available", "not_applicable", "historical_mismatch", "unavailable"
+    ]
+    availability_message: str | None = None
+    po_qty: Decimal | None = None
+    po_effective_unit_cost: Decimal | None = None
+    grn_id: UUID | None = None
+    grn_number: str | None = None
+    grn_qty_received: Decimal | None = None
+    grn_returned_qty: Decimal | None = None
+    grni_pool_kind: Literal["post_cutover", "opening_seeded", "legacy_unposted"] | None = None
+    grni_credit_amount: Decimal | None = None
+    # Excludes the current bill itself (counts only other POSTED bills).
+    previously_billed_qty: Decimal | None = None
+    current_draft_qty: Decimal | None = None
+    remaining_billable_qty: Decimal | None = None
+    pending_credit_qty: Decimal | None = None
+    over_billed_qty: Decimal | None = None
+    price_variance_per_unit: Decimal | None = None
+    price_variance_pct: Decimal | None = None
+    price_within_tolerance: bool | None = None
+    qty_within_limit: bool | None = None
+
+
+class ApBillMatchDetailsRead(BaseSchema):
+    """Dedicated read-only 3-way match detail response (`GET /bills/{bill_id}/match-details`)."""
+
+    bill_id: UUID
+    bill_number: str | None
+    bill_kind: ApBillKind
+    bill_status: ApBillStatus
+    purchase_order_id: UUID | None
+    po_number: str | None = None
+    currency: str
+    match_status: ApMatchStatus
+    match_override_reason: str | None
+    match_override_by_membership_id: UUID | None
+    match_override_at: datetime | None
+    price_tolerance_pct: Decimal
+    lines: list[ApBillLineMatchDetailRead]

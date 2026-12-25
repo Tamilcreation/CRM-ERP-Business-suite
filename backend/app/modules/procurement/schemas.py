@@ -522,7 +522,7 @@ class GoodsReceiptReverseRequest(ProcurementRequestSchema):
 
 
 class GoodsReceiptLineRead(BaseSchema):
-    """Serialized goods receipt note line."""
+    """Serialized goods receipt note line (AP/GRNI fields gated on finance:ap_bills:read)."""
 
     id: UUID
     goods_receipt_id: UUID
@@ -537,10 +537,19 @@ class GoodsReceiptLineRead(BaseSchema):
     unit_cost: ProcUnitCostDecimal
     currency: str
     ledger_entry_id: UUID | None
+    ap_summary_status: Literal[
+        "available", "not_posted", "restricted", "historical_mismatch", "unavailable"
+    ] = "restricted"
+    ap_summary_message: str | None = None
+    grni_pool_kind: Literal["post_cutover", "opening_seeded", "legacy_unposted"] | None = None
+    grni_credit_amount: ProcMoneyDecimal | None = None
+    billed_qty: ProcNonNegativeQtyDecimal | None = None
+    remaining_billable_qty: ProcNonNegativeQtyDecimal | None = None
+    pending_credit_qty: ProcNonNegativeQtyDecimal | None = None
 
 
 class GoodsReceiptReversalLineRead(BaseSchema):
-    """Serialized immutable Return-to-Supplier line."""
+    """Serialized immutable Return-to-Supplier line (AP fields gated on AP read permissions)."""
 
     id: UUID
     reversal_id: UUID
@@ -556,6 +565,21 @@ class GoodsReceiptReversalLineRead(BaseSchema):
     valuation_unit_cost: ProcUnitCostDecimal | None
     valuation_currency: str | None
     ledger_entry_id: UUID
+    ap_summary_status: Literal["available", "restricted", "historical_missing_metadata"] = (
+        "restricted"
+    )
+    ap_summary_message: str | None = None
+    return_attribution: Literal["auto", "unseeded", "opening_seeded", "already_billed"] | None = (
+        None
+    )
+    grni_qty_reversed: ProcNonNegativeQtyDecimal | None = None
+    legacy_qty_reversed: ProcNonNegativeQtyDecimal | None = None
+    billed_qty_returned: ProcNonNegativeQtyDecimal | None = None
+    grni_debit_amount: ProcMoneyDecimal | None = None
+    billed_grni_debit_amount: ProcMoneyDecimal | None = None
+    legacy_adj_debit_amount: ProcMoneyDecimal | None = None
+    settled_credit_qty: ProcNonNegativeQtyDecimal | None = None
+    pending_credit_qty: ProcNonNegativeQtyDecimal | None = None
 
 
 class GoodsReceiptReversalRead(BaseSchema):

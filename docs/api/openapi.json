@@ -15994,6 +15994,74 @@
               ],
               "title": "Status"
             }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "purchase_order_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Purchase Order Id"
+            }
+          },
+          {
+            "name": "goods_receipt_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Goods Receipt Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
           }
         ],
         "responses": {
@@ -16057,6 +16125,57 @@
                 }
               ],
               "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "purchase_order_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Purchase Order Id"
+            }
+          },
+          {
+            "name": "goods_receipt_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Goods Receipt Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           },
           {
@@ -16382,6 +16501,49 @@
         }
       }
     },
+    "/api/v1/finance/bills/{bill_id}/match-details": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Get Bill Match Details",
+        "operationId": "api_get_bill_match_details_api_v1_finance_bills__bill_id__match_details_get",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Bill Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApBillMatchDetailsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/finance/bills/{bill_id}/approve-override": {
       "post": {
         "tags": [
@@ -16612,6 +16774,56 @@
               ],
               "title": "Note Type"
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ApNoteStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "original_bill_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Bill Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
           }
         ],
         "responses": {
@@ -16661,6 +16873,22 @@
             }
           },
           {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ApNoteStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
             "name": "original_bill_id",
             "in": "query",
             "required": false,
@@ -16675,6 +16903,23 @@
                 }
               ],
               "title": "Original Bill Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           },
           {
@@ -18579,6 +18824,326 @@
         ],
         "title": "ApBillLineInput"
       },
+      "ApBillLineMatchDetailRead": {
+        "properties": {
+          "bill_line_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Bill Line Id"
+          },
+          "line_number": {
+            "type": "integer",
+            "title": "Line Number"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "po_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Po Line Id"
+          },
+          "grn_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grn Line Id"
+          },
+          "current_bill_qty": {
+            "type": "string",
+            "title": "Current Bill Qty"
+          },
+          "bill_unit_price": {
+            "type": "string",
+            "title": "Bill Unit Price"
+          },
+          "bill_discount_pct": {
+            "type": "string",
+            "title": "Bill Discount Pct"
+          },
+          "bill_effective_unit_price": {
+            "type": "string",
+            "title": "Bill Effective Unit Price"
+          },
+          "stored_expected_unit_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored Expected Unit Cost"
+          },
+          "stored_grni_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored Grni Source"
+          },
+          "stored_grni_amount": {
+            "type": "string",
+            "title": "Stored Grni Amount"
+          },
+          "stored_ppv_amount": {
+            "type": "string",
+            "title": "Stored Ppv Amount"
+          },
+          "availability_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_applicable",
+              "historical_mismatch",
+              "unavailable"
+            ],
+            "title": "Availability Status"
+          },
+          "availability_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Message"
+          },
+          "po_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Po Qty"
+          },
+          "po_effective_unit_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Po Effective Unit Cost"
+          },
+          "grn_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grn Id"
+          },
+          "grn_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grn Number"
+          },
+          "grn_qty_received": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grn Qty Received"
+          },
+          "grn_returned_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grn Returned Qty"
+          },
+          "grni_pool_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "post_cutover",
+                  "opening_seeded",
+                  "legacy_unposted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grni Pool Kind"
+          },
+          "grni_credit_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grni Credit Amount"
+          },
+          "previously_billed_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previously Billed Qty"
+          },
+          "current_draft_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Draft Qty"
+          },
+          "remaining_billable_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Billable Qty"
+          },
+          "pending_credit_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Credit Qty"
+          },
+          "over_billed_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Over Billed Qty"
+          },
+          "price_variance_per_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Variance Per Unit"
+          },
+          "price_variance_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Variance Pct"
+          },
+          "price_within_tolerance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Within Tolerance"
+          },
+          "qty_within_limit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qty Within Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bill_line_id",
+          "line_number",
+          "description",
+          "po_line_id",
+          "grn_line_id",
+          "current_bill_qty",
+          "bill_unit_price",
+          "bill_discount_pct",
+          "bill_effective_unit_price",
+          "stored_expected_unit_cost",
+          "stored_grni_source",
+          "stored_grni_amount",
+          "stored_ppv_amount",
+          "availability_status"
+        ],
+        "title": "ApBillLineMatchDetailRead",
+        "description": "Per-line 3-way match comparison separating stored snapshots from live pool availability."
+      },
       "ApBillLineRead": {
         "properties": {
           "id": {
@@ -18823,6 +19388,125 @@
           "offset"
         ],
         "title": "ApBillListRead"
+      },
+      "ApBillMatchDetailsRead": {
+        "properties": {
+          "bill_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Bill Id"
+          },
+          "bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Number"
+          },
+          "bill_kind": {
+            "$ref": "#/components/schemas/ApBillKind"
+          },
+          "bill_status": {
+            "$ref": "#/components/schemas/ApBillStatus"
+          },
+          "purchase_order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Order Id"
+          },
+          "po_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Po Number"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "match_status": {
+            "$ref": "#/components/schemas/ApMatchStatus"
+          },
+          "match_override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Override Reason"
+          },
+          "match_override_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Override By Membership Id"
+          },
+          "match_override_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Override At"
+          },
+          "price_tolerance_pct": {
+            "type": "string",
+            "title": "Price Tolerance Pct"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ApBillLineMatchDetailRead"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bill_id",
+          "bill_number",
+          "bill_kind",
+          "bill_status",
+          "purchase_order_id",
+          "currency",
+          "match_status",
+          "match_override_reason",
+          "match_override_by_membership_id",
+          "match_override_at",
+          "price_tolerance_pct",
+          "lines"
+        ],
+        "title": "ApBillMatchDetailsRead",
+        "description": "Dedicated read-only 3-way match detail response (`GET /bills/{bill_id}/match-details`)."
       },
       "ApBillRead": {
         "properties": {
@@ -26753,6 +27437,89 @@
               }
             ],
             "title": "Ledger Entry Id"
+          },
+          "ap_summary_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "not_posted",
+              "restricted",
+              "historical_mismatch",
+              "unavailable"
+            ],
+            "title": "Ap Summary Status",
+            "default": "restricted"
+          },
+          "ap_summary_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ap Summary Message"
+          },
+          "grni_pool_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "post_cutover",
+                  "opening_seeded",
+                  "legacy_unposted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grni Pool Kind"
+          },
+          "grni_credit_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grni Credit Amount"
+          },
+          "billed_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billed Qty"
+          },
+          "remaining_billable_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Billable Qty"
+          },
+          "pending_credit_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Credit Qty"
           }
         },
         "type": "object",
@@ -26772,7 +27539,7 @@
           "ledger_entry_id"
         ],
         "title": "GoodsReceiptLineRead",
-        "description": "Serialized goods receipt note line."
+        "description": "Serialized goods receipt note line (AP/GRNI fields gated on finance:ap_bills:read)."
       },
       "GoodsReceiptRead": {
         "properties": {
@@ -27056,6 +27823,132 @@
             "type": "string",
             "format": "uuid",
             "title": "Ledger Entry Id"
+          },
+          "ap_summary_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "restricted",
+              "historical_missing_metadata"
+            ],
+            "title": "Ap Summary Status",
+            "default": "restricted"
+          },
+          "ap_summary_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ap Summary Message"
+          },
+          "return_attribution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "unseeded",
+                  "opening_seeded",
+                  "already_billed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Attribution"
+          },
+          "grni_qty_reversed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grni Qty Reversed"
+          },
+          "legacy_qty_reversed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legacy Qty Reversed"
+          },
+          "billed_qty_returned": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billed Qty Returned"
+          },
+          "grni_debit_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grni Debit Amount"
+          },
+          "billed_grni_debit_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billed Grni Debit Amount"
+          },
+          "legacy_adj_debit_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legacy Adj Debit Amount"
+          },
+          "settled_credit_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Credit Qty"
+          },
+          "pending_credit_qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Credit Qty"
           }
         },
         "type": "object",
@@ -27076,7 +27969,7 @@
           "ledger_entry_id"
         ],
         "title": "GoodsReceiptReversalLineRead",
-        "description": "Serialized immutable Return-to-Supplier line."
+        "description": "Serialized immutable Return-to-Supplier line (AP fields gated on AP read permissions)."
       },
       "GoodsReceiptReversalRead": {
         "properties": {

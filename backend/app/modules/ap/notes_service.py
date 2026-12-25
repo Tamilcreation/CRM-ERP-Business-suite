@@ -20,7 +20,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from fastapi import Request
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -90,7 +90,7 @@ from app.modules.ar.money import (
 )
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.dependencies import TenantPrincipalContext
-from app.modules.crm.common import EXPORT_MAX_ROWS, render_csv_rows
+from app.modules.crm.common import EXPORT_MAX_ROWS, escape_like_pattern, render_csv_rows
 from app.modules.finance.models import JournalSourceModule, PartnerType
 from app.modules.finance.posting_service import check_period_postable, post_system_journal_entry
 from app.modules.finance.schemas import JournalLineInput
@@ -604,30 +604,69 @@ async def create_ap_note(
     return detail
 
 
+def _note_filter_conds(
+    *,
+    tenant_id: UUID,
+    note_type: ApNoteType | None = None,
+    status: ApNoteStatus | None = None,
+    original_bill_id: UUID | None = None,
+    q: str | None = None,
+) -> list[object]:
+    """Shared tenant-scoped filters for AP note list and CSV export parity."""
+    conds: list[object] = [
+        ApCreditDebitNote.tenant_id == tenant_id,
+        ApCreditDebitNote.deleted_at.is_(None),
+    ]
+    if note_type is not None:
+        conds.append(ApCreditDebitNote.note_type == note_type.value)
+    if status is not None:
+        conds.append(ApCreditDebitNote.status == status.value)
+    if original_bill_id is not None:
+        conds.append(ApCreditDebitNote.original_bill_id == original_bill_id)
+    if q is not None and q.strip():
+        pattern = f"%{escape_like_pattern(q.strip().lower())}%"
+        conds.append(
+            or_(
+                func.lower(func.coalesce(ApCreditDebitNote.note_number, "")).like(
+                    pattern, escape="\\"
+                ),
+                func.lower(ApCreditDebitNote.supplier_note_number).like(pattern, escape="\\"),
+                func.lower(ApCreditDebitNote.normalized_supplier_note_number).like(
+                    pattern, escape="\\"
+                ),
+            )
+        )
+    return conds
+
+
 async def list_ap_notes(
     session: AsyncSession,
     *,
     principal: TenantPrincipalContext,
     note_type: ApNoteType | None = None,
+    status: ApNoteStatus | None = None,
     original_bill_id: UUID | None = None,
+    q: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> ApNoteListRead:
     require_ap_permission(principal, "finance:ap_notes:read")
     tenant_id = principal.active_organization_id
-    conds = [ApCreditDebitNote.tenant_id == tenant_id, ApCreditDebitNote.deleted_at.is_(None)]
-    if note_type is not None:
-        conds.append(ApCreditDebitNote.note_type == note_type.value)
-    if original_bill_id is not None:
-        conds.append(ApCreditDebitNote.original_bill_id == original_bill_id)
+    conds = _note_filter_conds(
+        tenant_id=tenant_id,
+        note_type=note_type,
+        status=status,
+        original_bill_id=original_bill_id,
+        q=q,
+    )
     total = int(
-        (await session.scalar(select(func.count(ApCreditDebitNote.id)).where(*conds))) or 0
+        (await session.scalar(select(func.count(ApCreditDebitNote.id)).where(*conds))) or 0  # type: ignore[arg-type]
     )
     rows = list(
         (
             await session.execute(
                 select(ApCreditDebitNote)
-                .where(*conds)
+                .where(*conds)  # type: ignore[arg-type]
                 .order_by(ApCreditDebitNote.created_at.desc(), ApCreditDebitNote.id.desc())
                 .limit(limit)
                 .offset(offset)
@@ -1372,18 +1411,25 @@ async def export_ap_notes_csv(
     *,
     principal: TenantPrincipalContext,
     note_type: ApNoteType | None = None,
+    status: ApNoteStatus | None = None,
+    original_bill_id: UUID | None = None,
+    q: str | None = None,
     request: Request | None = None,
 ) -> str:
     require_ap_permission(principal, "finance:ap_notes:export")
     tenant_id = principal.active_organization_id
-    conds = [ApCreditDebitNote.tenant_id == tenant_id, ApCreditDebitNote.deleted_at.is_(None)]
-    if note_type is not None:
-        conds.append(ApCreditDebitNote.note_type == note_type.value)
+    conds = _note_filter_conds(
+        tenant_id=tenant_id,
+        note_type=note_type,
+        status=status,
+        original_bill_id=original_bill_id,
+        q=q,
+    )
     rows = list(
         (
             await session.execute(
                 select(ApCreditDebitNote)
-                .where(*conds)
+                .where(*conds)  # type: ignore[arg-type]
                 .order_by(ApCreditDebitNote.posting_date.desc(), ApCreditDebitNote.id.desc())
                 .limit(EXPORT_MAX_ROWS)
             )
