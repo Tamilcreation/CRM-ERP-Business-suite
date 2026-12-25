@@ -15971,6 +15971,1243 @@
         }
       }
     },
+    "/api/v1/finance/bills/export": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Export Bills Csv",
+        "operationId": "api_export_bills_csv_api_v1_finance_bills_export_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ApBillStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/bills": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api List Bills",
+        "operationId": "api_list_bills_api_v1_finance_bills_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ApBillStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApBillListRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Create Bill",
+        "operationId": "api_create_bill_api_v1_finance_bills_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApBillCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApBillDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/bills/from-grn/{grn_id}": {
+      "post": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Create Bill From Grn",
+        "operationId": "api_create_bill_from_grn_api_v1_finance_bills_from_grn__grn_id__post",
+        "parameters": [
+          {
+            "name": "grn_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Grn Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApBillFromGrnRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApBillDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/bills/{bill_id}": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Get Bill",
+        "operationId": "api_get_bill_api_v1_finance_bills__bill_id__get",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Bill Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApBillDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Update Bill",
+        "operationId": "api_update_bill_api_v1_finance_bills__bill_id__patch",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Bill Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApBillUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApBillDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Delete Bill",
+        "operationId": "api_delete_bill_api_v1_finance_bills__bill_id__delete",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Bill Id"
+            }
+          },
+          {
+            "name": "expected_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Api Delete Bill Api V1 Finance Bills  Bill Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/bills/{bill_id}/approve-override": {
+      "post": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Approve Bill Override",
+        "operationId": "api_approve_bill_override_api_v1_finance_bills__bill_id__approve_override_post",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Bill Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApMatchOverrideRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApBillDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/bills/{bill_id}/post": {
+      "post": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Post Bill",
+        "operationId": "api_post_bill_api_v1_finance_bills__bill_id__post_post",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Bill Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApPostRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApBillDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/bills/{bill_id}/void": {
+      "post": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Void Bill",
+        "operationId": "api_void_bill_api_v1_finance_bills__bill_id__void_post",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Bill Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApVoidRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApBillDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/ap-notes/export": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Export Ap Notes Csv",
+        "operationId": "api_export_ap_notes_csv_api_v1_finance_ap_notes_export_get",
+        "parameters": [
+          {
+            "name": "note_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ApNoteType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/ap-notes": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api List Ap Notes",
+        "operationId": "api_list_ap_notes_api_v1_finance_ap_notes_get",
+        "parameters": [
+          {
+            "name": "note_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ApNoteType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note Type"
+            }
+          },
+          {
+            "name": "original_bill_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Original Bill Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApNoteListRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Create Ap Note",
+        "operationId": "api_create_ap_note_api_v1_finance_ap_notes_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApNoteCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/ap-notes/{note_id}": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Get Ap Note",
+        "operationId": "api_get_ap_note_api_v1_finance_ap_notes__note_id__get",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Update Ap Note",
+        "operationId": "api_update_ap_note_api_v1_finance_ap_notes__note_id__patch",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApNoteUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Delete Ap Note",
+        "operationId": "api_delete_ap_note_api_v1_finance_ap_notes__note_id__delete",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          },
+          {
+            "name": "expected_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Api Delete Ap Note Api V1 Finance Ap Notes  Note Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/ap-notes/{note_id}/post": {
+      "post": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Post Ap Note",
+        "operationId": "api_post_ap_note_api_v1_finance_ap_notes__note_id__post_post",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApPostRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/ap-notes/{note_id}/void": {
+      "post": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Void Ap Note",
+        "operationId": "api_void_ap_note_api_v1_finance_ap_notes__note_id__void_post",
+        "parameters": [
+          {
+            "name": "note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Note Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApVoidRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApNoteDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reconciliation/ap-control": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Get Ap Control Reconciliation",
+        "operationId": "api_get_ap_control_reconciliation_api_v1_finance_reconciliation_ap_control_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApControlReconciliationRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reconciliation/grni-control": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Get Grni Control Reconciliation",
+        "operationId": "api_get_grni_control_reconciliation_api_v1_finance_reconciliation_grni_control_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrniControlReconciliationRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/suppliers/{supplier_id}/outstanding": {
+      "get": {
+        "tags": [
+          "Finance AP"
+        ],
+        "summary": "Api Get Supplier Outstanding",
+        "operationId": "api_get_supplier_outstanding_api_v1_finance_suppliers__supplier_id__outstanding_get",
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierOutstandingRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/finance/inventory-gl/cutover-preview": {
       "get": {
         "tags": [
@@ -16568,6 +17805,2871 @@
           "expected_version"
         ],
         "title": "ActivityUpdate"
+      },
+      "ApBillCreate": {
+        "properties": {
+          "bill_kind": {
+            "$ref": "#/components/schemas/ApBillKind"
+          },
+          "standalone_classification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApStandaloneClassification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "standalone_justification": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standalone Justification"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "purchase_order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Order Id"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "supplier_invoice_number": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Supplier Invoice Number"
+          },
+          "supplier_invoice_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Supplier Invoice Date"
+          },
+          "posting_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Posting Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "price_mode": {
+            "type": "string",
+            "enum": [
+              "exclusive",
+              "inclusive"
+            ],
+            "title": "Price Mode",
+            "default": "exclusive"
+          },
+          "reverse_charge": {
+            "type": "boolean",
+            "title": "Reverse Charge",
+            "default": false
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "place_of_supply_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Override Reason"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ApBillLineInput"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bill_kind",
+          "supplier_id",
+          "supplier_invoice_number",
+          "supplier_invoice_date",
+          "posting_date",
+          "due_date",
+          "lines"
+        ],
+        "title": "ApBillCreate"
+      },
+      "ApBillDetailRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Number"
+          },
+          "series_prefix": {
+            "type": "string",
+            "title": "Series Prefix"
+          },
+          "bill_kind": {
+            "$ref": "#/components/schemas/ApBillKind"
+          },
+          "standalone_classification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standalone Classification"
+          },
+          "standalone_justification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standalone Justification"
+          },
+          "supplier_invoice_number": {
+            "type": "string",
+            "title": "Supplier Invoice Number"
+          },
+          "normalized_supplier_invoice_number": {
+            "type": "string",
+            "title": "Normalized Supplier Invoice Number"
+          },
+          "supplier_invoice_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Supplier Invoice Date"
+          },
+          "supplier_invoice_fy_code": {
+            "type": "string",
+            "title": "Supplier Invoice Fy Code"
+          },
+          "posting_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Posting Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "supplier_name_snapshot": {
+            "type": "string",
+            "title": "Supplier Name Snapshot"
+          },
+          "purchase_order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Order Id"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "fiscal_year_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year Id"
+          },
+          "fiscal_period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Period Id"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "reversal_journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Journal Entry Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApBillStatus"
+          },
+          "match_status": {
+            "$ref": "#/components/schemas/ApMatchStatus"
+          },
+          "match_override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Override Reason"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "supply_type": {
+            "type": "string",
+            "title": "Supply Type"
+          },
+          "price_mode": {
+            "type": "string",
+            "title": "Price Mode"
+          },
+          "reverse_charge": {
+            "type": "boolean",
+            "title": "Reverse Charge"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "taxable_subtotal": {
+            "type": "string",
+            "title": "Taxable Subtotal"
+          },
+          "discount_total": {
+            "type": "string",
+            "title": "Discount Total"
+          },
+          "cgst_total": {
+            "type": "string",
+            "title": "Cgst Total"
+          },
+          "sgst_total": {
+            "type": "string",
+            "title": "Sgst Total"
+          },
+          "igst_total": {
+            "type": "string",
+            "title": "Igst Total"
+          },
+          "tax_total": {
+            "type": "string",
+            "title": "Tax Total"
+          },
+          "eligible_itc_total": {
+            "type": "string",
+            "title": "Eligible Itc Total"
+          },
+          "ineligible_itc_total": {
+            "type": "string",
+            "title": "Ineligible Itc Total"
+          },
+          "ppv_total": {
+            "type": "string",
+            "title": "Ppv Total"
+          },
+          "round_off_amount": {
+            "type": "string",
+            "title": "Round Off Amount"
+          },
+          "grand_total": {
+            "type": "string",
+            "title": "Grand Total"
+          },
+          "amount_paid": {
+            "type": "string",
+            "title": "Amount Paid"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "void_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Date"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "creator_membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creator Membership Id"
+          },
+          "posted_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted By Membership Id"
+          },
+          "voided_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided By Membership Id"
+          },
+          "match_override_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Override By Membership Id"
+          },
+          "match_override_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Override At"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ApBillLineRead"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "bill_number",
+          "series_prefix",
+          "bill_kind",
+          "standalone_classification",
+          "standalone_justification",
+          "supplier_invoice_number",
+          "normalized_supplier_invoice_number",
+          "supplier_invoice_date",
+          "supplier_invoice_fy_code",
+          "posting_date",
+          "due_date",
+          "supplier_id",
+          "supplier_name_snapshot",
+          "purchase_order_id",
+          "branch_id",
+          "fiscal_year_id",
+          "fiscal_period_id",
+          "journal_entry_id",
+          "reversal_journal_entry_id",
+          "status",
+          "match_status",
+          "match_override_reason",
+          "currency",
+          "supply_type",
+          "price_mode",
+          "reverse_charge",
+          "place_of_supply_state_code",
+          "taxable_subtotal",
+          "discount_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "tax_total",
+          "eligible_itc_total",
+          "ineligible_itc_total",
+          "ppv_total",
+          "round_off_amount",
+          "grand_total",
+          "amount_paid",
+          "posted_at",
+          "void_date",
+          "voided_at",
+          "void_reason",
+          "version",
+          "created_at",
+          "updated_at",
+          "creator_membership_id",
+          "posted_by_membership_id",
+          "voided_by_membership_id",
+          "match_override_by_membership_id",
+          "match_override_at",
+          "notes",
+          "lines"
+        ],
+        "title": "ApBillDetailRead"
+      },
+      "ApBillFromGrnRequest": {
+        "properties": {
+          "supplier_invoice_number": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Supplier Invoice Number"
+          },
+          "supplier_invoice_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Supplier Invoice Date"
+          },
+          "posting_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Posting Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "price_mode": {
+            "type": "string",
+            "enum": [
+              "exclusive",
+              "inclusive"
+            ],
+            "title": "Price Mode",
+            "default": "exclusive"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "supplier_invoice_number",
+          "supplier_invoice_date",
+          "posting_date",
+          "due_date"
+        ],
+        "title": "ApBillFromGrnRequest"
+      },
+      "ApBillKind": {
+        "type": "string",
+        "enum": [
+          "po_grn",
+          "po_service",
+          "standalone"
+        ],
+        "title": "ApBillKind",
+        "description": "Linkage classification for a supplier bill."
+      },
+      "ApBillLineInput": {
+        "properties": {
+          "po_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Po Line Id"
+          },
+          "grn_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grn Line Id"
+          },
+          "debit_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debit Account Id"
+          },
+          "tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Id"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Description"
+          },
+          "hsn_sac_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 9999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit Price"
+          },
+          "discount_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Discount Pct",
+            "default": "0.00"
+          },
+          "itc_eligibility": {
+            "$ref": "#/components/schemas/ItcEligibility",
+            "default": "not_applicable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description",
+          "quantity",
+          "unit_price"
+        ],
+        "title": "ApBillLineInput"
+      },
+      "ApBillLineRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "bill_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Bill Id"
+          },
+          "line_number": {
+            "type": "integer",
+            "title": "Line Number"
+          },
+          "po_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Po Line Id"
+          },
+          "grn_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grn Line Id"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "debit_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Debit Account Id"
+          },
+          "tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "hsn_sac_code_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code Snapshot"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "type": "string",
+            "title": "Unit Price"
+          },
+          "discount_pct": {
+            "type": "string",
+            "title": "Discount Pct"
+          },
+          "line_gross": {
+            "type": "string",
+            "title": "Line Gross"
+          },
+          "discount_amount": {
+            "type": "string",
+            "title": "Discount Amount"
+          },
+          "taxable_amount": {
+            "type": "string",
+            "title": "Taxable Amount"
+          },
+          "effective_unit_price": {
+            "type": "string",
+            "title": "Effective Unit Price"
+          },
+          "expected_unit_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Unit Cost"
+          },
+          "grni_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grni Source"
+          },
+          "grni_amount": {
+            "type": "string",
+            "title": "Grni Amount"
+          },
+          "ppv_amount": {
+            "type": "string",
+            "title": "Ppv Amount"
+          },
+          "itc_eligibility": {
+            "type": "string",
+            "title": "Itc Eligibility"
+          },
+          "cgst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Cgst Rate Pct Snapshot"
+          },
+          "sgst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Sgst Rate Pct Snapshot"
+          },
+          "igst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Igst Rate Pct Snapshot"
+          },
+          "cgst_amount": {
+            "type": "string",
+            "title": "Cgst Amount"
+          },
+          "sgst_amount": {
+            "type": "string",
+            "title": "Sgst Amount"
+          },
+          "igst_amount": {
+            "type": "string",
+            "title": "Igst Amount"
+          },
+          "tax_amount": {
+            "type": "string",
+            "title": "Tax Amount"
+          },
+          "line_total": {
+            "type": "string",
+            "title": "Line Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "bill_id",
+          "line_number",
+          "po_line_id",
+          "grn_line_id",
+          "product_id",
+          "debit_account_id",
+          "tax_rate_id",
+          "description",
+          "hsn_sac_code_snapshot",
+          "quantity",
+          "unit_price",
+          "discount_pct",
+          "line_gross",
+          "discount_amount",
+          "taxable_amount",
+          "effective_unit_price",
+          "expected_unit_cost",
+          "grni_source",
+          "grni_amount",
+          "ppv_amount",
+          "itc_eligibility",
+          "cgst_rate_pct_snapshot",
+          "sgst_rate_pct_snapshot",
+          "igst_rate_pct_snapshot",
+          "cgst_amount",
+          "sgst_amount",
+          "igst_amount",
+          "tax_amount",
+          "line_total"
+        ],
+        "title": "ApBillLineRead"
+      },
+      "ApBillListRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ApBillRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ApBillListRead"
+      },
+      "ApBillRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Number"
+          },
+          "series_prefix": {
+            "type": "string",
+            "title": "Series Prefix"
+          },
+          "bill_kind": {
+            "$ref": "#/components/schemas/ApBillKind"
+          },
+          "standalone_classification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standalone Classification"
+          },
+          "standalone_justification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standalone Justification"
+          },
+          "supplier_invoice_number": {
+            "type": "string",
+            "title": "Supplier Invoice Number"
+          },
+          "normalized_supplier_invoice_number": {
+            "type": "string",
+            "title": "Normalized Supplier Invoice Number"
+          },
+          "supplier_invoice_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Supplier Invoice Date"
+          },
+          "supplier_invoice_fy_code": {
+            "type": "string",
+            "title": "Supplier Invoice Fy Code"
+          },
+          "posting_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Posting Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "supplier_name_snapshot": {
+            "type": "string",
+            "title": "Supplier Name Snapshot"
+          },
+          "purchase_order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Order Id"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "fiscal_year_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year Id"
+          },
+          "fiscal_period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Period Id"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "reversal_journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Journal Entry Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApBillStatus"
+          },
+          "match_status": {
+            "$ref": "#/components/schemas/ApMatchStatus"
+          },
+          "match_override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Override Reason"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "supply_type": {
+            "type": "string",
+            "title": "Supply Type"
+          },
+          "price_mode": {
+            "type": "string",
+            "title": "Price Mode"
+          },
+          "reverse_charge": {
+            "type": "boolean",
+            "title": "Reverse Charge"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "taxable_subtotal": {
+            "type": "string",
+            "title": "Taxable Subtotal"
+          },
+          "discount_total": {
+            "type": "string",
+            "title": "Discount Total"
+          },
+          "cgst_total": {
+            "type": "string",
+            "title": "Cgst Total"
+          },
+          "sgst_total": {
+            "type": "string",
+            "title": "Sgst Total"
+          },
+          "igst_total": {
+            "type": "string",
+            "title": "Igst Total"
+          },
+          "tax_total": {
+            "type": "string",
+            "title": "Tax Total"
+          },
+          "eligible_itc_total": {
+            "type": "string",
+            "title": "Eligible Itc Total"
+          },
+          "ineligible_itc_total": {
+            "type": "string",
+            "title": "Ineligible Itc Total"
+          },
+          "ppv_total": {
+            "type": "string",
+            "title": "Ppv Total"
+          },
+          "round_off_amount": {
+            "type": "string",
+            "title": "Round Off Amount"
+          },
+          "grand_total": {
+            "type": "string",
+            "title": "Grand Total"
+          },
+          "amount_paid": {
+            "type": "string",
+            "title": "Amount Paid"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "void_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Date"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "bill_number",
+          "series_prefix",
+          "bill_kind",
+          "standalone_classification",
+          "standalone_justification",
+          "supplier_invoice_number",
+          "normalized_supplier_invoice_number",
+          "supplier_invoice_date",
+          "supplier_invoice_fy_code",
+          "posting_date",
+          "due_date",
+          "supplier_id",
+          "supplier_name_snapshot",
+          "purchase_order_id",
+          "branch_id",
+          "fiscal_year_id",
+          "fiscal_period_id",
+          "journal_entry_id",
+          "reversal_journal_entry_id",
+          "status",
+          "match_status",
+          "match_override_reason",
+          "currency",
+          "supply_type",
+          "price_mode",
+          "reverse_charge",
+          "place_of_supply_state_code",
+          "taxable_subtotal",
+          "discount_total",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "tax_total",
+          "eligible_itc_total",
+          "ineligible_itc_total",
+          "ppv_total",
+          "round_off_amount",
+          "grand_total",
+          "amount_paid",
+          "posted_at",
+          "void_date",
+          "voided_at",
+          "void_reason",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ApBillRead"
+      },
+      "ApBillStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "pending_approval",
+          "posted",
+          "void"
+        ],
+        "title": "ApBillStatus",
+        "description": "Lifecycle states for supplier bills."
+      },
+      "ApBillUpdate": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "supplier_invoice_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Invoice Number"
+          },
+          "supplier_invoice_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Invoice Date"
+          },
+          "posting_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posting Date"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "price_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "exclusive",
+                  "inclusive"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Mode"
+          },
+          "reverse_charge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverse Charge"
+          },
+          "standalone_classification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApStandaloneClassification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "standalone_justification": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standalone Justification"
+          },
+          "place_of_supply_state_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply State Code"
+          },
+          "place_of_supply_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Supply Override Reason"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApBillLineInput"
+                },
+                "type": "array",
+                "maxItems": 200,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ApBillUpdate"
+      },
+      "ApControlReconciliationRead": {
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "ap_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ap Account Id"
+          },
+          "ap_account_code": {
+            "type": "string",
+            "title": "Ap Account Code"
+          },
+          "bills_total": {
+            "type": "string",
+            "title": "Bills Total"
+          },
+          "credit_notes_total": {
+            "type": "string",
+            "title": "Credit Notes Total"
+          },
+          "debit_notes_total": {
+            "type": "string",
+            "title": "Debit Notes Total"
+          },
+          "subledger_balance": {
+            "type": "string",
+            "title": "Subledger Balance"
+          },
+          "gl_ap_module_posted": {
+            "type": "string",
+            "title": "Gl Ap Module Posted"
+          },
+          "gl_manual_or_other": {
+            "type": "string",
+            "title": "Gl Manual Or Other"
+          },
+          "gl_control_balance": {
+            "type": "string",
+            "title": "Gl Control Balance"
+          },
+          "variance": {
+            "type": "string",
+            "title": "Variance"
+          },
+          "is_reconciled": {
+            "type": "boolean",
+            "title": "Is Reconciled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of_date",
+          "currency",
+          "ap_account_id",
+          "ap_account_code",
+          "bills_total",
+          "credit_notes_total",
+          "debit_notes_total",
+          "subledger_balance",
+          "gl_ap_module_posted",
+          "gl_manual_or_other",
+          "gl_control_balance",
+          "variance",
+          "is_reconciled"
+        ],
+        "title": "ApControlReconciliationRead",
+        "description": "Historical AP control tie-out (B1: bills + credit_notes - debit_notes; #12)."
+      },
+      "ApMatchOverrideRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "title": "ApMatchOverrideRequest"
+      },
+      "ApMatchStatus": {
+        "type": "string",
+        "enum": [
+          "not_applicable",
+          "matched",
+          "mismatch_pending_override",
+          "override_approved"
+        ],
+        "title": "ApMatchStatus",
+        "description": "Three-way match verification status on supplier bills."
+      },
+      "ApNoteCreate": {
+        "properties": {
+          "note_type": {
+            "$ref": "#/components/schemas/ApNoteType"
+          },
+          "original_bill_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Bill Id"
+          },
+          "supplier_note_number": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Supplier Note Number"
+          },
+          "supplier_note_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Supplier Note Date"
+          },
+          "posting_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Posting Date"
+          },
+          "reason_code": {
+            "$ref": "#/components/schemas/ApNoteReasonCode"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "reverse_charge": {
+            "type": "boolean",
+            "title": "Reverse Charge",
+            "default": false
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ApNoteLineInput"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "note_type",
+          "original_bill_id",
+          "supplier_note_number",
+          "supplier_note_date",
+          "posting_date",
+          "reason_code",
+          "lines"
+        ],
+        "title": "ApNoteCreate"
+      },
+      "ApNoteDetailRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "note_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Number"
+          },
+          "series_prefix": {
+            "type": "string",
+            "title": "Series Prefix"
+          },
+          "note_type": {
+            "$ref": "#/components/schemas/ApNoteType"
+          },
+          "original_bill_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Bill Id"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "supplier_note_number": {
+            "type": "string",
+            "title": "Supplier Note Number"
+          },
+          "normalized_supplier_note_number": {
+            "type": "string",
+            "title": "Normalized Supplier Note Number"
+          },
+          "supplier_note_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Supplier Note Date"
+          },
+          "supplier_note_fy_code": {
+            "type": "string",
+            "title": "Supplier Note Fy Code"
+          },
+          "posting_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Posting Date"
+          },
+          "fiscal_year_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year Id"
+          },
+          "fiscal_period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Period Id"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "reversal_journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Journal Entry Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApNoteStatus"
+          },
+          "reason_code": {
+            "type": "string",
+            "title": "Reason Code"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "restores_qty": {
+            "type": "boolean",
+            "title": "Restores Qty"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "supply_type": {
+            "type": "string",
+            "title": "Supply Type"
+          },
+          "taxable_subtotal": {
+            "type": "string",
+            "title": "Taxable Subtotal"
+          },
+          "cgst_total": {
+            "type": "string",
+            "title": "Cgst Total"
+          },
+          "sgst_total": {
+            "type": "string",
+            "title": "Sgst Total"
+          },
+          "igst_total": {
+            "type": "string",
+            "title": "Igst Total"
+          },
+          "tax_total": {
+            "type": "string",
+            "title": "Tax Total"
+          },
+          "eligible_itc_total": {
+            "type": "string",
+            "title": "Eligible Itc Total"
+          },
+          "ineligible_itc_total": {
+            "type": "string",
+            "title": "Ineligible Itc Total"
+          },
+          "ppv_total": {
+            "type": "string",
+            "title": "Ppv Total"
+          },
+          "round_off_amount": {
+            "type": "string",
+            "title": "Round Off Amount"
+          },
+          "grand_total": {
+            "type": "string",
+            "title": "Grand Total"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "void_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Date"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "creator_membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Creator Membership Id"
+          },
+          "posted_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted By Membership Id"
+          },
+          "voided_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided By Membership Id"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ApNoteLineRead"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "note_number",
+          "series_prefix",
+          "note_type",
+          "original_bill_id",
+          "supplier_id",
+          "supplier_note_number",
+          "normalized_supplier_note_number",
+          "supplier_note_date",
+          "supplier_note_fy_code",
+          "posting_date",
+          "fiscal_year_id",
+          "fiscal_period_id",
+          "journal_entry_id",
+          "reversal_journal_entry_id",
+          "status",
+          "reason_code",
+          "reason_text",
+          "restores_qty",
+          "currency",
+          "supply_type",
+          "taxable_subtotal",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "tax_total",
+          "eligible_itc_total",
+          "ineligible_itc_total",
+          "ppv_total",
+          "round_off_amount",
+          "grand_total",
+          "posted_at",
+          "void_date",
+          "voided_at",
+          "void_reason",
+          "version",
+          "created_at",
+          "updated_at",
+          "creator_membership_id",
+          "posted_by_membership_id",
+          "voided_by_membership_id",
+          "notes",
+          "lines"
+        ],
+        "title": "ApNoteDetailRead"
+      },
+      "ApNoteLineInput": {
+        "properties": {
+          "original_bill_line_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Bill Line Id"
+          },
+          "grn_reversal_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grn Reversal Line Id"
+          },
+          "is_quantity_settlement": {
+            "type": "boolean",
+            "title": "Is Quantity Settlement",
+            "default": false
+          },
+          "offset_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset Account Id"
+          },
+          "tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Id"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Description"
+          },
+          "hsn_sac_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 9999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit Price"
+          },
+          "itc_eligibility": {
+            "$ref": "#/components/schemas/ItcEligibility",
+            "default": "not_applicable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "original_bill_line_id",
+          "description",
+          "quantity",
+          "unit_price"
+        ],
+        "title": "ApNoteLineInput"
+      },
+      "ApNoteLineRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "note_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Note Id"
+          },
+          "line_number": {
+            "type": "integer",
+            "title": "Line Number"
+          },
+          "original_bill_line_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Bill Line Id"
+          },
+          "grn_reversal_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grn Reversal Line Id"
+          },
+          "is_quantity_settlement": {
+            "type": "boolean",
+            "title": "Is Quantity Settlement"
+          },
+          "offset_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Offset Account Id"
+          },
+          "tax_rate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "hsn_sac_code_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hsn Sac Code Snapshot"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "type": "string",
+            "title": "Unit Price"
+          },
+          "taxable_amount": {
+            "type": "string",
+            "title": "Taxable Amount"
+          },
+          "grni_amount": {
+            "type": "string",
+            "title": "Grni Amount"
+          },
+          "ppv_amount": {
+            "type": "string",
+            "title": "Ppv Amount"
+          },
+          "itc_eligibility": {
+            "type": "string",
+            "title": "Itc Eligibility"
+          },
+          "cgst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Cgst Rate Pct Snapshot"
+          },
+          "sgst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Sgst Rate Pct Snapshot"
+          },
+          "igst_rate_pct_snapshot": {
+            "type": "string",
+            "title": "Igst Rate Pct Snapshot"
+          },
+          "cgst_amount": {
+            "type": "string",
+            "title": "Cgst Amount"
+          },
+          "sgst_amount": {
+            "type": "string",
+            "title": "Sgst Amount"
+          },
+          "igst_amount": {
+            "type": "string",
+            "title": "Igst Amount"
+          },
+          "tax_amount": {
+            "type": "string",
+            "title": "Tax Amount"
+          },
+          "line_total": {
+            "type": "string",
+            "title": "Line Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "note_id",
+          "line_number",
+          "original_bill_line_id",
+          "grn_reversal_line_id",
+          "is_quantity_settlement",
+          "offset_account_id",
+          "tax_rate_id",
+          "description",
+          "hsn_sac_code_snapshot",
+          "quantity",
+          "unit_price",
+          "taxable_amount",
+          "grni_amount",
+          "ppv_amount",
+          "itc_eligibility",
+          "cgst_rate_pct_snapshot",
+          "sgst_rate_pct_snapshot",
+          "igst_rate_pct_snapshot",
+          "cgst_amount",
+          "sgst_amount",
+          "igst_amount",
+          "tax_amount",
+          "line_total"
+        ],
+        "title": "ApNoteLineRead"
+      },
+      "ApNoteListRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ApNoteRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ApNoteListRead"
+      },
+      "ApNoteRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "note_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Number"
+          },
+          "series_prefix": {
+            "type": "string",
+            "title": "Series Prefix"
+          },
+          "note_type": {
+            "$ref": "#/components/schemas/ApNoteType"
+          },
+          "original_bill_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Original Bill Id"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "supplier_note_number": {
+            "type": "string",
+            "title": "Supplier Note Number"
+          },
+          "normalized_supplier_note_number": {
+            "type": "string",
+            "title": "Normalized Supplier Note Number"
+          },
+          "supplier_note_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Supplier Note Date"
+          },
+          "supplier_note_fy_code": {
+            "type": "string",
+            "title": "Supplier Note Fy Code"
+          },
+          "posting_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Posting Date"
+          },
+          "fiscal_year_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year Id"
+          },
+          "fiscal_period_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Period Id"
+          },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
+          "reversal_journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Journal Entry Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApNoteStatus"
+          },
+          "reason_code": {
+            "type": "string",
+            "title": "Reason Code"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "restores_qty": {
+            "type": "boolean",
+            "title": "Restores Qty"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "supply_type": {
+            "type": "string",
+            "title": "Supply Type"
+          },
+          "taxable_subtotal": {
+            "type": "string",
+            "title": "Taxable Subtotal"
+          },
+          "cgst_total": {
+            "type": "string",
+            "title": "Cgst Total"
+          },
+          "sgst_total": {
+            "type": "string",
+            "title": "Sgst Total"
+          },
+          "igst_total": {
+            "type": "string",
+            "title": "Igst Total"
+          },
+          "tax_total": {
+            "type": "string",
+            "title": "Tax Total"
+          },
+          "eligible_itc_total": {
+            "type": "string",
+            "title": "Eligible Itc Total"
+          },
+          "ineligible_itc_total": {
+            "type": "string",
+            "title": "Ineligible Itc Total"
+          },
+          "ppv_total": {
+            "type": "string",
+            "title": "Ppv Total"
+          },
+          "round_off_amount": {
+            "type": "string",
+            "title": "Round Off Amount"
+          },
+          "grand_total": {
+            "type": "string",
+            "title": "Grand Total"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "void_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Date"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "note_number",
+          "series_prefix",
+          "note_type",
+          "original_bill_id",
+          "supplier_id",
+          "supplier_note_number",
+          "normalized_supplier_note_number",
+          "supplier_note_date",
+          "supplier_note_fy_code",
+          "posting_date",
+          "fiscal_year_id",
+          "fiscal_period_id",
+          "journal_entry_id",
+          "reversal_journal_entry_id",
+          "status",
+          "reason_code",
+          "reason_text",
+          "restores_qty",
+          "currency",
+          "supply_type",
+          "taxable_subtotal",
+          "cgst_total",
+          "sgst_total",
+          "igst_total",
+          "tax_total",
+          "eligible_itc_total",
+          "ineligible_itc_total",
+          "ppv_total",
+          "round_off_amount",
+          "grand_total",
+          "posted_at",
+          "void_date",
+          "voided_at",
+          "void_reason",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ApNoteRead"
+      },
+      "ApNoteReasonCode": {
+        "type": "string",
+        "enum": [
+          "purchase_return",
+          "price_correction",
+          "short_supply",
+          "tax_correction",
+          "additional_charge",
+          "other"
+        ],
+        "title": "ApNoteReasonCode",
+        "description": "Reason classification for AP debit/credit adjustments."
+      },
+      "ApNoteStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "posted",
+          "void"
+        ],
+        "title": "ApNoteStatus",
+        "description": "Lifecycle states for AP debit and credit notes."
+      },
+      "ApNoteType": {
+        "type": "string",
+        "enum": [
+          "debit_note",
+          "credit_note"
+        ],
+        "title": "ApNoteType",
+        "description": "Buyer-perspective AP note direction (B1)."
+      },
+      "ApNoteUpdate": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "supplier_note_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Note Number"
+          },
+          "supplier_note_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Note Date"
+          },
+          "posting_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posting Date"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApNoteReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "reverse_charge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverse Charge"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApNoteLineInput"
+                },
+                "type": "array",
+                "maxItems": 200,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ApNoteUpdate"
+      },
+      "ApPostRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ApPostRequest"
+      },
+      "ApStandaloneClassification": {
+        "type": "string",
+        "enum": [
+          "expense",
+          "service",
+          "asset",
+          "legacy_pre_cutover_goods"
+        ],
+        "title": "ApStandaloneClassification",
+        "description": "Explicit classification for standalone bills (B6)."
+      },
+      "ApVoidRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "void_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Void Date"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason"
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_version",
+          "void_date",
+          "reason"
+        ],
+        "title": "ApVoidRequest"
       },
       "ArControlReconciliationRead": {
         "properties": {
@@ -23174,6 +27276,105 @@
         "title": "GoodsReceiptUpdate",
         "description": "Update a draft goods receipt note."
       },
+      "GrniControlReconciliationRead": {
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "grni_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Grni Account Id"
+          },
+          "grni_account_code": {
+            "type": "string",
+            "title": "Grni Account Code"
+          },
+          "opening_seeded_grni": {
+            "type": "string",
+            "title": "Opening Seeded Grni"
+          },
+          "post_cutover_grn_credits": {
+            "type": "string",
+            "title": "Post Cutover Grn Credits"
+          },
+          "unbilled_rts_debits": {
+            "type": "string",
+            "title": "Unbilled Rts Debits"
+          },
+          "billed_rts_pending_debits": {
+            "type": "string",
+            "title": "Billed Rts Pending Debits"
+          },
+          "posted_bill_grni_debits": {
+            "type": "string",
+            "title": "Posted Bill Grni Debits"
+          },
+          "posted_return_note_credits": {
+            "type": "string",
+            "title": "Posted Return Note Credits"
+          },
+          "subledger_grni_balance": {
+            "type": "string",
+            "title": "Subledger Grni Balance"
+          },
+          "gl_procurement_ap_posted": {
+            "type": "string",
+            "title": "Gl Procurement Ap Posted"
+          },
+          "gl_manual_or_other": {
+            "type": "string",
+            "title": "Gl Manual Or Other"
+          },
+          "gl_grni_balance": {
+            "type": "string",
+            "title": "Gl Grni Balance"
+          },
+          "variance": {
+            "type": "string",
+            "title": "Variance"
+          },
+          "unexplained_residuals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unexplained Residuals"
+          },
+          "is_reconciled": {
+            "type": "boolean",
+            "title": "Is Reconciled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of_date",
+          "currency",
+          "grni_account_id",
+          "grni_account_code",
+          "opening_seeded_grni",
+          "post_cutover_grn_credits",
+          "unbilled_rts_debits",
+          "billed_rts_pending_debits",
+          "posted_bill_grni_debits",
+          "posted_return_note_credits",
+          "subledger_grni_balance",
+          "gl_procurement_ap_posted",
+          "gl_manual_or_other",
+          "gl_grni_balance",
+          "variance",
+          "unexplained_residuals",
+          "is_reconciled"
+        ],
+        "title": "GrniControlReconciliationRead",
+        "description": "Historical GRNI (2150) tie-out with opening, post-cutover, returns & residuals."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -23928,6 +28129,16 @@
         ],
         "title": "InvoicingStatus",
         "description": "Phase 3 Finance AR handoff tracking states."
+      },
+      "ItcEligibility": {
+        "type": "string",
+        "enum": [
+          "eligible",
+          "ineligible",
+          "not_applicable"
+        ],
+        "title": "ItcEligibility",
+        "description": "Line-level GST Input Tax Credit eligibility."
       },
       "JournalEntryCreate": {
         "properties": {
@@ -35143,6 +39354,57 @@
         ],
         "title": "SupplierCreate",
         "description": "Create a tenant-wide supplier master record."
+      },
+      "SupplierOutstandingRead": {
+        "properties": {
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "posted_bills_total": {
+            "type": "string",
+            "title": "Posted Bills Total"
+          },
+          "posted_credit_notes_total": {
+            "type": "string",
+            "title": "Posted Credit Notes Total"
+          },
+          "posted_debit_notes_total": {
+            "type": "string",
+            "title": "Posted Debit Notes Total"
+          },
+          "amount_paid": {
+            "type": "string",
+            "title": "Amount Paid"
+          },
+          "outstanding_balance": {
+            "type": "string",
+            "title": "Outstanding Balance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "as_of_date",
+          "currency",
+          "posted_bills_total",
+          "posted_credit_notes_total",
+          "posted_debit_notes_total",
+          "amount_paid",
+          "outstanding_balance"
+        ],
+        "title": "SupplierOutstandingRead",
+        "description": "Buyer-perspective supplier outstanding balance (`amount_paid=0.00` until 3D-3)."
       },
       "SupplierRead": {
         "properties": {

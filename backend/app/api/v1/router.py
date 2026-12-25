@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.health import router as health_router
+from app.modules.ap.router import router as ap_router
 from app.modules.ar.router import router as ar_router
 from app.modules.audit.router import router as audit_router
 from app.modules.authentication.router import router as auth_router
@@ -43,4 +44,5 @@ api_v1_router.include_router(inventory_router)
 api_v1_router.include_router(procurement_router)
 api_v1_router.include_router(finance_router)
 api_v1_router.include_router(ar_router)
+api_v1_router.include_router(ap_router)
 api_v1_router.include_router(inventory_gl_router)

@@ -222,7 +222,7 @@ async def assert_no_manual_posting_to_controlled_accounts(
 
 
 def assert_journal_mutable_by_generic_endpoint(entry: FinJournalEntry) -> None:
-    """Block generic edit/delete/reversal of system stock/GRN/cutover journals (A7)."""
+    """Block generic edit/delete/reversal of system stock/GRN/cutover/AP journals (A7, B8)."""
     if (
         entry.source_module
         in (JournalSourceModule.INVENTORY.value, JournalSourceModule.PROCUREMENT.value)
@@ -231,6 +231,16 @@ def assert_journal_mutable_by_generic_endpoint(entry: FinJournalEntry) -> None:
         raise AppError(
             "System journal entries created by stock or procurement operations cannot be edited, "
             "deleted, or reversed through generic journal endpoints. Use the source operation.",
+            code="system_journal_immutable",
+            status_code=409,
+        )
+    if (
+        entry.source_module == JournalSourceModule.AP.value
+        and entry.source_type in ("ap_bill", "ap_debit_note", "ap_credit_note")
+    ):
+        raise AppError(
+            "System journal entries created by AP bills or notes cannot be edited, deleted, or "
+            "reversed through generic journal endpoints. Use AP void or debit/credit notes.",
             code="system_journal_immutable",
             status_code=409,
         )
