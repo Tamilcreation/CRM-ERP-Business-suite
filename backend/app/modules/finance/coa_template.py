@@ -222,6 +222,15 @@ GENERIC_SMB_COA_TEMPLATE: tuple[AccountTemplateSpec, ...] = (
         account_subtype="deferred_revenue",
     ),
     AccountTemplateSpec(
+        "2410",
+        "Customer Advances",
+        AccountType.LIABILITY,
+        parent_code="2000",
+        account_subtype="customer_advances",
+        is_system=True,
+        description="Unallocated customer receipt liability (Phase 3D-3a).",
+    ),
+    AccountTemplateSpec(
         "2500",
         "Loans & Borrowings",
         AccountType.LIABILITY,

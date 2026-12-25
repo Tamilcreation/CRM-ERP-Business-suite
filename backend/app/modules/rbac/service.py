@@ -28,6 +28,7 @@ from app.modules.rbac.catalog import (
     ORG_MEMBER_PERMISSION_CODES,
     PROCUREMENT_3B_PERMISSION_CODES,
     READ_ONLY_PERMISSION_CODES,
+    RECEIPTS_3D3A_PERMISSION_CODES,
     SALES_2E_PERMISSION_CODES,
     SALES_MANAGER_PERMISSION_CODES,
     SALES_REP_PERMISSION_CODES,
@@ -98,6 +99,13 @@ async def ap_permissions_present(session: AsyncSession) -> bool:
     return AP_3D2B_PERMISSION_CODES.issubset(codes)
 
 
+async def receipts_permissions_present(session: AsyncSession) -> bool:
+    codes = await session.scalars(
+        select(Permission.code).where(Permission.code.in_(RECEIPTS_3D3A_PERMISSION_CODES))
+    )
+    return RECEIPTS_3D3A_PERMISSION_CODES.issubset(codes)
+
+
 async def check_report_permission_catalog() -> tuple[bool, str]:
     try:
         async with get_session_factory()() as session:
@@ -166,6 +174,16 @@ async def check_ap_permission_catalog() -> tuple[bool, str]:
     except SQLAlchemyError:
         return False, "Cannot read the AP 3D-2b permission catalog."
     return False, "Required AP 3D-2b permissions are missing."
+
+
+async def check_receipts_permission_catalog() -> tuple[bool, str]:
+    try:
+        async with get_session_factory()() as session:
+            if await receipts_permissions_present(session):
+                return True, "ok"
+    except SQLAlchemyError:
+        return False, "Cannot read the Receipts 3D-3a permission catalog."
+    return False, "Required Receipts 3D-3a permissions are missing."
 
 
 async def ensure_permissions_seeded(session: AsyncSession) -> dict[str, Permission]:
@@ -314,6 +332,7 @@ async def _sync_default_crm_roles(
     ar_only: bool = False,
     inventory_gl_only: bool = False,
     ap_only: bool = False,
+    receipts_only: bool = False,
 ) -> dict[str, int]:
     """Idempotently ensure default roles have catalog grants for each delivered phase."""
     await set_tenant_context(session, tenant_id)
@@ -334,6 +353,8 @@ async def _sync_default_crm_roles(
         raise ServiceUnavailableError("Inventory GL 3D-2a permission catalog is unavailable.")
     if ap_only and not AP_3D2B_PERMISSION_CODES.issubset(perm_map):
         raise ServiceUnavailableError("AP 3D-2b permission catalog is unavailable.")
+    if receipts_only and not RECEIPTS_3D3A_PERMISSION_CODES.issubset(perm_map):
+        raise ServiceUnavailableError("Receipts 3D-3a permission catalog is unavailable.")
 
     existing_roles = {
         r.slug: r
@@ -390,6 +411,8 @@ async def _sync_default_crm_roles(
         scoped_filter = INVENTORY_GL_3D2A_PERMISSION_CODES
     elif ap_only:
         scoped_filter = AP_3D2B_PERMISSION_CODES
+    elif receipts_only:
+        scoped_filter = RECEIPTS_3D3A_PERMISSION_CODES
 
     for slug, name, description, codes in default_role_specs:
         role = existing_roles.get(slug)
@@ -413,6 +436,7 @@ async def _sync_default_crm_roles(
                 and code not in AR_3D1_PERMISSION_CODES
                 and code not in INVENTORY_GL_3D2A_PERMISSION_CODES
                 and code not in AP_3D2B_PERMISSION_CODES
+                and code not in RECEIPTS_3D3A_PERMISSION_CODES
             )
         if role is None:
             role = Role(
@@ -553,6 +577,13 @@ async def backfill_organization_rbac_3d2b(
 ) -> dict[str, int]:
     """Grant 3D-2b AP defaults on canonical system roles (Org Admin only)."""
     return await _sync_default_crm_roles(session, tenant_id=tenant_id, ap_only=True)
+
+
+async def backfill_organization_rbac_3d3a(
+    session: AsyncSession, *, tenant_id: UUID
+) -> dict[str, int]:
+    """Grant 3D-3a Receipts defaults on canonical system roles (Org Admin only)."""
+    return await _sync_default_crm_roles(session, tenant_id=tenant_id, receipts_only=True)
 
 
 async def get_membership_effective_permissions(

@@ -119,6 +119,12 @@ async def test_readiness_probe_checks_permission_catalogs(
             "ok" if ap_present else "Required AP permissions missing.",
         )
 
+    async def mock_receipts_catalog() -> tuple[bool, str]:
+        return (
+            True,
+            "ok",
+        )
+
     async def mock_discovery() -> tuple[bool, bool, bool, str]:
         if discovery_ok:
             return True, True, True, "configured=true, reachable=true"
@@ -137,6 +143,9 @@ async def test_readiness_probe_checks_permission_catalogs(
     monkeypatch.setattr(health_module, "check_finance_permission_catalog", mock_finance_catalog)
     monkeypatch.setattr(health_module, "check_ar_permission_catalog", mock_ar_catalog)
     monkeypatch.setattr(health_module, "check_ap_permission_catalog", mock_ap_catalog)
+    monkeypatch.setattr(
+        health_module, "check_receipts_permission_catalog", mock_receipts_catalog
+    )
     monkeypatch.setattr(health_module, "check_tenant_discovery_connectivity", mock_discovery)
     settings_obj = get_settings()
     monkeypatch.setattr(settings_obj, "DEBUG", debug_mode)

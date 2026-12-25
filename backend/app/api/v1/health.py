@@ -12,6 +12,7 @@ from app.modules.rbac.service import (
     check_finance_permission_catalog,
     check_inventory_permission_catalog,
     check_procurement_permission_catalog,
+    check_receipts_permission_catalog,
     check_report_permission_catalog,
     check_sales_permission_catalog,
 )
@@ -65,6 +66,9 @@ async def readiness_check(response: Response) -> HealthResponse:
     ap_catalog_ok, ap_catalog_detail = (
         await check_ap_permission_catalog() if db_ok else (False, "Database unavailable.")
     )
+    receipts_catalog_ok, receipts_catalog_detail = (
+        await check_receipts_permission_catalog() if db_ok else (False, "Database unavailable.")
+    )
     discovery_ok, discovery_configured, discovery_reachable, discovery_detail = (
         await check_tenant_discovery_connectivity()
     )
@@ -78,6 +82,7 @@ async def readiness_check(response: Response) -> HealthResponse:
         and finance_catalog_ok
         and ar_catalog_ok
         and ap_catalog_ok
+        and receipts_catalog_ok
         and (discovery_ok or settings.DEBUG)
     )
     if not all_ready:
@@ -124,6 +129,10 @@ async def readiness_check(response: Response) -> HealthResponse:
             "ap_permissions": HealthCheckComponent(
                 status="ok" if ap_catalog_ok else "unavailable",
                 detail=ap_catalog_detail,
+            ),
+            "receipts_permissions": HealthCheckComponent(
+                status="ok" if receipts_catalog_ok else "unavailable",
+                detail=receipts_catalog_detail,
             ),
             "tenant_discovery": HealthCheckComponent(
                 status="ok" if discovery_ok else "unavailable",

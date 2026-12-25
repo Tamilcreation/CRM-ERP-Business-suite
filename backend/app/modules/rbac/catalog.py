@@ -1101,6 +1101,82 @@ AP_3D2B_PERMISSIONS: tuple[PermissionSpec, ...] = (
 )
 AP_3D2B_PERMISSION_CODES = frozenset(spec.code for spec in AP_3D2B_PERMISSIONS)
 
+# Phase 3D-3a Customer Receipts, Advances & AR Allocations (Organization Admin only).
+# Supplier payment writes remain disabled until Phase 3D-3b.
+RECEIPTS_3D3A_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "finance:receipts:read",
+        "finance",
+        "receipts",
+        "read",
+        "View customer receipts, allocations, advances, and payment accounts.",
+    ),
+    PermissionSpec(
+        "finance:receipts:create",
+        "finance",
+        "receipts",
+        "create",
+        "Create draft customer receipts.",
+    ),
+    PermissionSpec(
+        "finance:receipts:update",
+        "finance",
+        "receipts",
+        "update",
+        "Edit draft customer receipts and cancel unposted receipts.",
+    ),
+    PermissionSpec(
+        "finance:receipts:submit",
+        "finance",
+        "receipts",
+        "submit",
+        "Submit draft customer receipts for independent posting review.",
+    ),
+    PermissionSpec(
+        "finance:receipts:post",
+        "finance",
+        "receipts",
+        "post",
+        "Approve/reject and post customer receipts with optional initial allocations.",
+    ),
+    PermissionSpec(
+        "finance:receipts:allocate",
+        "finance",
+        "receipts",
+        "allocate",
+        "Allocate unapplied customer advances to issued AR invoices.",
+    ),
+    PermissionSpec(
+        "finance:receipts:unapply",
+        "finance",
+        "receipts",
+        "unapply",
+        "Fully unapply individual receipt allocations back to customer advance.",
+    ),
+    PermissionSpec(
+        "finance:receipts:reverse",
+        "finance",
+        "receipts",
+        "reverse",
+        "Reverse posted customer receipts (unwinding all active allocations).",
+    ),
+    PermissionSpec(
+        "finance:receipts:manage_settings",
+        "finance",
+        "receipts",
+        "manage_settings",
+        "Configure payment bank/cash accounts and activate customer receipts.",
+    ),
+    PermissionSpec(
+        "finance:receipts:export",
+        "finance",
+        "receipts",
+        "export",
+        "Export customer receipts to CSV.",
+    ),
+)
+RECEIPTS_3D3A_PERMISSION_CODES = frozenset(spec.code for spec in RECEIPTS_3D3A_PERMISSIONS)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
@@ -1114,6 +1190,7 @@ ALL_PERMISSIONS = (
     + AR_3D1_PERMISSIONS
     + INVENTORY_GL_3D2A_PERMISSIONS
     + AP_3D2B_PERMISSIONS
+    + RECEIPTS_3D3A_PERMISSIONS
 )
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
