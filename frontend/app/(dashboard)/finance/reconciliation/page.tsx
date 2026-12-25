@@ -1,6 +1,11 @@
 "use client";
 
 import { CheckCircle2, Download, AlertTriangle } from "lucide-react";
+import { AP_PERMS } from "@/components/finance/ap-helpers";
+import {
+  ApControlPanel,
+  GrniControlPanel,
+} from "@/components/finance/ap-reconciliation-panels";
 import { InventoryControlPanel } from "@/components/finance/inventory-control-panel";
 import { INVENTORY_GL_READ } from "@/services/inventory-gl";
 import { useState } from "react";
@@ -27,12 +32,30 @@ function todayIso(): string {
 
 export default function ArReconciliationPage() {
   const { hasPermission, context } = useAuth();
-  return <FinanceRouteGuard anyPermissions={[AR_PERMS.RECONCILIATION_READ, INVENTORY_GL_READ]} title="Control reconciliation">
-    <div className="space-y-6">
-      {hasPermission(AR_PERMS.RECONCILIATION_READ) && <ArControlPanel key={context?.active_organization?.id} />}
-      <InventoryControlPanel />
-    </div>
-  </FinanceRouteGuard>;
+  const orgKey = context?.active_organization?.id ?? "none";
+  return (
+    <FinanceRouteGuard
+      anyPermissions={[
+        AR_PERMS.RECONCILIATION_READ,
+        INVENTORY_GL_READ,
+        AP_PERMS.RECONCILIATION_READ,
+      ]}
+      title="Control reconciliation"
+    >
+      <div className="space-y-6">
+        {hasPermission(AR_PERMS.RECONCILIATION_READ) ? (
+          <ArControlPanel key={`ar-${orgKey}`} />
+        ) : null}
+        <InventoryControlPanel />
+        {hasPermission(AP_PERMS.RECONCILIATION_READ) ? (
+          <>
+            <ApControlPanel key={`ap-${orgKey}`} />
+            <GrniControlPanel key={`grni-${orgKey}`} />
+          </>
+        ) : null}
+      </div>
+    </FinanceRouteGuard>
+  );
 }
 
 function ArControlPanel() {
