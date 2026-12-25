@@ -236,7 +236,7 @@ function ApNotesContent() {
                       <td className="py-3 pr-3 font-mono text-xs">
                         {note.supplier_note_number}
                         <span className="block text-[11px] text-muted-foreground">
-                          FY {note.supplier_note_fy_code}
+                          {note.supplier_note_fy_code}
                         </span>
                       </td>
                       <td className="py-3 pr-3 text-xs">

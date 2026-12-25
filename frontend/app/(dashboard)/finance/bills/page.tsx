@@ -261,7 +261,7 @@ function ApBillsContent() {
                       <td className="py-3 pr-3 font-mono text-xs">
                         {bill.supplier_invoice_number}
                         <span className="block text-[11px] text-muted-foreground">
-                          FY {bill.supplier_invoice_fy_code}
+                          {bill.supplier_invoice_fy_code}
                         </span>
                       </td>
                       <td className="py-3 pr-3">{bill.supplier_name_snapshot}</td>

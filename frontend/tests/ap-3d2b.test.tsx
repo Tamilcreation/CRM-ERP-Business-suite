@@ -4,6 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
+import {
+  computeArDocumentTotalsExact,
+  computeArLineAmountsExact,
+} from "@/components/finance/ar-helpers";
 import { ApBillLinesEditor, createEmptyApBillLine } from "@/components/finance/ap-bill-lines-editor";
 import {
   ALL_AP_PERMISSION_CODES,
@@ -534,5 +538,68 @@ describe("AP 3D-2b reconciliation panels & idempotency retry", () => {
     fireEvent.click(btn);
     await waitFor(() => expect(keys).toHaveLength(2));
     expect(keys[0]).toBe(keys[1]);
+  });
+});
+
+describe("AP 3D-2b live QA regression fixes", () => {
+  test("never truncates posted GRNs to 20 per PO on bill or AP note pages", () => {
+    const pages = [
+      "../app/(dashboard)/finance/bills/new/page.tsx",
+      "../app/(dashboard)/finance/bills/[id]/page.tsx",
+      "../app/(dashboard)/finance/ap-notes/new/page.tsx",
+    ];
+    for (const rel of pages) {
+      const src = fs.readFileSync(path.resolve(__dirname, rel), "utf-8");
+      expect(src).not.toMatch(/MAX_PO_GRN_DETAILS/);
+      expect(src).not.toMatch(/\.slice\(\s*0\s*,\s*20\s*\)/);
+    }
+  });
+
+  test("bill preview reads organization invoice_rounding_mode and gst_state_code", () => {
+    for (const rel of [
+      "../app/(dashboard)/finance/bills/new/page.tsx",
+      "../app/(dashboard)/finance/bills/[id]/page.tsx",
+    ]) {
+      const src = fs.readFileSync(path.resolve(__dirname, rel), "utf-8");
+      expect(src).toContain("useOrganizationSettings");
+      expect(src).toContain("invoice_rounding_mode");
+      expect(src).not.toMatch(/const roundingMode:\s*InvoiceRoundingMode\s*=\s*"none"/);
+    }
+    const line = computeArLineAmountsExact({
+      quantity: "1",
+      unit_price: "100.42",
+      discount_pct: "0",
+      price_mode: "exclusive",
+      supply_type: "intra_state",
+      tax_regime: "gst",
+      rate_pct: "18.000",
+      cgst_rate_pct: "9.000",
+      sgst_rate_pct: "9.000",
+      igst_rate_pct: "18.000",
+    });
+    const totals = computeArDocumentTotalsExact([line], "rupee_nearest");
+    expect(totals.roundOffAmount).toBe("0.50");
+    expect(totals.grandTotal).toBe("119.00");
+  });
+
+  test("does not render duplicate 'FY FY2026-27' prefixes", () => {
+    for (const rel of [
+      "../app/(dashboard)/finance/bills/page.tsx",
+      "../app/(dashboard)/finance/bills/[id]/page.tsx",
+      "../app/(dashboard)/finance/ap-notes/page.tsx",
+      "../app/(dashboard)/finance/ap-notes/[id]/page.tsx",
+    ]) {
+      const src = fs.readFileSync(path.resolve(__dirname, rel), "utf-8");
+      expect(src).not.toMatch(/FY\s+\$\{[^}]*fy_code\}/);
+      expect(src).not.toMatch(/FY\s+\{[^}]*fy_code\}/);
+    }
+  });
+
+  test("AP note detail checks line-level is_quantity_settlement for RTS subtitle", () => {
+    const src = fs.readFileSync(
+      path.resolve(__dirname, "../app/(dashboard)/finance/ap-notes/[id]/page.tsx"),
+      "utf-8"
+    );
+    expect(src).toContain("note.lines.some((ln) => ln.is_quantity_settlement)");
   });
 });

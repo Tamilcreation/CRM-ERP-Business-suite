@@ -262,7 +262,7 @@ function ApNoteDetailContent() {
           note.note_type === "debit_note"
             ? "Buyer Debit Note — reduces supplier AP (Dr 2100)"
             : "Buyer Credit Note — increases supplier AP (Cr 2100)"
-        } · FY ${note.supplier_note_fy_code} · v${note.version}`}
+        } · ${note.supplier_note_fy_code} · v${note.version}`}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" asChild className="min-h-[44px] sm:min-h-0">
@@ -365,9 +365,11 @@ function ApNoteDetailContent() {
             </CardTitle>
           </CardHeader>
           <CardContent className="text-[11px] text-muted-foreground">
-            {note.restores_qty
-              ? "Quantity settlement (clears billed RTS)"
-              : "Price/tax adjustment only (never restores stock)"}
+            {note.lines.some((ln) => ln.is_quantity_settlement)
+              ? "RTS quantity settlement (clears billed RTS; stock already reversed on GRN return)"
+              : note.restores_qty
+                ? "Quantity settlement (clears billed RTS)"
+                : "Price/tax adjustment only (never restores stock)"}
           </CardContent>
         </Card>
         <Card>

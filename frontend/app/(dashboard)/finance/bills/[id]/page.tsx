@@ -56,6 +56,7 @@ import {
 import { useAllFinanceAccounts } from "@/hooks/use-ar";
 import { useAuth } from "@/hooks/use-auth";
 import { useActiveTenantId } from "@/hooks/use-crm";
+import { useOrganizationSettings } from "@/hooks/use-inventory";
 import { usePurchaseOrderDetail } from "@/hooks/use-procurement";
 import { getGoodsReceipt } from "@/services/procurement";
 import { toast } from "@/stores/toast-store";
@@ -97,8 +98,10 @@ function ApBillDetailContent() {
   const canReadTaxes = hasPermission("finance:taxes:read");
   const canReadPos = hasPermission("procurement:orders:read");
   const canReadGrns = hasPermission("procurement:receipts:read");
+  const canReadOrgSettings = hasPermission("organizations:settings:read");
 
   const billQuery = useApBill(billId);
+  const orgSettingsQuery = useOrganizationSettings(canReadOrgSettings);
   const bill = billQuery.data;
   const isDraft = bill?.status === "draft" || bill?.status === "pending_approval";
   const isPosted = bill?.status === "posted";
@@ -118,7 +121,7 @@ function ApBillDetailContent() {
     Boolean(bill?.purchase_order_id && canReadGrns && isDraft && bill?.bill_kind === "po_grn")
   );
   const grnDetailQueries = useQueries({
-    queries: (grnsQuery.data?.items ?? []).slice(0, 20).map((g) => ({
+    queries: (grnsQuery.data?.items ?? []).map((g) => ({
       queryKey: ["procurement", tenantId ?? "none", "receipts", g.id] as const,
       queryFn: ({ signal }: { signal: AbortSignal }) => getGoodsReceipt(g.id, signal),
       enabled: Boolean(
@@ -342,7 +345,10 @@ function ApBillDetailContent() {
     );
   }
 
-  const roundingMode: InvoiceRoundingMode = "none";
+  const roundingMode: InvoiceRoundingMode =
+    orgSettingsQuery.data?.invoice_rounding_mode === "rupee_nearest"
+      ? "rupee_nearest"
+      : "none";
   const supplyType = (bill.supply_type as SupplyType) || "non_gst";
   const busy =
     updateMutation.isPending ||
@@ -362,7 +368,7 @@ function ApBillDetailContent() {
 
       <PageHeader
         title={bill.bill_number ?? `Draft — ${bill.supplier_invoice_number}`}
-        description={`${bill.supplier_name_snapshot} · Invoice ${bill.supplier_invoice_number} (FY ${bill.supplier_invoice_fy_code}) · v${bill.version}`}
+        description={`${bill.supplier_name_snapshot} · Invoice ${bill.supplier_invoice_number} (${bill.supplier_invoice_fy_code}) · v${bill.version}`}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" asChild className="min-h-[44px] sm:min-h-0">

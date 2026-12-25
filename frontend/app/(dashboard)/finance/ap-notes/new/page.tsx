@@ -147,7 +147,7 @@ function NewApNoteContent() {
   const grnIdsToLoad = Array.from(
     new Set([
       ...(prefillGrnId ? [prefillGrnId] : []),
-      ...(grnsQuery.data?.items ?? []).slice(0, 20).map((g) => g.id),
+      ...(grnsQuery.data?.items ?? []).map((g) => g.id),
     ])
   );
 

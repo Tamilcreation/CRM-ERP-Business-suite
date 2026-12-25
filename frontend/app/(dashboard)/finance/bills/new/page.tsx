@@ -41,6 +41,7 @@ import { useAllFinanceAccounts } from "@/hooks/use-ar";
 import { useAuth } from "@/hooks/use-auth";
 import { useActiveTenantId } from "@/hooks/use-crm";
 import { useFinanceSettings } from "@/hooks/use-finance";
+import { useOrganizationSettings } from "@/hooks/use-inventory";
 import { useGoodsReceiptDetail, usePurchaseOrderDetail } from "@/hooks/use-procurement";
 import { getGoodsReceipt } from "@/services/procurement";
 import { toast } from "@/stores/toast-store";
@@ -55,8 +56,6 @@ import type { GoodsReceiptDetailRead } from "@/types/procurement";
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
-
-const MAX_PO_GRN_DETAILS = 20;
 
 export default function NewApBillPage() {
   return (
@@ -83,8 +82,10 @@ function NewApBillContent() {
   const canReadAccounts = hasPermission(FINANCE_PERMS.ACCOUNTS_READ);
   const canReadTaxes = hasPermission("finance:taxes:read");
   const canReadSettings = hasPermission(FINANCE_PERMS.SETTINGS_READ);
+  const canReadOrgSettings = hasPermission("organizations:settings:read");
 
   const settingsQuery = useFinanceSettings(canReadSettings);
+  const orgSettingsQuery = useOrganizationSettings(canReadOrgSettings);
   const suppliersQuery = useAllSuppliers({ is_active: true }, canReadSuppliers);
   const posQuery = useAllPurchaseOrders({}, canReadPos);
   const grnsQuery = useAllGoodsReceipts({ status: "posted" }, canReadGrns);
@@ -150,9 +151,9 @@ function NewApBillContent() {
     setPrefilledFromGrn(true);
   }, [prefillGrnQuery.data, prefilledFromGrn]);
 
-  const matchingPoGrns = (grnsQuery.data?.items ?? [])
-    .filter((g) => g.status === "posted" && g.purchase_order_id === purchaseOrderId)
-    .slice(0, MAX_PO_GRN_DETAILS);
+  const matchingPoGrns = (grnsQuery.data?.items ?? []).filter(
+    (g) => g.status === "posted" && g.purchase_order_id === purchaseOrderId
+  );
 
   const grnDetailQueries = useQueries({
     queries: matchingPoGrns.map((g) => ({
@@ -167,15 +168,23 @@ function NewApBillContent() {
     .filter((d): d is GoodsReceiptDetailRead => Boolean(d));
 
   const functionalCurrency = settingsQuery.data?.gl_functional_currency ?? "INR";
-  const roundingMode: InvoiceRoundingMode = "none";
+  const roundingMode: InvoiceRoundingMode =
+    orgSettingsQuery.data?.invoice_rounding_mode === "rupee_nearest"
+      ? "rupee_nearest"
+      : "none";
+  const orgStateCode = orgSettingsQuery.data?.gst_state_code ?? "";
   const selectedSupplier = (suppliersQuery.data?.items ?? []).find((s) => s.id === supplierId);
-  const supStateCode = selectedSupplier?.state_code ?? "";
+  const effectivePosState = posStateCode || selectedSupplier?.state_code || "";
   const supplyType: SupplyType =
-    !posStateCode && !supStateCode
-      ? "non_gst"
-      : supStateCode && posStateCode && posStateCode !== supStateCode
+    !orgStateCode || !effectivePosState
+      ? selectedSupplier?.state_code && posStateCode && posStateCode !== selectedSupplier.state_code
         ? "inter_state"
-        : "intra_state";
+        : !posStateCode && !selectedSupplier?.state_code
+          ? "non_gst"
+          : "intra_state"
+      : orgStateCode === effectivePosState
+        ? "intra_state"
+        : "inter_state";
 
   const filteredPos = (posQuery.data?.items ?? []).filter(
     (po) =>
