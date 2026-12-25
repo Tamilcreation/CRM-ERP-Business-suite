@@ -1750,7 +1750,7 @@ async def unapply_receipt_allocation(
         session,
         tenant_id=tenant_id,
         actor_user_id=principal.user_id,
-        scope=f"payments.receipt.unapply:{receipt_id}:{allocation_id}",
+        scope=f"pay.rcpt.unapply:{allocation_id}",
         raw_key=raw_key,
         payload=payload.model_dump(mode="json"),
     )

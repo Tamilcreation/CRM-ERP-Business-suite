@@ -326,8 +326,46 @@ async def test_live_receipts_rls_triggers_append_only_and_backfill() -> None:
                 await db.rollback()
 
         # 4. DB trigger `enforce_exact_payment_unapply` rejects partial undo even via raw SQL!
+        from app.modules.finance.models import JournalSourceModule, PartnerType
+        from app.modules.finance.posting_service import post_system_journal_entry
+        from app.modules.finance.schemas import JournalLineInput
+
+        by_code_a: dict[str, uuid.UUID] = env_a["by_code"]  # type: ignore[assignment]
         async with factory() as db:
             await set_tenant_context(db, org_a)
+            orig_evt_row = (
+                await db.execute(
+                    select(FinPaymentEvent).where(FinPaymentEvent.id == apply_evt_id)
+                )
+            ).scalar_one()
+            dummy_je = await post_system_journal_entry(
+                db,
+                tenant_id=org_a,
+                source_module=JournalSourceModule.PAYMENTS,
+                source_type="receipt_unapply",
+                source_id=uuid.uuid4(),
+                source_event="unapply",
+                posting_date=today,
+                description="Trigger test JE (rolled back)",
+                lines=[
+                    JournalLineInput(
+                        account_id=by_code_a["2410"],
+                        debit_amount=Decimal("50.00"),
+                        credit_amount=Decimal("0.00"),
+                        partner_type=PartnerType.CRM_ACCOUNT,
+                        partner_id=cust_a,
+                    ),
+                    JournalLineInput(
+                        account_id=by_code_a["1200"],
+                        debit_amount=Decimal("0.00"),
+                        credit_amount=Decimal("50.00"),
+                        partner_type=PartnerType.CRM_ACCOUNT,
+                        partner_id=cust_a,
+                    ),
+                ],
+                actor_membership_id=checker_a.membership_id,
+                actor_user_id=checker_a.user_id,
+            )
             fake_evt = FinPaymentEvent(
                 tenant_id=org_a,
                 payment_id=p.id,
@@ -337,22 +375,14 @@ async def test_live_receipts_rls_triggers_append_only_and_backfill() -> None:
                 payment_sequence=99,
                 effective_date=today,
                 advance_delta=Decimal("50.00"),
-                journal_entry_id=p.events[0].journal_entry_id,
+                journal_entry_id=dummy_je.id,
                 original_event_id=apply_evt_id,
-                fiscal_year_id=None,
-                fiscal_period_id=None,
+                fiscal_year_id=orig_evt_row.fiscal_year_id,
+                fiscal_period_id=orig_evt_row.fiscal_period_id,
                 account_snapshot={},
                 reason="partial illegal",
                 actor_membership_id=checker_a.membership_id,
             )
-            # Use valid fy/period from existing event
-            orig_evt_row = (
-                await db.execute(
-                    select(FinPaymentEvent).where(FinPaymentEvent.id == apply_evt_id)
-                )
-            ).scalar_one()
-            fake_evt.fiscal_year_id = orig_evt_row.fiscal_year_id
-            fake_evt.fiscal_period_id = orig_evt_row.fiscal_period_id
             db.add(fake_evt)
             await db.flush()
             bad_alloc = FinPaymentAllocation(
@@ -365,8 +395,11 @@ async def test_live_receipts_rls_triggers_append_only_and_backfill() -> None:
                 original_allocation_id=apply_alloc_id,
             )
             db.add(bad_alloc)
-            with pytest.raises(DBAPIError):
+            with pytest.raises(DBAPIError) as trig_err:
                 await db.flush()
+            assert "exact" in str(trig_err.value).lower() or (
+                "unapply" in str(trig_err.value).lower()
+            )
             await db.rollback()
 
         # 5. Backfill idempotency (run twice)
