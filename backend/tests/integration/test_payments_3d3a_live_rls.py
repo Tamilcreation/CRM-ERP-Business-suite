@@ -164,6 +164,8 @@ async def _bootstrap_pay_org(
             ),
             idempotency_key=f"pa-{uuid.uuid4().hex}",
         )
+    async with factory() as db:
+        await set_tenant_context(db, org_id)
         await activate_receipts(
             db,
             principal=maker,
@@ -260,6 +262,8 @@ async def test_live_receipts_rls_triggers_append_only_and_backfill() -> None:
                 ),
                 idempotency_key=f"imm-c-{uuid.uuid4().hex}",
             )
+        async with factory() as db:
+            await set_tenant_context(db, org_a)
             s = await submit_receipt(
                 db,
                 principal=maker_a,
@@ -267,6 +271,8 @@ async def test_live_receipts_rls_triggers_append_only_and_backfill() -> None:
                 payload=ReceiptVersionActionRequest(expected_version=d.version),
                 idempotency_key=f"imm-s-{uuid.uuid4().hex}",
             )
+        async with factory() as db:
+            await set_tenant_context(db, org_a)
             p = await post_receipt(
                 db,
                 principal=checker_a,
@@ -412,6 +418,8 @@ async def test_live_receipts_concurrency_races_and_zero_variance() -> None:
                     ),
                     idempotency_key=f"rc-{uuid.uuid4().hex}",
                 )
+            async with factory() as db:
+                await set_tenant_context(db, org_id)
                 s = await submit_receipt(
                     db,
                     principal=maker,
@@ -419,6 +427,8 @@ async def test_live_receipts_concurrency_races_and_zero_variance() -> None:
                     payload=ReceiptVersionActionRequest(expected_version=d.version),
                     idempotency_key=f"rs-{uuid.uuid4().hex}",
                 )
+            async with factory() as db:
+                await set_tenant_context(db, org_id)
                 p = await post_receipt(
                     db,
                     principal=checker,
@@ -551,6 +561,8 @@ async def test_live_receipts_concurrency_races_and_zero_variance() -> None:
                 ),
                 idempotency_key=f"da-{uuid.uuid4().hex}",
             )
+        async with factory() as db:
+            await set_tenant_context(db, org_id)
             sa = await submit_receipt(
                 db,
                 principal=maker,
@@ -558,6 +570,8 @@ async def test_live_receipts_concurrency_races_and_zero_variance() -> None:
                 payload=ReceiptVersionActionRequest(expected_version=da.version),
                 idempotency_key=f"sa-{uuid.uuid4().hex}",
             )
+        async with factory() as db:
+            await set_tenant_context(db, org_id)
             db_r = await create_receipt_draft(
                 db,
                 principal=maker,
@@ -571,6 +585,8 @@ async def test_live_receipts_concurrency_races_and_zero_variance() -> None:
                 ),
                 idempotency_key=f"db-{uuid.uuid4().hex}",
             )
+        async with factory() as db:
+            await set_tenant_context(db, org_id)
             sb = await submit_receipt(
                 db,
                 principal=maker,
@@ -621,6 +637,8 @@ async def test_live_receipts_concurrency_races_and_zero_variance() -> None:
                 ),
                 idempotency_key=f"rv-{uuid.uuid4().hex}",
             )
+        async with factory() as db:
+            await set_tenant_context(db, org_id)
             ar_r = await get_ar_control_reconciliation(db, principal=maker, as_of_date=today)
             adv_r = await get_customer_advances_reconciliation(
                 db, principal=maker, as_of_date=today
