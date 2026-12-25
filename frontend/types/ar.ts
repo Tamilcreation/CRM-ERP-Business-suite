@@ -428,8 +428,10 @@ export interface ArControlReconciliationRead {
   issued_debit_notes_total: string;
   issued_credit_notes_total: string;
   subledger_balance: string;
+  net_applied_receipts: string;
   gl_control_balance: string;
   ar_module_posted: string;
+  payments_module_posted: string;
   manual_or_other: string;
   variance: string;
   is_reconciled: boolean;

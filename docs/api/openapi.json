@@ -22629,6 +22629,11 @@
             "type": "string",
             "title": "Subledger Balance"
           },
+          "net_applied_receipts": {
+            "type": "string",
+            "title": "Net Applied Receipts",
+            "default": "0.00"
+          },
           "gl_control_balance": {
             "type": "string",
             "title": "Gl Control Balance"
@@ -22636,6 +22641,11 @@
           "ar_module_posted": {
             "type": "string",
             "title": "Ar Module Posted"
+          },
+          "payments_module_posted": {
+            "type": "string",
+            "title": "Payments Module Posted",
+            "default": "0.00"
           },
           "manual_or_other": {
             "type": "string",

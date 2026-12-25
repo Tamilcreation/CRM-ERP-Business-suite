@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -798,6 +798,21 @@ async def issue_note(
             credited_map=credited_map,
             note_lines=lines,
         )
+        from app.modules.payments.common import get_invoice_effective_totals
+
+        _, _, net_applied_at_date, open_at_date = await get_invoice_effective_totals(
+            session, tenant_id=tenant_id, invoice_id=orig_inv.id, as_of_date=note.note_date
+        )
+        _, _, net_applied_all, open_all = await get_invoice_effective_totals(
+            session, tenant_id=tenant_id, invoice_id=orig_inv.id, as_of_date=date(9999, 12, 31)
+        )
+        if (net_applied_at_date > ZERO and open_at_date - note.grand_total < ZERO) or (
+            net_applied_all > ZERO and open_all - note.grand_total < ZERO
+        ):
+            raise conflict(
+                "Credit note exceeds remaining unpaid invoice balance. Unapply receipts first.",
+                code="credit_exceeds_unpaid_balance",
+            )
 
     fy, period = await resolve_fiscal_year_and_period(
         session, tenant_id=tenant_id, doc_date=note.note_date, for_share=True
@@ -1115,6 +1130,11 @@ async def issue_note(
     note.version += 1
     note.updated_by = principal.user_id
     await session.flush()
+    from app.modules.payments.common import bump_invoice_settlement_version
+
+    await bump_invoice_settlement_version(
+        session, tenant_id=tenant_id, invoice_id=orig_inv.id
+    )
     await session.refresh(note, attribute_names=["updated_at"])
 
     await record_audit_event(
@@ -1169,6 +1189,25 @@ async def void_note(
         require_permission(principal, "finance:notes:void")
         return ArNoteDetailRead.model_validate(replay.body)
 
+    # Section 9.1 lock order: lock parent ArInvoice FOR UPDATE BEFORE locking the note
+    pre_orig_inv_id = await session.scalar(
+        select(ArCreditDebitNote.original_invoice_id).where(
+            ArCreditDebitNote.tenant_id == tenant_id,
+            ArCreditDebitNote.id == note_id,
+            ArCreditDebitNote.deleted_at.is_(None),
+        )
+    )
+    if pre_orig_inv_id is None:
+        raise NotFoundError("AR note not found.")
+
+    orig_stmt = select(ArInvoice).where(
+        ArInvoice.tenant_id == tenant_id,
+        ArInvoice.id == pre_orig_inv_id,
+    )
+    if session.get_bind().dialect.name == "postgresql":
+        orig_stmt = orig_stmt.with_for_update()
+    await session.execute(orig_stmt)
+
     note_stmt = select(ArCreditDebitNote).where(
         ArCreditDebitNote.tenant_id == tenant_id,
         ArCreditDebitNote.id == note_id,
@@ -1185,6 +1224,27 @@ async def void_note(
         raise ConflictError("AR note was modified concurrently. Reload and retry.")
     if payload.void_date < note.note_date:
         raise unprocessable_entity("void_date must be >= note_date.")
+
+    if note.note_type == NoteType.DEBIT_NOTE.value:
+        from app.modules.payments.common import get_invoice_effective_totals
+
+        _, _, net_applied_at_date, open_at_date = await get_invoice_effective_totals(
+            session, tenant_id=tenant_id, invoice_id=pre_orig_inv_id, as_of_date=payload.void_date
+        )
+        _, _, net_applied_all, open_all = await get_invoice_effective_totals(
+            session,
+            tenant_id=tenant_id,
+            invoice_id=pre_orig_inv_id,
+            as_of_date=date(9999, 12, 31),
+        )
+        if (net_applied_at_date > ZERO and open_at_date - note.grand_total < ZERO) or (
+            net_applied_all > ZERO and open_all - note.grand_total < ZERO
+        ):
+            raise conflict(
+                "Cannot void debit note because applied receipts depend on it. "
+                "Unapply receipts first.",
+                code="note_void_exceeds_unpaid_balance",
+            )
 
     _, void_period = await resolve_fiscal_year_and_period(
         session, tenant_id=tenant_id, doc_date=payload.void_date, for_share=True
@@ -1222,6 +1282,11 @@ async def void_note(
     note.version += 1
     note.updated_by = principal.user_id
     await session.flush()
+    from app.modules.payments.common import bump_invoice_settlement_version
+
+    await bump_invoice_settlement_version(
+        session, tenant_id=tenant_id, invoice_id=pre_orig_inv_id
+    )
     await session.refresh(note, attribute_names=["updated_at"])
 
     await record_audit_event(

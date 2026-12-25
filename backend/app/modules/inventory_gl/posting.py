@@ -192,6 +192,32 @@ async def get_controlled_inventory_account_ids(
     return ids
 
 
+async def get_controlled_advance_account_ids(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    settings_row: OrganizationSetting,
+) -> set[UUID]:
+    """Return UUIDs of controlled 2410 customer_advances accounts blocked from manual JEs."""
+    override_id: UUID | None = settings_row.receipts_default_advance_account_id
+    if override_id is not None:
+        return {override_id}
+    found = list(
+        (
+            await session.execute(
+                select(FinAccount.id).where(
+                    FinAccount.tenant_id == tenant_id,
+                    FinAccount.account_subtype == "customer_advances",
+                    FinAccount.deleted_at.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return set(found)
+
+
 async def assert_no_manual_posting_to_controlled_accounts(
     session: AsyncSession,
     *,
@@ -200,22 +226,32 @@ async def assert_no_manual_posting_to_controlled_accounts(
     account_ids: list[UUID],
     source_module: str,
 ) -> None:
-    """Reject generic manual/opening_balance JE lines targeting 1300/1310/2150 after cutover."""
-    if not settings_row.inventory_gl_enabled:
+    """Reject generic manual/opening_balance JE lines targeting controlled accounts."""
+    if not settings_row.inventory_gl_enabled and not settings_row.receipts_enabled:
         return
     if source_module not in (
         JournalSourceModule.MANUAL.value,
         JournalSourceModule.OPENING_BALANCE.value,
     ):
         return
-    controlled = await get_controlled_inventory_account_ids(
-        session, tenant_id=tenant_id, settings_row=settings_row
-    )
+    controlled: set[UUID] = set()
+    if settings_row.inventory_gl_enabled:
+        controlled.update(
+            await get_controlled_inventory_account_ids(
+                session, tenant_id=tenant_id, settings_row=settings_row
+            )
+        )
+    if settings_row.receipts_enabled:
+        controlled.update(
+            await get_controlled_advance_account_ids(
+                session, tenant_id=tenant_id, settings_row=settings_row
+            )
+        )
     hit = controlled.intersection(account_ids)
     if hit:
         raise AppError(
-            "Manual journal entries cannot post to controlled inventory, in-transit, or GRNI "
-            "accounts while inventory GL posting is active. Use stock or procurement operations.",
+            "Manual journal entries cannot post to controlled inventory, in-transit, GRNI, "
+            "or customer advance accounts while the corresponding subledger posting is active.",
             code="controlled_account_manual_posting_blocked",
             status_code=409,
         )
@@ -241,6 +277,13 @@ def assert_journal_mutable_by_generic_endpoint(entry: FinJournalEntry) -> None:
         raise AppError(
             "System journal entries created by AP bills or notes cannot be edited, deleted, or "
             "reversed through generic journal endpoints. Use AP void or debit/credit notes.",
+            code="system_journal_immutable",
+            status_code=409,
+        )
+    if entry.source_module == JournalSourceModule.PAYMENTS.value:
+        raise AppError(
+            "System journal entries created by payment or receipt operations cannot be edited, "
+            "deleted, or reversed through generic journal endpoints. Use unapply or reverse.",
             code="system_journal_immutable",
             status_code=409,
         )

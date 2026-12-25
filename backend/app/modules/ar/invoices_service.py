@@ -143,6 +143,10 @@ async def _serialize_detail(
         else await _load_invoice_lines(session, tenant_id=tenant_id, invoice_id=inv.id)
     )
     header = ArInvoiceRead.model_validate(inv)
+    paid_map = await _get_derived_paid_map(session, tenant_id=tenant_id, invoice_ids=[inv.id])
+    derived_paid = paid_map.get(inv.id, ZERO)
+    if derived_paid != header.amount_paid:
+        header = header.model_copy(update={"amount_paid": derived_paid})
     return ArInvoiceDetailRead(
         **header.model_dump(),
         contact_id=inv.contact_id,
@@ -167,6 +171,19 @@ async def _serialize_detail(
         closed_period_override_reason=inv.closed_period_override_reason,
         notes=inv.notes,
         lines=[ArInvoiceLineRead.model_validate(ln) for ln in line_rows],
+    )
+
+
+async def _get_derived_paid_map(
+    session: AsyncSession, *, tenant_id: UUID, invoice_ids: list[UUID]
+) -> dict[UUID, Decimal]:
+    """Read current net applied receipts (A - U) per invoice without mutating ar_invoices."""
+    if not invoice_ids:
+        return {}
+    from app.modules.payments.common import get_net_applied_by_invoice
+
+    return await get_net_applied_by_invoice(
+        session, tenant_id=tenant_id, invoice_ids=invoice_ids, as_of_date=None
     )
 
 
@@ -586,8 +603,18 @@ async def list_invoices(
         .scalars()
         .all()
     )
+    paid_map = await _get_derived_paid_map(
+        session, tenant_id=tenant_id, invoice_ids=[r.id for r in rows]
+    )
+    items: list[ArInvoiceRead] = []
+    for r in rows:
+        dto = ArInvoiceRead.model_validate(r)
+        derived_paid = paid_map.get(r.id, ZERO)
+        if derived_paid != dto.amount_paid:
+            dto = dto.model_copy(update={"amount_paid": derived_paid})
+        items.append(dto)
     return ArInvoiceListRead(
-        items=[ArInvoiceRead.model_validate(r) for r in rows],
+        items=items,
         total=total,
         limit=limit,
         offset=offset,
@@ -1991,9 +2018,21 @@ async def void_invoice(
         raise conflict("Only issued AR invoices can be voided.", code="invoice_not_issued")
     if inv.version != payload.expected_version:
         raise ConflictError("AR invoice was modified concurrently. Reload and retry.")
-    if inv.amount_paid > ZERO:
+    from app.modules.payments.common import get_max_invoice_settlement_date
+
+    paid_map = await _get_derived_paid_map(session, tenant_id=tenant_id, invoice_ids=[inv.id])
+    net_applied = paid_map.get(inv.id, ZERO)
+    if inv.amount_paid > ZERO or net_applied > ZERO:
         raise conflict(
             "Cannot void an invoice with recorded payments.", code="invoice_has_payments"
+        )
+    max_settlement_date = await get_max_invoice_settlement_date(
+        session, tenant_id=tenant_id, invoice_id=inv.id
+    )
+    if max_settlement_date is not None and payload.void_date < max_settlement_date:
+        raise conflict(
+            "Cannot void an invoice before its latest payment settlement event date.",
+            code="void_before_settlement_event",
         )
     if payload.void_date < inv.invoice_date:
         raise unprocessable_entity("void_date must be >= invoice_date.")

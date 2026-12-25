@@ -568,8 +568,10 @@ class ArControlReconciliationRead(BaseSchema):
     issued_debit_notes_total: Decimal
     issued_credit_notes_total: Decimal
     subledger_balance: Decimal
+    net_applied_receipts: Decimal = Decimal("0.00")
     gl_control_balance: Decimal
     ar_module_posted: Decimal
+    payments_module_posted: Decimal = Decimal("0.00")
     manual_or_other: Decimal
     variance: Decimal
     is_reconciled: bool

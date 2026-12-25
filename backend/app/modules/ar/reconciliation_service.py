@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import Request
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.ar.common import (
@@ -27,6 +27,11 @@ from app.modules.finance.models import (
     FinJournalLine,
     JournalEntryStatus,
     JournalSourceModule,
+)
+from app.modules.payments.models import (
+    AllocationKind,
+    FinPaymentAllocation,
+    FinPaymentEvent,
 )
 
 
@@ -111,7 +116,36 @@ async def get_ar_control_reconciliation(
         )
         or ZERO
     )
-    subledger_balance = round2(inv_total + dn_total - cn_total)
+    signed_alloc = case(
+        (
+            FinPaymentAllocation.allocation_kind == AllocationKind.APPLY.value,
+            FinPaymentAllocation.amount,
+        ),
+        else_=-FinPaymentAllocation.amount,
+    )
+    net_applied_receipts = round2(
+        Decimal(
+            (
+                await session.scalar(
+                    select(func.coalesce(func.sum(signed_alloc), ZERO))
+                    .join(
+                        FinPaymentEvent,
+                        and_(
+                            FinPaymentEvent.tenant_id == FinPaymentAllocation.tenant_id,
+                            FinPaymentEvent.id == FinPaymentAllocation.event_id,
+                        ),
+                    )
+                    .where(
+                        FinPaymentAllocation.tenant_id == tenant_id,
+                        FinPaymentAllocation.invoice_id.is_not(None),
+                        FinPaymentEvent.effective_date <= as_of_date,
+                    )
+                )
+            )
+            or ZERO
+        )
+    )
+    subledger_balance = round2(inv_total + dn_total - cn_total - net_applied_receipts)
 
     # GL control balance net debit on posted/reversed JEs with posting_date <= as_of_date
     gl_rows = (
@@ -141,16 +175,20 @@ async def get_ar_control_reconciliation(
     ).all()
 
     ar_module_posted = ZERO
+    payments_module_posted = ZERO
     manual_or_other = ZERO
     for src_mod, net_amt in gl_rows:
         amt = Decimal(net_amt)
         if src_mod == JournalSourceModule.AR.value:
             ar_module_posted += amt
+        elif src_mod == JournalSourceModule.PAYMENTS.value:
+            payments_module_posted += amt
         else:
             manual_or_other += amt
     ar_module_posted = round2(ar_module_posted)
+    payments_module_posted = round2(payments_module_posted)
     manual_or_other = round2(manual_or_other)
-    gl_control_balance = round2(ar_module_posted + manual_or_other)
+    gl_control_balance = round2(ar_module_posted + payments_module_posted + manual_or_other)
     variance = round2(subledger_balance - gl_control_balance)
 
     await record_audit_event(
@@ -178,8 +216,10 @@ async def get_ar_control_reconciliation(
         issued_debit_notes_total=round2(dn_total),
         issued_credit_notes_total=round2(cn_total),
         subledger_balance=subledger_balance,
+        net_applied_receipts=net_applied_receipts,
         gl_control_balance=gl_control_balance,
         ar_module_posted=ar_module_posted,
+        payments_module_posted=payments_module_posted,
         manual_or_other=manual_or_other,
         variance=variance,
         is_reconciled=variance == ZERO,
