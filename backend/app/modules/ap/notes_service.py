@@ -20,7 +20,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from fastapi import Request
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -195,6 +195,15 @@ async def _build_and_validate_note_lines(
         raise ap_unprocessable("Duplicate grn_reversal_line_id in a single AP note.")
     rev_lines_map: dict[UUID, ProcGoodsReceiptReversalLine] = {}
     if rev_line_ids:
+        # proc_goods_receipt_reversal_lines is append-only (no UPDATE grant for app_runtime),
+        # so SELECT ... FOR UPDATE fails with InsufficientPrivilege. Serialize concurrent RTS
+        # credit settlements using sorted transaction-scoped advisory locks instead.
+        if for_posting and session.get_bind().dialect.name == "postgresql":
+            for rl_id in rev_line_ids:
+                await session.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+                    {"k": f"ap_rts_settle:{tenant_id}:{rl_id}"},
+                )
         rl_stmt = (
             select(ProcGoodsReceiptReversalLine)
             .where(
@@ -203,8 +212,6 @@ async def _build_and_validate_note_lines(
             )
             .order_by(ProcGoodsReceiptReversalLine.id.asc())
         )
-        if for_posting and session.get_bind().dialect.name == "postgresql":
-            rl_stmt = rl_stmt.with_for_update()
         rev_lines_map = {
             r.id: r for r in (await session.execute(rl_stmt)).scalars().all()
         }
