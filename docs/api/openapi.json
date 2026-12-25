@@ -22855,6 +22855,17 @@
               }
             ],
             "title": "Quantity Returned"
+          },
+          "return_attribution": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "unseeded",
+              "opening_seeded",
+              "already_billed"
+            ],
+            "title": "Return Attribution",
+            "default": "auto"
           }
         },
         "additionalProperties": false,

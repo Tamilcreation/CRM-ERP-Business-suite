@@ -300,6 +300,7 @@ export interface GoodsReceiptUpdatePayload {
 export interface GoodsReceiptReversalLineInput {
   grn_line_id: string;
   quantity_returned: string | number;
+  return_attribution?: "auto" | "unseeded" | "opening_seeded" | "already_billed";
 }
 
 export interface GoodsReceiptReversePayload {
