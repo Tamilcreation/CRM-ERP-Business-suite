@@ -1,6 +1,6 @@
 ﻿# Phase 3D-3 | Receipts, supplier payments, aging and bank reconciliation
 
-Planning accepted. The four slices below are approved in order. Implementation pending separate authorization. These decisions govern v1 and supersede earlier roadmap defaults.
+**Status: Phase 3D-3a BACKEND ONLY DONE (`6d070d7`, [CI 51914358628](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51914358628)).** Frontend UI, live browser QA, supplier payments (`3D-3b`), aging (`3D-3c`), and bank reconciliation (`3D-3d`) remain NOT started. Qualified CA review and Delivery/COGS adoption gates continue.
 
 ## 1. Baseline and constraints
 
