@@ -654,8 +654,7 @@ def upgrade() -> None:
                   INTO orig
                   FROM fin_payment_allocations
                  WHERE tenant_id = NEW.tenant_id
-                   AND id = NEW.original_allocation_id
-                 FOR SHARE;
+                   AND id = NEW.original_allocation_id;
                 IF NOT FOUND THEN
                     RAISE EXCEPTION 'Original allocation not found for unapply'
                         USING ERRCODE = '23503';

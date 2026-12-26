@@ -397,9 +397,7 @@ async def test_live_receipts_rls_triggers_append_only_and_backfill() -> None:
             db.add(bad_alloc)
             with pytest.raises(DBAPIError) as trig_err:
                 await db.flush()
-            assert "exact" in str(trig_err.value).lower() or (
-                "unapply" in str(trig_err.value).lower()
-            )
+            assert "unapply must match" in str(trig_err.value).lower()
             await db.rollback()
 
         # 5. Backfill idempotency (run twice)
