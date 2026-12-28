@@ -423,413 +423,418 @@ async def test_a2_deterministic_races_both_orderings_20x() -> None:
             r2 = await t2
             return r1, r2
 
-        for i in range(_RACE_ITERATIONS):
-            flip = i % 2 == 1
+        # 5 scenarios x 2 lock orderings x 20 iterations = 200 deterministic races.
+        for flip in (False, True):
+            for i in range(_RACE_ITERATIONS):
 
-            # 1. Unapply vs receipt reversal
-            inv_id, _, _ = await _issue_inv(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                cust_id=cust_id,
-                inv_date=today,
-                amt=Decimal("100.00"),
-            )
-            pid, pver, alloc_ids = await _post_receipt_live(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                checker=checker,
-                cust_id=cust_id,
-                bank_id=bank_id,
-                eff_date=today,
-                gross="100.00",
-                allocs=[ReceiptAllocationInput(invoice_id=inv_id, amount="60.00")],
-            )
+                # 1. Unapply vs receipt reversal
+                inv_id, _, _ = await _issue_inv(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    cust_id=cust_id,
+                    inv_date=today,
+                    amt=Decimal("100.00"),
+                )
+                pid, pver, alloc_ids = await _post_receipt_live(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    checker=checker,
+                    cust_id=cust_id,
+                    bank_id=bank_id,
+                    eff_date=today,
+                    gross="100.00",
+                    allocs=[ReceiptAllocationInput(invoice_id=inv_id, amount="60.00")],
+                )
 
-            async def _do_unapply(
-                _pid: uuid.UUID = pid, _ver: int = pver, _aid: uuid.UUID = alloc_ids[0]
-            ) -> str:
-                async with factory() as db:
-                    await set_tenant_context(db, org_id)
-                    try:
-                        await unapply_receipt_allocation(
-                            db,
-                            principal=checker,
-                            receipt_id=_pid,
-                            allocation_id=_aid,
-                            payload=ReceiptUnapplyRequest(
-                                expected_version=_ver, effective_date=today, reason="race unapply"
-                            ),
-                            idempotency_key=f"a2-u-{uuid.uuid4().hex}",
-                        )
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
-
-            async def _do_reverse(_pid: uuid.UUID = pid, _ver: int = pver) -> str:
-                async with factory() as db:
-                    await set_tenant_context(db, org_id)
-                    try:
-                        await reverse_receipt(
-                            db,
-                            principal=checker,
-                            receipt_id=_pid,
-                            payload=ReceiptReverseRequest(
-                                expected_version=_ver, effective_date=today, reason="race reverse"
-                            ),
-                            idempotency_key=f"a2-r-{uuid.uuid4().hex}",
-                        )
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
-
-            res1 = await _run_ordered_pair(
-                "SELECT id FROM fin_payments WHERE id = :id FOR UPDATE",
-                {"id": pid},
-                _do_reverse if flip else _do_unapply,
-                _do_unapply if flip else _do_reverse,
-            )
-            assert sorted(res1) == ["err", "ok"], f"iter={i} unapply/reverse={res1}"
-
-            # 2. Allocate vs receipt reversal
-            inv2, _, _ = await _issue_inv(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                cust_id=cust_id,
-                inv_date=today,
-                amt=Decimal("50.00"),
-            )
-            pid2, pver2, _ = await _post_receipt_live(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                checker=checker,
-                cust_id=cust_id,
-                bank_id=bank_id,
-                eff_date=today,
-                gross="50.00",
-            )
-
-            async def _do_alloc(
-                _pid: uuid.UUID = pid2, _ver: int = pver2, _inv: uuid.UUID = inv2
-            ) -> str:
-                async with factory() as db:
-                    await set_tenant_context(db, org_id)
-                    try:
-                        await allocate_receipt(
-                            db,
-                            principal=checker,
-                            receipt_id=_pid,
-                            payload=ReceiptAllocateRequest(
-                                expected_version=_ver,
-                                effective_date=today,
-                                allocations=[
-                                    ReceiptAllocationInput(invoice_id=_inv, amount="50.00")
-                                ],
-                            ),
-                            idempotency_key=f"a2-a-{uuid.uuid4().hex}",
-                        )
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
-
-            async def _do_rev2(_pid: uuid.UUID = pid2, _ver: int = pver2) -> str:
-                async with factory() as db:
-                    await set_tenant_context(db, org_id)
-                    try:
-                        await reverse_receipt(
-                            db,
-                            principal=checker,
-                            receipt_id=_pid,
-                            payload=ReceiptReverseRequest(
-                                expected_version=_ver, effective_date=today, reason="race rev2"
-                            ),
-                            idempotency_key=f"a2-r2-{uuid.uuid4().hex}",
-                        )
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
-
-            res2 = await _run_ordered_pair(
-                "SELECT id FROM fin_payments WHERE id = :id FOR UPDATE",
-                {"id": pid2},
-                _do_rev2 if flip else _do_alloc,
-                _do_alloc if flip else _do_rev2,
-            )
-            assert sorted(res2) == ["err", "ok"], f"iter={i} alloc/reverse={res2}"
-
-            # 3. Credit note issuance vs receipt allocation (both 80 against 100 invoice)
-            inv3, ln3, _ = await _issue_inv(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                cust_id=cust_id,
-                inv_date=today,
-                amt=Decimal("100.00"),
-            )
-            async with factory() as db:
-                await set_tenant_context(db, org_id)
-                cn = await create_note(
-                    db,
-                    principal=maker,
-                    payload=ArNoteCreate(
-                        note_type=NoteType.CREDIT_NOTE,
-                        original_invoice_id=inv3,
-                        note_date=today,
-                        reason_code=NoteReasonCode.PRICE_CORRECTION,
-                        reason_text="race cn",
-                        lines=[
-                            ArNoteLineInput(
-                                original_invoice_line_id=ln3,
-                                quantity=Decimal("1"),
-                                unit_price=Decimal("80.00"),
+                async def _do_unapply(
+                    _pid: uuid.UUID = pid, _ver: int = pver, _aid: uuid.UUID = alloc_ids[0]
+                ) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await unapply_receipt_allocation(
+                                db,
+                                principal=checker,
+                                receipt_id=_pid,
+                                allocation_id=_aid,
+                                payload=ReceiptUnapplyRequest(
+                                    expected_version=_ver,
+                                    effective_date=today,
+                                    reason="race unapply",
+                                ),
+                                idempotency_key=f"a2-u-{uuid.uuid4().hex}",
                             )
-                        ],
-                    ),
-                    idempotency_key=f"a2-cnc-{uuid.uuid4().hex}",
-                )
-                await db.commit()
-            pid3, pver3, _ = await _post_receipt_live(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                checker=checker,
-                cust_id=cust_id,
-                bank_id=bank_id,
-                eff_date=today,
-                gross="80.00",
-            )
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
 
-            async def _do_cn(_cnid: uuid.UUID = cn.id, _cnver: int = cn.version) -> str:
-                async with factory() as db:
-                    await set_tenant_context(db, org_id)
-                    try:
-                        await issue_note(
-                            db,
-                            principal=maker,
-                            note_id=_cnid,
-                            payload=ArIssueRequest(expected_version=_cnver),
-                            idempotency_key=f"a2-cni-{uuid.uuid4().hex}",
-                        )
-                        await db.commit()
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
-
-            async def _do_alloc3(
-                _pid: uuid.UUID = pid3, _ver: int = pver3, _inv: uuid.UUID = inv3
-            ) -> str:
-                async with factory() as db:
-                    await set_tenant_context(db, org_id)
-                    try:
-                        await allocate_receipt(
-                            db,
-                            principal=checker,
-                            receipt_id=_pid,
-                            payload=ReceiptAllocateRequest(
-                                expected_version=_ver,
-                                effective_date=today,
-                                allocations=[
-                                    ReceiptAllocationInput(invoice_id=_inv, amount="80.00")
-                                ],
-                            ),
-                            idempotency_key=f"a2-a3-{uuid.uuid4().hex}",
-                        )
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
-
-            res3 = await _run_ordered_pair(
-                "SELECT id FROM ar_invoices WHERE id = :id FOR UPDATE",
-                {"id": inv3},
-                _do_alloc3 if flip else _do_cn,
-                _do_cn if flip else _do_alloc3,
-            )
-            assert sorted(res3) == ["err", "ok"], f"iter={i} cn/alloc={res3}"
-
-            # 4. Invoice void vs receipt allocation
-            inv4, _, iver4 = await _issue_inv(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                cust_id=cust_id,
-                inv_date=today,
-                amt=Decimal("90.00"),
-            )
-            pid4, pver4, _ = await _post_receipt_live(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                checker=checker,
-                cust_id=cust_id,
-                bank_id=bank_id,
-                eff_date=today,
-                gross="90.00",
-            )
-
-            async def _do_void_inv(_inv: uuid.UUID = inv4, _ver: int = iver4) -> str:
-                async with factory() as db:
-                    await set_tenant_context(db, org_id)
-                    try:
-                        await void_invoice(
-                            db,
-                            principal=maker,
-                            invoice_id=_inv,
-                            payload=ArVoidRequest(
-                                expected_version=_ver, void_date=today, reason="race void"
-                            ),
-                            idempotency_key=f"a2-vi-{uuid.uuid4().hex}",
-                        )
-                        await db.commit()
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
-
-            async def _do_alloc4(
-                _pid: uuid.UUID = pid4, _ver: int = pver4, _inv: uuid.UUID = inv4
-            ) -> str:
-                async with factory() as db:
-                    await set_tenant_context(db, org_id)
-                    try:
-                        await allocate_receipt(
-                            db,
-                            principal=checker,
-                            receipt_id=_pid,
-                            payload=ReceiptAllocateRequest(
-                                expected_version=_ver,
-                                effective_date=today,
-                                allocations=[
-                                    ReceiptAllocationInput(invoice_id=_inv, amount="90.00")
-                                ],
-                            ),
-                            idempotency_key=f"a2-a4-{uuid.uuid4().hex}",
-                        )
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
-
-            res4 = await _run_ordered_pair(
-                "SELECT id FROM ar_invoices WHERE id = :id FOR UPDATE",
-                {"id": inv4},
-                _do_alloc4 if flip else _do_void_inv,
-                _do_void_inv if flip else _do_alloc4,
-            )
-            assert sorted(res4) == ["err", "ok"], f"iter={i} void_inv/alloc={res4}"
-
-            # 5. Debit note void vs receipt allocation depending on debit note
-            inv5, ln5, _ = await _issue_inv(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                cust_id=cust_id,
-                inv_date=today,
-                amt=Decimal("50.00"),
-            )
-            async with factory() as db:
-                await set_tenant_context(db, org_id)
-                dn = await create_note(
-                    db,
-                    principal=maker,
-                    payload=ArNoteCreate(
-                        note_type=NoteType.DEBIT_NOTE,
-                        original_invoice_id=inv5,
-                        note_date=today,
-                        reason_code=NoteReasonCode.ADDITIONAL_CHARGE,
-                        reason_text="race dn",
-                        lines=[
-                            ArNoteLineInput(
-                                original_invoice_line_id=ln5,
-                                quantity=Decimal("1"),
-                                unit_price=Decimal("50.00"),
+                async def _do_reverse(_pid: uuid.UUID = pid, _ver: int = pver) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await reverse_receipt(
+                                db,
+                                principal=checker,
+                                receipt_id=_pid,
+                                payload=ReceiptReverseRequest(
+                                    expected_version=_ver,
+                                    effective_date=today,
+                                    reason="race reverse",
+                                ),
+                                idempotency_key=f"a2-r-{uuid.uuid4().hex}",
                             )
-                        ],
-                    ),
-                    idempotency_key=f"a2-dnc-{uuid.uuid4().hex}",
-                )
-                await db.commit()
-            async with factory() as db:
-                await set_tenant_context(db, org_id)
-                dn_i = await issue_note(
-                    db,
-                    principal=maker,
-                    note_id=dn.id,
-                    payload=ArIssueRequest(expected_version=dn.version),
-                    idempotency_key=f"a2-dni-{uuid.uuid4().hex}",
-                )
-                await db.commit()
-            pid5, pver5, _ = await _post_receipt_live(
-                factory,
-                org_id=org_id,
-                maker=maker,
-                checker=checker,
-                cust_id=cust_id,
-                bank_id=bank_id,
-                eff_date=today,
-                gross="100.00",
-            )
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
 
-            async def _do_void_dn(_dn: uuid.UUID = dn_i.id, _ver: int = dn_i.version) -> str:
+                res1 = await _run_ordered_pair(
+                    "SELECT id FROM fin_payments WHERE id = :id FOR UPDATE",
+                    {"id": pid},
+                    _do_reverse if flip else _do_unapply,
+                    _do_unapply if flip else _do_reverse,
+                )
+                assert sorted(res1) == ["err", "ok"], f"iter={i} unapply/reverse={res1}"
+
+                # 2. Allocate vs receipt reversal
+                inv2, _, _ = await _issue_inv(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    cust_id=cust_id,
+                    inv_date=today,
+                    amt=Decimal("50.00"),
+                )
+                pid2, pver2, _ = await _post_receipt_live(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    checker=checker,
+                    cust_id=cust_id,
+                    bank_id=bank_id,
+                    eff_date=today,
+                    gross="50.00",
+                )
+
+                async def _do_alloc(
+                    _pid: uuid.UUID = pid2, _ver: int = pver2, _inv: uuid.UUID = inv2
+                ) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await allocate_receipt(
+                                db,
+                                principal=checker,
+                                receipt_id=_pid,
+                                payload=ReceiptAllocateRequest(
+                                    expected_version=_ver,
+                                    effective_date=today,
+                                    allocations=[
+                                        ReceiptAllocationInput(invoice_id=_inv, amount="50.00")
+                                    ],
+                                ),
+                                idempotency_key=f"a2-a-{uuid.uuid4().hex}",
+                            )
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
+
+                async def _do_rev2(_pid: uuid.UUID = pid2, _ver: int = pver2) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await reverse_receipt(
+                                db,
+                                principal=checker,
+                                receipt_id=_pid,
+                                payload=ReceiptReverseRequest(
+                                    expected_version=_ver, effective_date=today, reason="race rev2"
+                                ),
+                                idempotency_key=f"a2-r2-{uuid.uuid4().hex}",
+                            )
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
+
+                res2 = await _run_ordered_pair(
+                    "SELECT id FROM fin_payments WHERE id = :id FOR UPDATE",
+                    {"id": pid2},
+                    _do_rev2 if flip else _do_alloc,
+                    _do_alloc if flip else _do_rev2,
+                )
+                assert sorted(res2) == ["err", "ok"], f"iter={i} alloc/reverse={res2}"
+
+                # 3. Credit note issuance vs receipt allocation (both 80 against 100 invoice)
+                inv3, ln3, _ = await _issue_inv(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    cust_id=cust_id,
+                    inv_date=today,
+                    amt=Decimal("100.00"),
+                )
                 async with factory() as db:
                     await set_tenant_context(db, org_id)
-                    try:
-                        await void_note(
-                            db,
-                            principal=maker,
-                            note_id=_dn,
-                            payload=ArVoidRequest(
-                                expected_version=_ver, void_date=today, reason="race dn void"
-                            ),
-                            idempotency_key=f"a2-vdn-{uuid.uuid4().hex}",
-                        )
-                        await db.commit()
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
+                    cn = await create_note(
+                        db,
+                        principal=maker,
+                        payload=ArNoteCreate(
+                            note_type=NoteType.CREDIT_NOTE,
+                            original_invoice_id=inv3,
+                            note_date=today,
+                            reason_code=NoteReasonCode.PRICE_CORRECTION,
+                            reason_text="race cn",
+                            lines=[
+                                ArNoteLineInput(
+                                    original_invoice_line_id=ln3,
+                                    quantity=Decimal("1"),
+                                    unit_price=Decimal("80.00"),
+                                )
+                            ],
+                        ),
+                        idempotency_key=f"a2-cnc-{uuid.uuid4().hex}",
+                    )
+                    await db.commit()
+                pid3, pver3, _ = await _post_receipt_live(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    checker=checker,
+                    cust_id=cust_id,
+                    bank_id=bank_id,
+                    eff_date=today,
+                    gross="80.00",
+                )
 
-            async def _do_alloc5(
-                _pid: uuid.UUID = pid5, _ver: int = pver5, _inv: uuid.UUID = inv5
-            ) -> str:
+                async def _do_cn(_cnid: uuid.UUID = cn.id, _cnver: int = cn.version) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await issue_note(
+                                db,
+                                principal=maker,
+                                note_id=_cnid,
+                                payload=ArIssueRequest(expected_version=_cnver),
+                                idempotency_key=f"a2-cni-{uuid.uuid4().hex}",
+                            )
+                            await db.commit()
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
+
+                async def _do_alloc3(
+                    _pid: uuid.UUID = pid3, _ver: int = pver3, _inv: uuid.UUID = inv3
+                ) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await allocate_receipt(
+                                db,
+                                principal=checker,
+                                receipt_id=_pid,
+                                payload=ReceiptAllocateRequest(
+                                    expected_version=_ver,
+                                    effective_date=today,
+                                    allocations=[
+                                        ReceiptAllocationInput(invoice_id=_inv, amount="80.00")
+                                    ],
+                                ),
+                                idempotency_key=f"a2-a3-{uuid.uuid4().hex}",
+                            )
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
+
+                res3 = await _run_ordered_pair(
+                    "SELECT id FROM ar_invoices WHERE id = :id FOR UPDATE",
+                    {"id": inv3},
+                    _do_alloc3 if flip else _do_cn,
+                    _do_cn if flip else _do_alloc3,
+                )
+                assert sorted(res3) == ["err", "ok"], f"iter={i} cn/alloc={res3}"
+
+                # 4. Invoice void vs receipt allocation
+                inv4, _, iver4 = await _issue_inv(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    cust_id=cust_id,
+                    inv_date=today,
+                    amt=Decimal("90.00"),
+                )
+                pid4, pver4, _ = await _post_receipt_live(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    checker=checker,
+                    cust_id=cust_id,
+                    bank_id=bank_id,
+                    eff_date=today,
+                    gross="90.00",
+                )
+
+                async def _do_void_inv(_inv: uuid.UUID = inv4, _ver: int = iver4) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await void_invoice(
+                                db,
+                                principal=maker,
+                                invoice_id=_inv,
+                                payload=ArVoidRequest(
+                                    expected_version=_ver, void_date=today, reason="race void"
+                                ),
+                                idempotency_key=f"a2-vi-{uuid.uuid4().hex}",
+                            )
+                            await db.commit()
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
+
+                async def _do_alloc4(
+                    _pid: uuid.UUID = pid4, _ver: int = pver4, _inv: uuid.UUID = inv4
+                ) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await allocate_receipt(
+                                db,
+                                principal=checker,
+                                receipt_id=_pid,
+                                payload=ReceiptAllocateRequest(
+                                    expected_version=_ver,
+                                    effective_date=today,
+                                    allocations=[
+                                        ReceiptAllocationInput(invoice_id=_inv, amount="90.00")
+                                    ],
+                                ),
+                                idempotency_key=f"a2-a4-{uuid.uuid4().hex}",
+                            )
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
+
+                res4 = await _run_ordered_pair(
+                    "SELECT id FROM ar_invoices WHERE id = :id FOR UPDATE",
+                    {"id": inv4},
+                    _do_alloc4 if flip else _do_void_inv,
+                    _do_void_inv if flip else _do_alloc4,
+                )
+                assert sorted(res4) == ["err", "ok"], f"iter={i} void_inv/alloc={res4}"
+
+                # 5. Debit note void vs receipt allocation depending on debit note
+                inv5, ln5, _ = await _issue_inv(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    cust_id=cust_id,
+                    inv_date=today,
+                    amt=Decimal("50.00"),
+                )
                 async with factory() as db:
                     await set_tenant_context(db, org_id)
-                    try:
-                        await allocate_receipt(
-                            db,
-                            principal=checker,
-                            receipt_id=_pid,
-                            payload=ReceiptAllocateRequest(
-                                expected_version=_ver,
-                                effective_date=today,
-                                allocations=[
-                                    ReceiptAllocationInput(invoice_id=_inv, amount="100.00")
-                                ],
-                            ),
-                            idempotency_key=f"a2-a5-{uuid.uuid4().hex}",
-                        )
-                        return "ok"
-                    except AppError:
-                        await db.rollback()
-                        return "err"
+                    dn = await create_note(
+                        db,
+                        principal=maker,
+                        payload=ArNoteCreate(
+                            note_type=NoteType.DEBIT_NOTE,
+                            original_invoice_id=inv5,
+                            note_date=today,
+                            reason_code=NoteReasonCode.ADDITIONAL_CHARGE,
+                            reason_text="race dn",
+                            lines=[
+                                ArNoteLineInput(
+                                    original_invoice_line_id=ln5,
+                                    quantity=Decimal("1"),
+                                    unit_price=Decimal("50.00"),
+                                )
+                            ],
+                        ),
+                        idempotency_key=f"a2-dnc-{uuid.uuid4().hex}",
+                    )
+                    await db.commit()
+                async with factory() as db:
+                    await set_tenant_context(db, org_id)
+                    dn_i = await issue_note(
+                        db,
+                        principal=maker,
+                        note_id=dn.id,
+                        payload=ArIssueRequest(expected_version=dn.version),
+                        idempotency_key=f"a2-dni-{uuid.uuid4().hex}",
+                    )
+                    await db.commit()
+                pid5, pver5, _ = await _post_receipt_live(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    checker=checker,
+                    cust_id=cust_id,
+                    bank_id=bank_id,
+                    eff_date=today,
+                    gross="100.00",
+                )
 
-            res5 = await _run_ordered_pair(
-                "SELECT id FROM ar_invoices WHERE id = :id FOR UPDATE",
-                {"id": inv5},
-                _do_alloc5 if flip else _do_void_dn,
-                _do_void_dn if flip else _do_alloc5,
-            )
-            assert sorted(res5) == ["err", "ok"], f"iter={i} void_dn/alloc={res5}"
+                async def _do_void_dn(_dn: uuid.UUID = dn_i.id, _ver: int = dn_i.version) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await void_note(
+                                db,
+                                principal=maker,
+                                note_id=_dn,
+                                payload=ArVoidRequest(
+                                    expected_version=_ver, void_date=today, reason="race dn void"
+                                ),
+                                idempotency_key=f"a2-vdn-{uuid.uuid4().hex}",
+                            )
+                            await db.commit()
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
 
-        # Exact 0.00 reconciliation variance after all 100 concurrent races!
+                async def _do_alloc5(
+                    _pid: uuid.UUID = pid5, _ver: int = pver5, _inv: uuid.UUID = inv5
+                ) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await allocate_receipt(
+                                db,
+                                principal=checker,
+                                receipt_id=_pid,
+                                payload=ReceiptAllocateRequest(
+                                    expected_version=_ver,
+                                    effective_date=today,
+                                    allocations=[
+                                        ReceiptAllocationInput(invoice_id=_inv, amount="100.00")
+                                    ],
+                                ),
+                                idempotency_key=f"a2-a5-{uuid.uuid4().hex}",
+                            )
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
+
+                res5 = await _run_ordered_pair(
+                    "SELECT id FROM ar_invoices WHERE id = :id FOR UPDATE",
+                    {"id": inv5},
+                    _do_alloc5 if flip else _do_void_dn,
+                    _do_void_dn if flip else _do_alloc5,
+                )
+                assert sorted(res5) == ["err", "ok"], f"iter={i} void_dn/alloc={res5}"
+
+        # Exact 0.00 reconciliation variance after all 200 concurrent races!
         async with factory() as fresh:
             await set_tenant_context(fresh, org_id)
             ar_r = await get_ar_control_reconciliation(fresh, principal=maker, as_of_date=today)
