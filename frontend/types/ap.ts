@@ -424,8 +424,10 @@ export interface ApControlReconciliationRead {
   bills_total: string;
   credit_notes_total: string;
   debit_notes_total: string;
+  net_applied_payments: string;
   subledger_balance: string;
   gl_ap_module_posted: string;
+  gl_payments_module_posted: string;
   gl_manual_or_other: string;
   gl_control_balance: string;
   variance: string;
@@ -461,4 +463,5 @@ export interface SupplierOutstandingRead {
   posted_debit_notes_total: string;
   amount_paid: string;
   outstanding_balance: string;
+  available_supplier_advance: string;
 }

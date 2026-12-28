@@ -134,8 +134,10 @@ describe("Payments 3D-3a OpenAPI <-> TypeScript AST contract", () => {
       expect(doc.paths[apiPath]).toBeDefined();
       expect(doc.paths[apiPath]?.[method]).toBeDefined();
     }
-    // Verify supplier payment writes remain absent in 3D-3a
-    expect(Object.keys(doc.paths).some((p) => p.includes("supplier-payments"))).toBe(false);
+    // Phase 3D-3b introduces supplier-payments backend endpoints; 3D-3c/3D-3d remain absent.
+    const spPaths = Object.keys(doc.paths).filter((p) => p.includes("supplier-payments"));
+    expect(spPaths.length).toBeGreaterThanOrEqual(10);
+    expect(Object.keys(doc.paths).some((p) => p.includes("bank-reconciliation"))).toBe(false);
   });
 
   const schemaPairs: Array<[string, string]> = [

@@ -18812,6 +18812,1028 @@
           }
         }
       }
+    },
+    "/api/v1/finance/supplier-payments/settings": {
+      "get": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Get Supplier Payments Settings",
+        "operationId": "route_get_supplier_payments_settings_api_v1_finance_supplier_payments_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentsSettingsRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/activate": {
+      "post": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Activate Supplier Payments",
+        "operationId": "route_activate_supplier_payments_api_v1_finance_supplier_payments_activate_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentsActivateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentsSettingsRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments": {
+      "get": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route List Supplier Payments",
+        "operationId": "route_list_supplier_payments_api_v1_finance_supplier_payments_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentListRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Create Supplier Payment",
+        "operationId": "route_create_supplier_payment_api_v1_finance_supplier_payments_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/export": {
+      "get": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Export Supplier Payments Csv",
+        "operationId": "route_export_supplier_payments_csv_api_v1_finance_supplier_payments_export_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/{payment_id}": {
+      "get": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Get Supplier Payment",
+        "operationId": "route_get_supplier_payment_api_v1_finance_supplier_payments__payment_id__get",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Payment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Update Supplier Payment",
+        "operationId": "route_update_supplier_payment_api_v1_finance_supplier_payments__payment_id__patch",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Payment Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/{payment_id}/submit": {
+      "post": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Submit Supplier Payment",
+        "operationId": "route_submit_supplier_payment_api_v1_finance_supplier_payments__payment_id__submit_post",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Payment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentVersionActionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/{payment_id}/reject": {
+      "post": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Reject Supplier Payment",
+        "operationId": "route_reject_supplier_payment_api_v1_finance_supplier_payments__payment_id__reject_post",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Payment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentRejectRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/{payment_id}/cancel": {
+      "post": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Cancel Supplier Payment",
+        "operationId": "route_cancel_supplier_payment_api_v1_finance_supplier_payments__payment_id__cancel_post",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Payment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentVersionActionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/{payment_id}/post": {
+      "post": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Post Supplier Payment",
+        "operationId": "route_post_supplier_payment_api_v1_finance_supplier_payments__payment_id__post_post",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Payment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentPostRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/{payment_id}/allocations": {
+      "post": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Allocate Supplier Payment",
+        "operationId": "route_allocate_supplier_payment_api_v1_finance_supplier_payments__payment_id__allocations_post",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Payment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentAllocateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/{payment_id}/allocations/{allocation_id}/unapply": {
+      "post": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Unapply Supplier Payment Allocation",
+        "operationId": "route_unapply_supplier_payment_allocation_api_v1_finance_supplier_payments__payment_id__allocations__allocation_id__unapply_post",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Payment Id"
+            }
+          },
+          {
+            "name": "allocation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Allocation Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentUnapplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/supplier-payments/{payment_id}/reverse": {
+      "post": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Reverse Supplier Payment",
+        "operationId": "route_reverse_supplier_payment_api_v1_finance_supplier_payments__payment_id__reverse_post",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Payment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierPaymentReverseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierPaymentDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/open-items/ap": {
+      "get": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Get Ap Open Items",
+        "operationId": "route_get_ap_open_items_api_v1_finance_open_items_ap_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "include_settled",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Settled"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApOpenItemListRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reconciliation/supplier-advances": {
+      "get": {
+        "tags": [
+          "Finance Payments & Receipts"
+        ],
+        "summary": "Route Get Supplier Advances Reconciliation",
+        "operationId": "route_get_supplier_advances_reconciliation_api_v1_finance_reconciliation_supplier_advances_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierAdvancesReconciliationRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -21309,6 +22331,11 @@
             "type": "string",
             "title": "Debit Notes Total"
           },
+          "net_applied_payments": {
+            "type": "string",
+            "title": "Net Applied Payments",
+            "default": "0.00"
+          },
           "subledger_balance": {
             "type": "string",
             "title": "Subledger Balance"
@@ -21316,6 +22343,11 @@
           "gl_ap_module_posted": {
             "type": "string",
             "title": "Gl Ap Module Posted"
+          },
+          "gl_payments_module_posted": {
+            "type": "string",
+            "title": "Gl Payments Module Posted",
+            "default": "0.00"
           },
           "gl_manual_or_other": {
             "type": "string",
@@ -22512,6 +23544,124 @@
           "expected_version"
         ],
         "title": "ApNoteUpdate"
+      },
+      "ApOpenItemListRead": {
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ApOpenItemRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of_date",
+          "items",
+          "total"
+        ],
+        "title": "ApOpenItemListRead"
+      },
+      "ApOpenItemRead": {
+        "properties": {
+          "bill_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Bill Id"
+          },
+          "bill_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bill Number"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "supplier_invoice_number": {
+            "type": "string",
+            "title": "Supplier Invoice Number"
+          },
+          "posting_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Posting Date"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "gross_total": {
+            "type": "string",
+            "title": "Gross Total"
+          },
+          "credit_notes_total": {
+            "type": "string",
+            "title": "Credit Notes Total"
+          },
+          "debit_notes_total": {
+            "type": "string",
+            "title": "Debit Notes Total"
+          },
+          "net_applied_payments": {
+            "type": "string",
+            "title": "Net Applied Payments"
+          },
+          "outstanding_amount": {
+            "type": "string",
+            "title": "Outstanding Amount"
+          },
+          "settlement_version": {
+            "type": "integer",
+            "title": "Settlement Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bill_id",
+          "bill_number",
+          "supplier_id",
+          "supplier_invoice_number",
+          "posting_date",
+          "due_date",
+          "currency",
+          "gross_total",
+          "credit_notes_total",
+          "debit_notes_total",
+          "net_applied_payments",
+          "outstanding_amount",
+          "settlement_version"
+        ],
+        "title": "ApOpenItemRead"
       },
       "ApPostRequest": {
         "properties": {
@@ -43125,6 +44275,76 @@
         "title": "StockTransferUpdate",
         "description": "Update a draft stock transfer."
       },
+      "SupplierAdvancesReconciliationRead": {
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "advance_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Advance Account Id"
+          },
+          "advance_account_code": {
+            "type": "string",
+            "title": "Advance Account Code"
+          },
+          "gross_effective_payments": {
+            "type": "string",
+            "title": "Gross Effective Payments"
+          },
+          "net_applied_allocations": {
+            "type": "string",
+            "title": "Net Applied Allocations"
+          },
+          "subledger_advance_balance": {
+            "type": "string",
+            "title": "Subledger Advance Balance"
+          },
+          "gl_payments_module_posted": {
+            "type": "string",
+            "title": "Gl Payments Module Posted"
+          },
+          "gl_manual_or_other": {
+            "type": "string",
+            "title": "Gl Manual Or Other"
+          },
+          "gl_advance_balance": {
+            "type": "string",
+            "title": "Gl Advance Balance"
+          },
+          "variance": {
+            "type": "string",
+            "title": "Variance"
+          },
+          "is_reconciled": {
+            "type": "boolean",
+            "title": "Is Reconciled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of_date",
+          "currency",
+          "advance_account_id",
+          "advance_account_code",
+          "gross_effective_payments",
+          "net_applied_allocations",
+          "subledger_advance_balance",
+          "gl_payments_module_posted",
+          "gl_manual_or_other",
+          "gl_advance_balance",
+          "variance",
+          "is_reconciled"
+        ],
+        "title": "SupplierAdvancesReconciliationRead"
+      },
       "SupplierCreate": {
         "properties": {
           "code": {
@@ -43379,6 +44599,11 @@
           "outstanding_balance": {
             "type": "string",
             "title": "Outstanding Balance"
+          },
+          "available_supplier_advance": {
+            "type": "string",
+            "title": "Available Supplier Advance",
+            "default": "0.00"
           }
         },
         "type": "object",
@@ -43394,6 +44619,1337 @@
         ],
         "title": "SupplierOutstandingRead",
         "description": "Buyer-perspective supplier outstanding balance (`amount_paid=0.00` until 3D-3)."
+      },
+      "SupplierPaymentAllocateRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          },
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/SupplierPaymentAllocationInput"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Allocations"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "effective_date",
+          "allocations"
+        ],
+        "title": "SupplierPaymentAllocateRequest"
+      },
+      "SupplierPaymentAllocationInput": {
+        "properties": {
+          "bill_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Bill Id"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "expected_settlement_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Settlement Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bill_id",
+          "amount"
+        ],
+        "title": "SupplierPaymentAllocationInput"
+      },
+      "SupplierPaymentAllocationRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Payment Id"
+          },
+          "allocation_kind": {
+            "type": "string",
+            "title": "Allocation Kind"
+          },
+          "bill_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Bill Id"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "original_allocation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Allocation Id"
+          },
+          "is_unapplied": {
+            "type": "boolean",
+            "title": "Is Unapplied"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          },
+          "journal_entry_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Journal Entry Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event_id",
+          "payment_id",
+          "allocation_kind",
+          "bill_id",
+          "amount",
+          "original_allocation_id",
+          "is_unapplied",
+          "effective_date",
+          "journal_entry_id",
+          "created_at"
+        ],
+        "title": "SupplierPaymentAllocationRead"
+      },
+      "SupplierPaymentCreateRequest": {
+        "properties": {
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "payment_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Payment Account Id"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "bank_transfer",
+              "upi",
+              "card",
+              "cheque"
+            ],
+            "title": "Method"
+          },
+          "gross_amount": {
+            "type": "string",
+            "title": "Gross Amount"
+          },
+          "raw_reference": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Reference"
+          },
+          "canonical_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Transaction Id"
+          },
+          "cash_voucher_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Voucher No"
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
+          "initial_allocations": {
+            "items": {
+              "$ref": "#/components/schemas/SupplierPaymentAllocationInput"
+            },
+            "type": "array",
+            "title": "Initial Allocations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "payment_account_id",
+          "effective_date",
+          "method",
+          "gross_amount"
+        ],
+        "title": "SupplierPaymentCreateRequest"
+      },
+      "SupplierPaymentDetailRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "direction": {
+            "type": "string",
+            "title": "Direction"
+          },
+          "payment_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Number"
+          },
+          "fy_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fy Code"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "payment_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Payment Account Id"
+          },
+          "advance_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Advance Account Id"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "gross_amount": {
+            "type": "string",
+            "title": "Gross Amount"
+          },
+          "allocated_amount": {
+            "type": "string",
+            "title": "Allocated Amount"
+          },
+          "available_advance": {
+            "type": "string",
+            "title": "Available Advance"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "raw_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Reference"
+          },
+          "canonical_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Transaction Id"
+          },
+          "cash_voucher_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Voucher No"
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "reversed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "maker_membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Maker Membership Id"
+          },
+          "last_editor_membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Last Editor Membership Id"
+          },
+          "submitted_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By Membership Id"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "rejection_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Reason"
+          },
+          "posted_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted By Membership Id"
+          },
+          "reversed_by_membership_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed By Membership Id"
+          },
+          "reversal_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Date"
+          },
+          "reversal_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversal Reason"
+          },
+          "bank_movement_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Movement Id"
+          },
+          "pending_initial_allocations": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Pending Initial Allocations"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/SupplierPaymentEventRead"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/SupplierPaymentAllocationRead"
+            },
+            "type": "array",
+            "title": "Allocations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "direction",
+          "payment_number",
+          "fy_code",
+          "supplier_id",
+          "payment_account_id",
+          "advance_account_id",
+          "currency",
+          "gross_amount",
+          "allocated_amount",
+          "available_advance",
+          "effective_date",
+          "method",
+          "raw_reference",
+          "canonical_transaction_id",
+          "cash_voucher_no",
+          "evidence_ref",
+          "memo",
+          "status",
+          "version",
+          "posted_at",
+          "reversed_at",
+          "created_at",
+          "updated_at",
+          "maker_membership_id",
+          "last_editor_membership_id",
+          "submitted_by_membership_id",
+          "submitted_at",
+          "rejection_reason",
+          "posted_by_membership_id",
+          "reversed_by_membership_id",
+          "reversal_date",
+          "reversal_reason",
+          "bank_movement_id",
+          "pending_initial_allocations",
+          "events",
+          "allocations"
+        ],
+        "title": "SupplierPaymentDetailRead"
+      },
+      "SupplierPaymentEventRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "event_kind": {
+            "type": "string",
+            "title": "Event Kind"
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Batch Id"
+          },
+          "batch_ordinal": {
+            "type": "integer",
+            "title": "Batch Ordinal"
+          },
+          "payment_sequence": {
+            "type": "integer",
+            "title": "Payment Sequence"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          },
+          "advance_delta": {
+            "type": "string",
+            "title": "Advance Delta"
+          },
+          "journal_entry_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Journal Entry Id"
+          },
+          "original_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Event Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "actor_membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Membership Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event_kind",
+          "batch_id",
+          "batch_ordinal",
+          "payment_sequence",
+          "effective_date",
+          "advance_delta",
+          "journal_entry_id",
+          "original_event_id",
+          "reason",
+          "actor_membership_id",
+          "created_at"
+        ],
+        "title": "SupplierPaymentEventRead"
+      },
+      "SupplierPaymentListRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SupplierPaymentRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "SupplierPaymentListRead"
+      },
+      "SupplierPaymentPostRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "confirm_unallocated_advance": {
+            "type": "boolean",
+            "title": "Confirm Unallocated Advance",
+            "default": false
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "SupplierPaymentPostRequest"
+      },
+      "SupplierPaymentRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "direction": {
+            "type": "string",
+            "title": "Direction"
+          },
+          "payment_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Number"
+          },
+          "fy_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fy Code"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "payment_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Payment Account Id"
+          },
+          "advance_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Advance Account Id"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "gross_amount": {
+            "type": "string",
+            "title": "Gross Amount"
+          },
+          "allocated_amount": {
+            "type": "string",
+            "title": "Allocated Amount"
+          },
+          "available_advance": {
+            "type": "string",
+            "title": "Available Advance"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "raw_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Reference"
+          },
+          "canonical_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Transaction Id"
+          },
+          "cash_voucher_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Voucher No"
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "reversed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "direction",
+          "payment_number",
+          "fy_code",
+          "supplier_id",
+          "payment_account_id",
+          "advance_account_id",
+          "currency",
+          "gross_amount",
+          "allocated_amount",
+          "available_advance",
+          "effective_date",
+          "method",
+          "raw_reference",
+          "canonical_transaction_id",
+          "cash_voucher_no",
+          "evidence_ref",
+          "memo",
+          "status",
+          "version",
+          "posted_at",
+          "reversed_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SupplierPaymentRead"
+      },
+      "SupplierPaymentRejectRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "title": "SupplierPaymentRejectRequest"
+      },
+      "SupplierPaymentReverseRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason"
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "effective_date",
+          "reason"
+        ],
+        "title": "SupplierPaymentReverseRequest"
+      },
+      "SupplierPaymentUnapplyRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason"
+          },
+          "expected_settlement_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Settlement Version"
+          },
+          "closed_period_override_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Period Override Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "effective_date",
+          "reason"
+        ],
+        "title": "SupplierPaymentUnapplyRequest",
+        "description": "Strictly full-only unapplication; forbids `amount` or `partial` fields."
+      },
+      "SupplierPaymentUpdateRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "payment_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Account Id"
+          },
+          "effective_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Date"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "bank_transfer",
+                  "upi",
+                  "card",
+                  "cheque"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "gross_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Amount"
+          },
+          "raw_reference": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Reference"
+          },
+          "canonical_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Transaction Id"
+          },
+          "cash_voucher_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Voucher No"
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
+          "initial_allocations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SupplierPaymentAllocationInput"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Allocations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "SupplierPaymentUpdateRequest"
+      },
+      "SupplierPaymentVersionActionRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "SupplierPaymentVersionActionRequest"
+      },
+      "SupplierPaymentsActivateRequest": {
+        "properties": {
+          "default_advance_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Advance Account Id"
+          },
+          "allow_self_post": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Self Post"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SupplierPaymentsActivateRequest"
+      },
+      "SupplierPaymentsSettingsRead": {
+        "properties": {
+          "supplier_payments_enabled": {
+            "type": "boolean",
+            "title": "Supplier Payments Enabled"
+          },
+          "supplier_payments_activated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Payments Activated At"
+          },
+          "supplier_payments_default_advance_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Payments Default Advance Account Id"
+          },
+          "supplier_payments_allow_self_post": {
+            "type": "boolean",
+            "title": "Supplier Payments Allow Self Post"
+          },
+          "functional_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Functional Currency"
+          },
+          "receipts_enabled": {
+            "type": "boolean",
+            "title": "Receipts Enabled",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "supplier_payments_enabled",
+          "supplier_payments_activated_at",
+          "supplier_payments_default_advance_account_id",
+          "supplier_payments_allow_self_post",
+          "functional_currency"
+        ],
+        "title": "SupplierPaymentsSettingsRead"
       },
       "SupplierRead": {
         "properties": {
