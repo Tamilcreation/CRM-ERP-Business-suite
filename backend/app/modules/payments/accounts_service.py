@@ -13,7 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.core.idempotency import begin_idempotency, complete_idempotency
-from app.modules.ar.common import LIABILITY_TYPES, require_idempotency_key, resolve_system_account
+from app.modules.ap.models import ApBill
+from app.modules.ar.common import (
+    ASSET_TYPES,
+    LIABILITY_TYPES,
+    require_idempotency_key,
+    resolve_system_account,
+)
 from app.modules.ar.models import ArInvoice
 from app.modules.ar.money import ZERO, round2
 from app.modules.audit.service import record_audit_event
@@ -38,7 +44,18 @@ from app.modules.payments.schemas import (
     PaymentAccountUpdateRequest,
     ReceiptsActivateRequest,
     ReceiptsSettingsRead,
+    SupplierPaymentsActivateRequest,
+    SupplierPaymentsSettingsRead,
 )
+
+
+def _require_any_perm(principal: TenantPrincipalContext, codes: tuple[str, ...]) -> None:
+    if not any(code in principal.permissions for code in codes):
+        raise AppError(
+            f"Missing required permission (one of): {', '.join(codes)}",
+            code="forbidden",
+            status_code=403,
+        )
 
 
 def _require_perm(principal: TenantPrincipalContext, code: str) -> None:
@@ -61,7 +78,7 @@ async def get_receipts_settings(
         receipts_default_advance_account_id=row.receipts_default_advance_account_id,
         receipts_allow_self_post=row.receipts_allow_self_post,
         functional_currency=row.gl_functional_currency,
-        supplier_payments_enabled=False,
+        supplier_payments_enabled=row.supplier_payments_enabled,
     )
 
 
@@ -103,7 +120,10 @@ async def create_payment_account(
         payload=payload.model_dump(mode="json"),
     )
     if replay is not None:
-        _require_perm(principal, "finance:receipts:manage_settings")
+        _require_any_perm(
+            principal,
+            ("finance:receipts:manage_settings", "finance:supplier_payments:manage_settings"),
+        )
         return PaymentAccountRead.model_validate(replay.body)
 
     settings_row = await lock_org_settings_for_share(session, tenant_id=tenant_id)
@@ -477,7 +497,7 @@ async def activate_receipts(
         receipts_default_advance_account_id=settings_row.receipts_default_advance_account_id,
         receipts_allow_self_post=settings_row.receipts_allow_self_post,
         functional_currency=settings_row.gl_functional_currency,
-        supplier_payments_enabled=False,
+        supplier_payments_enabled=settings_row.supplier_payments_enabled,
     )
     await record_audit_event(
         session,
@@ -491,6 +511,222 @@ async def activate_receipts(
             "advance_account_id": str(adv_acct.id),
             "advance_account_code": adv_acct.code,
             "allow_self_post": settings_row.receipts_allow_self_post,
+        },
+        request=request,
+    )
+    await complete_idempotency(
+        session,
+        idempotency_id=idem_id,
+        response_status=200,
+        response_body=result.model_dump(mode="json"),
+    )
+    await session.commit()
+    return result
+
+
+async def get_supplier_payments_settings(
+    session: AsyncSession, *, principal: TenantPrincipalContext
+) -> SupplierPaymentsSettingsRead:
+    tenant_id = principal.active_organization_id
+    row = await lock_org_settings_for_share(session, tenant_id=tenant_id)
+    return SupplierPaymentsSettingsRead(
+        supplier_payments_enabled=row.supplier_payments_enabled,
+        supplier_payments_activated_at=row.supplier_payments_activated_at,
+        supplier_payments_default_advance_account_id=(
+            row.supplier_payments_default_advance_account_id
+        ),
+        supplier_payments_allow_self_post=row.supplier_payments_allow_self_post,
+        functional_currency=row.gl_functional_currency,
+        receipts_enabled=row.receipts_enabled,
+    )
+
+
+async def activate_supplier_payments(
+    session: AsyncSession,
+    *,
+    principal: TenantPrincipalContext,
+    payload: SupplierPaymentsActivateRequest,
+    idempotency_key: str | None,
+    request: Request | None = None,
+) -> SupplierPaymentsSettingsRead:
+    """One-way opt-in activation of Supplier Payments (3D-3b) with strict preflight guards."""
+    tenant_id = principal.active_organization_id
+    raw_key = require_idempotency_key(idempotency_key)
+    idem_id, replay = await begin_idempotency(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=principal.user_id,
+        scope="payments.supplier_payments.activate",
+        raw_key=raw_key,
+        payload=payload.model_dump(mode="json"),
+    )
+    if replay is not None:
+        _require_perm(principal, "finance:supplier_payments:manage_settings")
+        return SupplierPaymentsSettingsRead.model_validate(replay.body)
+
+    settings_stmt = select(OrganizationSetting).where(OrganizationSetting.tenant_id == tenant_id)
+    if session.get_bind().dialect.name == "postgresql":
+        settings_stmt = settings_stmt.with_for_update()
+    settings_row = (await session.execute(settings_stmt)).scalar_one()
+
+    if settings_row.supplier_payments_enabled:
+        raise ConflictError("Supplier payments are already enabled for this organization.")
+    if settings_row.gl_initialized_at is None or not settings_row.gl_functional_currency:
+        raise ConflictError("Finance GL must be initialized before activating supplier payments.")
+
+    # Resolve & validate dedicated asset advance leaf (`1410 supplier_advances`)
+    if payload.default_advance_account_id is not None:
+        adv_acct = await session.scalar(
+            select(FinAccount).where(
+                FinAccount.tenant_id == tenant_id,
+                FinAccount.id == payload.default_advance_account_id,
+                FinAccount.deleted_at.is_(None),
+            )
+        )
+        if (
+            adv_acct is None
+            or not adv_acct.is_active
+            or adv_acct.is_group
+            or adv_acct.is_contra
+            or adv_acct.account_type != "asset"
+            or adv_acct.account_subtype
+            in (
+                "accounts_receivable",
+                "inventory",
+                "inventory_in_transit",
+                "input_cgst",
+                "input_sgst",
+                "input_igst",
+                "cash",
+                "bank",
+            )
+        ):
+            raise AppError(
+                "Advance account must be an active asset leaf dedicated to supplier advances.",
+                code="invalid_account_mapping",
+                status_code=422,
+            )
+    else:
+        adv_acct = await resolve_system_account(
+            session,
+            tenant_id=tenant_id,
+            settings_row=settings_row,
+            subtype="supplier_advances",
+            expected_types=ASSET_TYPES,
+            require_contra=False,
+        )
+
+    if adv_acct.currency and adv_acct.currency != settings_row.gl_functional_currency:
+        raise AppError(
+            "Supplier advance account currency must match organization functional currency.",
+            code="currency_mismatch_functional_gl",
+            status_code=422,
+        )
+
+    # Require at least one active mapped cash/bank payment account in functional currency
+    active_pay_accts = int(
+        (
+            await session.scalar(
+                select(func.count(FinPaymentAccount.id)).where(
+                    FinPaymentAccount.tenant_id == tenant_id,
+                    FinPaymentAccount.is_active.is_(True),
+                    FinPaymentAccount.currency == settings_row.gl_functional_currency,
+                )
+            )
+        )
+        or 0
+    )
+    if active_pay_accts == 0:
+        raise AppError(
+            "Map at least one active cash or bank payment account before activating "
+            "supplier payments.",
+            code="payment_account_required",
+            status_code=409,
+        )
+
+    # Preflight: block activation if legacy nonzero `ap_bills.amount_paid` exists
+    legacy_paid_cnt = int(
+        (
+            await session.scalar(
+                select(func.count(ApBill.id)).where(
+                    ApBill.tenant_id == tenant_id,
+                    ApBill.deleted_at.is_(None),
+                    ApBill.amount_paid > ZERO,
+                )
+            )
+        )
+        or 0
+    )
+    if legacy_paid_cnt > 0:
+        raise AppError(
+            "Cannot activate supplier payments while legacy nonzero ap_bills.amount_paid "
+            "rows exist.",
+            code="legacy_nonzero_amount_paid",
+            status_code=409,
+        )
+
+    # Preflight: block activation if unexplained existing GL balance sits on `1410` (Dr - Cr)
+    adv_gl_row = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(FinJournalLine.debit_amount), ZERO),
+                func.coalesce(func.sum(FinJournalLine.credit_amount), ZERO),
+            )
+            .join(
+                FinJournalEntry,
+                and_(
+                    FinJournalEntry.tenant_id == FinJournalLine.tenant_id,
+                    FinJournalEntry.id == FinJournalLine.journal_entry_id,
+                ),
+            )
+            .where(
+                FinJournalLine.tenant_id == tenant_id,
+                FinJournalLine.account_id == adv_acct.id,
+                FinJournalEntry.deleted_at.is_(None),
+                FinJournalEntry.status.in_(
+                    [JournalEntryStatus.POSTED.value, JournalEntryStatus.REVERSED.value]
+                ),
+            )
+        )
+    ).one()
+    existing_adv_bal = round2(Decimal(adv_gl_row[0] or ZERO) - Decimal(adv_gl_row[1] or ZERO))
+    if existing_adv_bal != ZERO:
+        raise AppError(
+            f"Supplier advance account '{adv_acct.code}' already carries a GL balance of "
+            f"{existing_adv_bal}. Investigate before activating supplier payments.",
+            code="existing_advance_gl_balance",
+            status_code=409,
+        )
+
+    settings_row.supplier_payments_enabled = True
+    settings_row.supplier_payments_activated_at = datetime.now(UTC)
+    settings_row.supplier_payments_default_advance_account_id = adv_acct.id
+    if payload.allow_self_post is not None:
+        settings_row.supplier_payments_allow_self_post = payload.allow_self_post
+    await session.flush()
+
+    result = SupplierPaymentsSettingsRead(
+        supplier_payments_enabled=settings_row.supplier_payments_enabled,
+        supplier_payments_activated_at=settings_row.supplier_payments_activated_at,
+        supplier_payments_default_advance_account_id=(
+            settings_row.supplier_payments_default_advance_account_id
+        ),
+        supplier_payments_allow_self_post=settings_row.supplier_payments_allow_self_post,
+        functional_currency=settings_row.gl_functional_currency,
+        receipts_enabled=settings_row.receipts_enabled,
+    )
+    await record_audit_event(
+        session,
+        tenant_id=tenant_id,
+        action="finance.supplier_payments.activated",
+        resource_type="organization_settings",
+        resource_id=tenant_id,
+        actor_user_id=principal.user_id,
+        actor_membership_id=principal.membership_id,
+        metadata={
+            "advance_account_id": str(adv_acct.id),
+            "advance_account_code": adv_acct.code,
+            "allow_self_post": settings_row.supplier_payments_allow_self_post,
         },
         request=request,
     )

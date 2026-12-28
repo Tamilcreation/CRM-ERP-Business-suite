@@ -14,6 +14,13 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError, ConflictError
+from app.modules.ap.models import (
+    ApBill,
+    ApBillStatus,
+    ApCreditDebitNote,
+    ApNoteStatus,
+    ApNoteType,
+)
 from app.modules.ar.common import ASSET_TYPES, LIABILITY_TYPES, resolve_system_account
 from app.modules.ar.models import ArCreditDebitNote, ArInvoice, InvoiceStatus, NoteType
 from app.modules.ar.money import ZERO, round2
@@ -110,6 +117,70 @@ def require_receipts_enabled(settings_row: OrganizationSetting) -> str:
             status_code=409,
         )
     return settings_row.gl_functional_currency
+
+
+def require_supplier_payments_enabled(settings_row: OrganizationSetting) -> str:
+    """Verify GL initialized and independent `supplier_payments_enabled` gate is active."""
+    if settings_row.gl_initialized_at is None or not settings_row.gl_functional_currency:
+        raise ConflictError(
+            "Finance GL must be initialized before recording supplier payments.",
+        )
+    if not settings_row.supplier_payments_enabled:
+        raise AppError(
+            "Supplier payments are not enabled for this organization.",
+            code="supplier_payments_not_enabled",
+            status_code=409,
+        )
+    return settings_row.gl_functional_currency
+
+
+async def resolve_supplier_advance_account(
+    session: AsyncSession, *, tenant_id: UUID, settings_row: OrganizationSetting
+) -> FinAccount:
+    """Resolve active postable asset leaf for `1410 supplier_advances`."""
+    if settings_row.supplier_payments_default_advance_account_id is not None:
+        acct = await session.scalar(
+            select(FinAccount).where(
+                FinAccount.tenant_id == tenant_id,
+                FinAccount.id == settings_row.supplier_payments_default_advance_account_id,
+                FinAccount.deleted_at.is_(None),
+            )
+        )
+        if (
+            acct is None
+            or not acct.is_active
+            or acct.is_group
+            or acct.is_contra
+            or acct.account_type != "asset"
+        ):
+            raise AppError(
+                "Configured supplier advance account is missing, inactive, "
+                "or not an asset leaf.",
+                code="invalid_account_mapping",
+                status_code=409,
+            )
+        return acct
+    return await resolve_system_account(
+        session,
+        tenant_id=tenant_id,
+        settings_row=settings_row,
+        subtype="supplier_advances",
+        expected_types=ASSET_TYPES,
+        require_contra=False,
+    )
+
+
+async def resolve_ap_control_account(
+    session: AsyncSession, *, tenant_id: UUID, settings_row: OrganizationSetting
+) -> FinAccount:
+    return await resolve_system_account(
+        session,
+        tenant_id=tenant_id,
+        settings_row=settings_row,
+        subtype="accounts_payable",
+        expected_types=LIABILITY_TYPES,
+        require_contra=False,
+    )
 
 
 async def resolve_customer_advance_account(
@@ -466,3 +537,189 @@ async def get_max_invoice_settlement_date(
 
 def format_decimal(value: Decimal) -> str:
     return fmt2(value)
+
+
+async def bump_bill_settlement_version(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    bill_id: UUID,
+    expected_version: int | None = None,
+) -> int:
+    """Verify optional expected settlement version and increment atomically for AP bill."""
+    stmt = select(FinDocumentSettlementVersion).where(
+        FinDocumentSettlementVersion.tenant_id == tenant_id,
+        FinDocumentSettlementVersion.bill_id == bill_id,
+    )
+    if session.get_bind().dialect.name == "postgresql":
+        stmt = stmt.with_for_update()
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    current = row.settlement_version if row is not None else 0
+    if expected_version is not None and current != expected_version:
+        raise ConflictError(
+            f"Bill settlement state changed (expected version {expected_version}, "
+            f"found {current}). Reload and retry."
+        )
+    if row is None:
+        row = FinDocumentSettlementVersion(
+            tenant_id=tenant_id,
+            target_kind="bill",
+            bill_id=bill_id,
+            settlement_version=1,
+        )
+        session.add(row)
+        await session.flush()
+        return 1
+    row.settlement_version = current + 1
+    await session.flush()
+    return row.settlement_version
+
+
+async def get_bill_settlement_versions_map(
+    session: AsyncSession, *, tenant_id: UUID, bill_ids: list[UUID]
+) -> dict[UUID, int]:
+    if not bill_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(
+                FinDocumentSettlementVersion.bill_id,
+                FinDocumentSettlementVersion.settlement_version,
+            ).where(
+                FinDocumentSettlementVersion.tenant_id == tenant_id,
+                FinDocumentSettlementVersion.bill_id.in_(bill_ids),
+            )
+        )
+    ).all()
+    return {bid: int(ver) for bid, ver in rows if bid is not None}
+
+
+async def get_net_applied_by_bill(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    bill_ids: list[UUID] | None = None,
+    as_of_date: date | None = None,
+) -> dict[UUID, Decimal]:
+    """Return dated net applied supplier payment amounts (`A - U`) per AP bill."""
+    if bill_ids is not None and not bill_ids:
+        return {}
+    signed = case(
+        (
+            FinPaymentAllocation.allocation_kind == AllocationKind.APPLY.value,
+            FinPaymentAllocation.amount,
+        ),
+        else_=-FinPaymentAllocation.amount,
+    )
+    stmt = (
+        select(
+            FinPaymentAllocation.bill_id,
+            func.coalesce(func.sum(signed), ZERO),
+        )
+        .join(
+            FinPaymentEvent,
+            and_(
+                FinPaymentEvent.tenant_id == FinPaymentAllocation.tenant_id,
+                FinPaymentEvent.id == FinPaymentAllocation.event_id,
+            ),
+        )
+        .where(
+            FinPaymentAllocation.tenant_id == tenant_id,
+            FinPaymentAllocation.bill_id.is_not(None),
+        )
+        .group_by(FinPaymentAllocation.bill_id)
+    )
+    if bill_ids is not None:
+        stmt = stmt.where(FinPaymentAllocation.bill_id.in_(bill_ids))
+    if as_of_date is not None:
+        stmt = stmt.where(FinPaymentEvent.effective_date <= as_of_date)
+    rows = (await session.execute(stmt)).all()
+    return {bid: round2(Decimal(total or ZERO)) for bid, total in rows if bid is not None}
+
+
+async def get_bill_effective_totals(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    bill_id: UUID,
+    as_of_date: date,
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """Return `(credit_notes, debit_notes, net_applied, open_payable)` as of `D` (buyer B1).
+
+    Buyer perspective: AP Credit Note INCREASES payable; AP Debit Note DECREASES payable.
+    """
+    bill = await session.scalar(
+        select(ApBill).where(
+            ApBill.tenant_id == tenant_id,
+            ApBill.id == bill_id,
+            ApBill.deleted_at.is_(None),
+        )
+    )
+    if bill is None:
+        return ZERO, ZERO, ZERO, ZERO
+    note_base = (
+        ApCreditDebitNote.tenant_id == tenant_id,
+        ApCreditDebitNote.original_bill_id == bill_id,
+        ApCreditDebitNote.deleted_at.is_(None),
+        ApCreditDebitNote.posting_date <= as_of_date,
+        or_(
+            ApCreditDebitNote.status == ApNoteStatus.POSTED.value,
+            and_(
+                ApCreditDebitNote.status == ApNoteStatus.VOID.value,
+                ApCreditDebitNote.void_date > as_of_date,
+            ),
+        ),
+    )
+    cn = round2(
+        Decimal(
+            (
+                await session.scalar(
+                    select(func.coalesce(func.sum(ApCreditDebitNote.grand_total), ZERO)).where(
+                        *note_base, ApCreditDebitNote.note_type == ApNoteType.CREDIT_NOTE.value
+                    )
+                )
+            )
+            or ZERO
+        )
+    )
+    dn = round2(
+        Decimal(
+            (
+                await session.scalar(
+                    select(func.coalesce(func.sum(ApCreditDebitNote.grand_total), ZERO)).where(
+                        *note_base, ApCreditDebitNote.note_type == ApNoteType.DEBIT_NOTE.value
+                    )
+                )
+            )
+            or ZERO
+        )
+    )
+    applied_map = await get_net_applied_by_bill(
+        session, tenant_id=tenant_id, bill_ids=[bill_id], as_of_date=as_of_date
+    )
+    net_applied = applied_map.get(bill_id, ZERO)
+    open_bal = round2(Decimal(bill.grand_total) + cn - dn - net_applied)
+    if bill.status == ApBillStatus.VOID.value and bill.void_date is not None:
+        if bill.void_date <= as_of_date:
+            open_bal = ZERO
+    return cn, dn, net_applied, open_bal
+
+
+async def get_max_bill_settlement_date(
+    session: AsyncSession, *, tenant_id: UUID, bill_id: UUID
+) -> date | None:
+    val: date | None = await session.scalar(
+        select(func.max(FinPaymentEvent.effective_date))
+        .join(
+            FinPaymentAllocation,
+            and_(
+                FinPaymentAllocation.tenant_id == FinPaymentEvent.tenant_id,
+                FinPaymentAllocation.event_id == FinPaymentEvent.id,
+            ),
+        )
+        .where(
+            FinPaymentAllocation.tenant_id == tenant_id,
+            FinPaymentAllocation.bill_id == bill_id,
+        )
+    )
+    return val

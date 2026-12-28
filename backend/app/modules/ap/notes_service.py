@@ -15,7 +15,7 @@ RTS-after-billing settlement (B5):
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -1018,6 +1018,24 @@ async def post_ap_note(
     if totals["grand_total"] <= ZERO:
         raise ap_unprocessable("Posted AP note grand_total must be > 0.")
 
+    # Guard reducing AP Debit Note so it cannot consume already-paid capacity (B7/B8)
+    if note.note_type == ApNoteType.DEBIT_NOTE.value:
+        from app.modules.payments.common import get_bill_effective_totals
+
+        _, _, net_applied_at_date, open_at_date = await get_bill_effective_totals(
+            session, tenant_id=tenant_id, bill_id=orig_bill.id, as_of_date=note.posting_date
+        )
+        _, _, net_applied_all, open_all = await get_bill_effective_totals(
+            session, tenant_id=tenant_id, bill_id=orig_bill.id, as_of_date=date(9999, 12, 31)
+        )
+        if (net_applied_at_date > ZERO and open_at_date - totals["grand_total"] < ZERO) or (
+            net_applied_all > ZERO and open_all - totals["grand_total"] < ZERO
+        ):
+            raise ap_conflict(
+                "AP debit note exceeds remaining unpaid bill balance. Unapply payments first.",
+                code="debit_note_exceeds_unpaid_balance",
+            )
+
     fy, period = await resolve_fiscal_year_and_period(
         session, tenant_id=tenant_id, doc_date=note.posting_date, for_share=True
     )
@@ -1268,6 +1286,10 @@ async def post_ap_note(
     note.updated_by = principal.user_id
     await session.flush()
 
+    from app.modules.payments.common import bump_bill_settlement_version
+
+    await bump_bill_settlement_version(session, tenant_id=tenant_id, bill_id=orig_bill.id)
+
     detail = await _serialize_note_detail(session, tenant_id=tenant_id, note=note, lines=rebuilt)
     await record_audit_event(
         session,
@@ -1319,10 +1341,33 @@ async def void_ap_note(
     if replay is not None:
         return ApNoteDetailRead.model_validate(replay.body)
 
-    stmt = select(ApCreditDebitNote).where(
-        ApCreditDebitNote.tenant_id == tenant_id,
-        ApCreditDebitNote.id == note_id,
-        ApCreditDebitNote.deleted_at.is_(None),
+    # Parent-first lock order: pre-read original_bill_id and lock parent ApBill BEFORE note!
+    pre_orig_bill_id = await session.scalar(
+        select(ApCreditDebitNote.original_bill_id).where(
+            ApCreditDebitNote.tenant_id == tenant_id,
+            ApCreditDebitNote.id == note_id,
+            ApCreditDebitNote.deleted_at.is_(None),
+        )
+    )
+    if pre_orig_bill_id is None:
+        raise NotFoundError("AP note not found.")
+    bill_stmt = select(ApBill).where(
+        ApBill.tenant_id == tenant_id,
+        ApBill.id == pre_orig_bill_id,
+        ApBill.deleted_at.is_(None),
+    )
+    if session.get_bind().dialect.name == "postgresql":
+        bill_stmt = bill_stmt.with_for_update()
+    await session.execute(bill_stmt)
+
+    stmt = (
+        select(ApCreditDebitNote)
+        .where(
+            ApCreditDebitNote.tenant_id == tenant_id,
+            ApCreditDebitNote.id == note_id,
+            ApCreditDebitNote.deleted_at.is_(None),
+        )
+        .execution_options(populate_existing=True)
     )
     if session.get_bind().dialect.name == "postgresql":
         stmt = stmt.with_for_update()
@@ -1335,6 +1380,25 @@ async def void_ap_note(
         raise ConflictError("AP note was modified by another request. Reload and retry.")
     if payload.void_date < note.posting_date:
         raise ap_unprocessable("void_date cannot precede note posting_date.")
+
+    # Guard voiding increasing AP Credit Note when applied payments depend on its capacity
+    if note.note_type == ApNoteType.CREDIT_NOTE.value:
+        from app.modules.payments.common import get_bill_effective_totals
+
+        _, _, net_applied_at_date, open_at_date = await get_bill_effective_totals(
+            session, tenant_id=tenant_id, bill_id=pre_orig_bill_id, as_of_date=payload.void_date
+        )
+        _, _, net_applied_all, open_all = await get_bill_effective_totals(
+            session, tenant_id=tenant_id, bill_id=pre_orig_bill_id, as_of_date=date(9999, 12, 31)
+        )
+        if (net_applied_at_date > ZERO and open_at_date - note.grand_total < ZERO) or (
+            net_applied_all > ZERO and open_all - note.grand_total < ZERO
+        ):
+            raise ap_conflict(
+                "Cannot void AP credit note because applied payments depend on it. "
+                "Unapply payments first.",
+                code="note_void_exceeds_unpaid_balance",
+            )
 
     _fy, void_period = await resolve_fiscal_year_and_period(
         session, tenant_id=tenant_id, doc_date=payload.void_date, for_share=True
@@ -1380,6 +1444,10 @@ async def void_ap_note(
     note.updated_at = now
     note.updated_by = principal.user_id
     await session.flush()
+
+    from app.modules.payments.common import bump_bill_settlement_version
+
+    await bump_bill_settlement_version(session, tenant_id=tenant_id, bill_id=pre_orig_bill_id)
 
     detail = await _serialize_note_detail(session, tenant_id=tenant_id, note=note)
     await record_audit_event(

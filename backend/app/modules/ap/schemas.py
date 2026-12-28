@@ -341,8 +341,10 @@ class ApControlReconciliationRead(BaseSchema):
     bills_total: Decimal
     credit_notes_total: Decimal
     debit_notes_total: Decimal
+    net_applied_payments: Decimal = Decimal("0.00")
     subledger_balance: Decimal
     gl_ap_module_posted: Decimal
+    gl_payments_module_posted: Decimal = Decimal("0.00")
     gl_manual_or_other: Decimal
     gl_control_balance: Decimal
     variance: Decimal
@@ -382,6 +384,7 @@ class SupplierOutstandingRead(BaseSchema):
     posted_debit_notes_total: Decimal
     amount_paid: Decimal
     outstanding_balance: Decimal
+    available_supplier_advance: Decimal = Decimal("0.00")
 
 
 class ApBillLineMatchDetailRead(BaseSchema):

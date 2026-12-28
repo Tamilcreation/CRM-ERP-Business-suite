@@ -1,7 +1,4 @@
-"""FastAPI router for Phase 3D-3a Customer Receipts, Advances, and AR Allocations.
-
-Supplier payment writes remain disabled until Phase 3D-3b.
-"""
+"""FastAPI router for Phase 3D-3a Customer Receipts & Phase 3D-3b Supplier Payments."""
 
 from __future__ import annotations
 
@@ -15,12 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db_session
 from app.modules.authentication.dependencies import (
     TenantPrincipalContext,
+    require_any_permission,
     require_permission,
 )
 from app.modules.payments.accounts_service import (
     activate_receipts,
+    activate_supplier_payments,
     create_payment_account,
     get_receipts_settings,
+    get_supplier_payments_settings,
     list_payment_accounts,
     update_payment_account,
 )
@@ -39,11 +39,14 @@ from app.modules.payments.receipts_service import (
     update_receipt_draft,
 )
 from app.modules.payments.reconciliation_service import (
+    get_ap_open_items,
     get_ar_open_items,
     get_customer_advances_reconciliation,
     get_customer_outstanding,
+    get_supplier_advances_reconciliation,
 )
 from app.modules.payments.schemas import (
+    ApOpenItemListRead,
     ArOpenItemListRead,
     CustomerAdvancesReconciliationRead,
     CustomerOutstandingRead,
@@ -63,6 +66,33 @@ from app.modules.payments.schemas import (
     ReceiptUnapplyRequest,
     ReceiptUpdateRequest,
     ReceiptVersionActionRequest,
+    SupplierAdvancesReconciliationRead,
+    SupplierPaymentAllocateRequest,
+    SupplierPaymentCreateRequest,
+    SupplierPaymentDetailRead,
+    SupplierPaymentListRead,
+    SupplierPaymentPostRequest,
+    SupplierPaymentRejectRequest,
+    SupplierPaymentReverseRequest,
+    SupplierPaymentsActivateRequest,
+    SupplierPaymentsSettingsRead,
+    SupplierPaymentUnapplyRequest,
+    SupplierPaymentUpdateRequest,
+    SupplierPaymentVersionActionRequest,
+)
+from app.modules.payments.supplier_payments_service import (
+    allocate_supplier_payment,
+    cancel_supplier_payment,
+    create_supplier_payment_draft,
+    export_supplier_payments_csv,
+    get_supplier_payment_detail,
+    list_supplier_payments,
+    post_supplier_payment,
+    reject_supplier_payment,
+    reverse_supplier_payment,
+    submit_supplier_payment,
+    unapply_supplier_payment_allocation,
+    update_supplier_payment_draft,
 )
 
 router = APIRouter(prefix="/finance", tags=["Finance Payments & Receipts"])
@@ -103,7 +133,12 @@ async def route_activate_receipts(
 @router.get("/payment-accounts", response_model=PaymentAccountListRead)
 async def route_list_payment_accounts(
     principal: Annotated[
-        TenantPrincipalContext, Depends(require_permission("finance:receipts:read"))
+        TenantPrincipalContext,
+        Depends(
+            require_any_permission(
+                "finance:receipts:read", "finance:supplier_payments:read"
+            )
+        ),
     ],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     is_active: bool | None = Query(default=None),
@@ -120,7 +155,13 @@ async def route_create_payment_account(
     payload: PaymentAccountCreateRequest,
     request: Request,
     principal: Annotated[
-        TenantPrincipalContext, Depends(require_permission("finance:receipts:manage_settings"))
+        TenantPrincipalContext,
+        Depends(
+            require_any_permission(
+                "finance:receipts:manage_settings",
+                "finance:supplier_payments:manage_settings",
+            )
+        ),
     ],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
@@ -140,7 +181,13 @@ async def route_update_payment_account(
     payload: PaymentAccountUpdateRequest,
     request: Request,
     principal: Annotated[
-        TenantPrincipalContext, Depends(require_permission("finance:receipts:manage_settings"))
+        TenantPrincipalContext,
+        Depends(
+            require_any_permission(
+                "finance:receipts:manage_settings",
+                "finance:supplier_payments:manage_settings",
+            )
+        ),
     ],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> PaymentAccountRead:
@@ -464,6 +511,332 @@ async def route_get_customer_advances_reconciliation(
     as_of_date: date = Query(...),
 ) -> CustomerAdvancesReconciliationRead:
     return await get_customer_advances_reconciliation(
+        session,
+        principal=principal,
+        as_of_date=as_of_date,
+    )
+
+
+# --- Phase 3D-3b Supplier Payments Settings, Lifecycle & Reconciliation ---
+
+
+@router.get("/supplier-payments/settings", response_model=SupplierPaymentsSettingsRead)
+async def route_get_supplier_payments_settings(
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> SupplierPaymentsSettingsRead:
+    return await get_supplier_payments_settings(session, principal=principal)
+
+
+@router.post("/supplier-payments/activate", response_model=SupplierPaymentsSettingsRead)
+async def route_activate_supplier_payments(
+    payload: SupplierPaymentsActivateRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext,
+        Depends(require_permission("finance:supplier_payments:manage_settings")),
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> SupplierPaymentsSettingsRead:
+    return await activate_supplier_payments(
+        session,
+        principal=principal,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+
+
+@router.get("/supplier-payments", response_model=SupplierPaymentListRead)
+async def route_list_supplier_payments(
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    status_filter: str | None = Query(default=None, alias="status"),
+    supplier_id: UUID | None = Query(default=None),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> SupplierPaymentListRead:
+    return await list_supplier_payments(
+        session,
+        principal=principal,
+        status=status_filter,
+        supplier_id=supplier_id,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/supplier-payments/export")
+async def route_export_supplier_payments_csv(
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:export"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    status_filter: str | None = Query(default=None, alias="status"),
+    supplier_id: UUID | None = Query(default=None),
+    q: str | None = Query(default=None),
+) -> Response:
+    csv_body = await export_supplier_payments_csv(
+        session,
+        principal=principal,
+        status=status_filter,
+        supplier_id=supplier_id,
+        q=q,
+        request=request,
+    )
+    return Response(
+        content=csv_body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="supplier-payments.csv"'},
+    )
+
+
+@router.post(
+    "/supplier-payments",
+    response_model=SupplierPaymentDetailRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def route_create_supplier_payment(
+    payload: SupplierPaymentCreateRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:create"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> SupplierPaymentDetailRead:
+    return await create_supplier_payment_draft(
+        session,
+        principal=principal,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+
+
+@router.get("/supplier-payments/{payment_id}", response_model=SupplierPaymentDetailRead)
+async def route_get_supplier_payment(
+    payment_id: UUID,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> SupplierPaymentDetailRead:
+    return await get_supplier_payment_detail(session, principal=principal, payment_id=payment_id)
+
+
+@router.patch("/supplier-payments/{payment_id}", response_model=SupplierPaymentDetailRead)
+async def route_update_supplier_payment(
+    payment_id: UUID,
+    payload: SupplierPaymentUpdateRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:update"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> SupplierPaymentDetailRead:
+    return await update_supplier_payment_draft(
+        session,
+        principal=principal,
+        payment_id=payment_id,
+        payload=payload,
+        request=request,
+    )
+
+
+@router.post("/supplier-payments/{payment_id}/submit", response_model=SupplierPaymentDetailRead)
+async def route_submit_supplier_payment(
+    payment_id: UUID,
+    payload: SupplierPaymentVersionActionRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:submit"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> SupplierPaymentDetailRead:
+    return await submit_supplier_payment(
+        session,
+        principal=principal,
+        payment_id=payment_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+
+
+@router.post("/supplier-payments/{payment_id}/reject", response_model=SupplierPaymentDetailRead)
+async def route_reject_supplier_payment(
+    payment_id: UUID,
+    payload: SupplierPaymentRejectRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:post"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> SupplierPaymentDetailRead:
+    return await reject_supplier_payment(
+        session,
+        principal=principal,
+        payment_id=payment_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+
+
+@router.post("/supplier-payments/{payment_id}/cancel", response_model=SupplierPaymentDetailRead)
+async def route_cancel_supplier_payment(
+    payment_id: UUID,
+    payload: SupplierPaymentVersionActionRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:update"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> SupplierPaymentDetailRead:
+    return await cancel_supplier_payment(
+        session,
+        principal=principal,
+        payment_id=payment_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+
+
+@router.post("/supplier-payments/{payment_id}/post", response_model=SupplierPaymentDetailRead)
+async def route_post_supplier_payment(
+    payment_id: UUID,
+    payload: SupplierPaymentPostRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:post"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> SupplierPaymentDetailRead:
+    return await post_supplier_payment(
+        session,
+        principal=principal,
+        payment_id=payment_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+
+
+@router.post(
+    "/supplier-payments/{payment_id}/allocations", response_model=SupplierPaymentDetailRead
+)
+async def route_allocate_supplier_payment(
+    payment_id: UUID,
+    payload: SupplierPaymentAllocateRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:allocate"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> SupplierPaymentDetailRead:
+    return await allocate_supplier_payment(
+        session,
+        principal=principal,
+        payment_id=payment_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+
+
+@router.post(
+    "/supplier-payments/{payment_id}/allocations/{allocation_id}/unapply",
+    response_model=SupplierPaymentDetailRead,
+)
+async def route_unapply_supplier_payment_allocation(
+    payment_id: UUID,
+    allocation_id: UUID,
+    payload: SupplierPaymentUnapplyRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:unapply"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> SupplierPaymentDetailRead:
+    return await unapply_supplier_payment_allocation(
+        session,
+        principal=principal,
+        payment_id=payment_id,
+        allocation_id=allocation_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+
+
+@router.post("/supplier-payments/{payment_id}/reverse", response_model=SupplierPaymentDetailRead)
+async def route_reverse_supplier_payment(
+    payment_id: UUID,
+    payload: SupplierPaymentReverseRequest,
+    request: Request,
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:reverse"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> SupplierPaymentDetailRead:
+    return await reverse_supplier_payment(
+        session,
+        principal=principal,
+        payment_id=payment_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+        request=request,
+    )
+
+
+@router.get("/open-items/ap", response_model=ApOpenItemListRead)
+async def route_get_ap_open_items(
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:supplier_payments:read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    as_of_date: date = Query(...),
+    supplier_id: UUID | None = Query(default=None),
+    include_settled: bool = Query(default=False),
+) -> ApOpenItemListRead:
+    return await get_ap_open_items(
+        session,
+        principal=principal,
+        as_of_date=as_of_date,
+        supplier_id=supplier_id,
+        include_settled=include_settled,
+    )
+
+
+@router.get(
+    "/reconciliation/supplier-advances",
+    response_model=SupplierAdvancesReconciliationRead,
+)
+async def route_get_supplier_advances_reconciliation(
+    principal: Annotated[
+        TenantPrincipalContext, Depends(require_permission("finance:ap_reconciliation:read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    as_of_date: date = Query(...),
+) -> SupplierAdvancesReconciliationRead:
+    return await get_supplier_advances_reconciliation(
         session,
         principal=principal,
         as_of_date=as_of_date,

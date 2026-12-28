@@ -348,3 +348,255 @@ class CustomerAdvancesReconciliationRead(BaseModel):
     gl_advance_balance: str
     variance: str
     is_reconciled: bool
+
+
+# --- Phase 3D-3b Supplier Payments, Advances & AP Allocations ---
+
+
+class SupplierPaymentsSettingsRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    supplier_payments_enabled: bool
+    supplier_payments_activated_at: datetime | None
+    supplier_payments_default_advance_account_id: UUID | None
+    supplier_payments_allow_self_post: bool
+    functional_currency: str | None
+    receipts_enabled: bool = False
+
+
+class SupplierPaymentsActivateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    default_advance_account_id: UUID | None = None
+    allow_self_post: bool | None = None
+
+
+class SupplierPaymentAllocationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bill_id: UUID
+    amount: str
+    expected_settlement_version: int | None = Field(default=None, ge=0)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def _check_amount(cls, v: object) -> str:
+        if not isinstance(v, (str, Decimal)):
+            raise ValueError("amount must be a decimal string.")
+        return str(_validate_money_str(v))
+
+
+class SupplierPaymentCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    supplier_id: UUID
+    payment_account_id: UUID
+    effective_date: date
+    method: PaymentMethodLiteral
+    gross_amount: str
+    raw_reference: str | None = Field(default=None, max_length=120)
+    canonical_transaction_id: str | None = Field(default=None, max_length=120)
+    cash_voucher_no: str | None = Field(default=None, max_length=80)
+    evidence_ref: str | None = Field(default=None, max_length=240)
+    memo: str | None = Field(default=None, max_length=500)
+    initial_allocations: list[SupplierPaymentAllocationInput] = Field(default_factory=list)
+
+    @field_validator("gross_amount", mode="before")
+    @classmethod
+    def _check_gross(cls, v: object) -> str:
+        if not isinstance(v, (str, Decimal)):
+            raise ValueError("gross_amount must be a decimal string.")
+        return str(_validate_money_str(v))
+
+
+class SupplierPaymentUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+    payment_account_id: UUID | None = None
+    effective_date: date | None = None
+    method: PaymentMethodLiteral | None = None
+    gross_amount: str | None = None
+    raw_reference: str | None = Field(default=None, max_length=120)
+    canonical_transaction_id: str | None = Field(default=None, max_length=120)
+    cash_voucher_no: str | None = Field(default=None, max_length=80)
+    evidence_ref: str | None = Field(default=None, max_length=240)
+    memo: str | None = Field(default=None, max_length=500)
+    initial_allocations: list[SupplierPaymentAllocationInput] | None = None
+
+    @field_validator("gross_amount", mode="before")
+    @classmethod
+    def _check_gross(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        if not isinstance(v, (str, Decimal)):
+            raise ValueError("gross_amount must be a decimal string.")
+        return str(_validate_money_str(v))
+
+
+class SupplierPaymentVersionActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+
+
+class SupplierPaymentRejectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class SupplierPaymentPostRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+    confirm_unallocated_advance: bool = False
+    closed_period_override_reason: str | None = Field(default=None, max_length=500)
+
+
+class SupplierPaymentAllocateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+    effective_date: date
+    allocations: list[SupplierPaymentAllocationInput] = Field(min_length=1)
+    reason: str | None = Field(default=None, max_length=500)
+    closed_period_override_reason: str | None = Field(default=None, max_length=500)
+
+
+class SupplierPaymentUnapplyRequest(BaseModel):
+    """Strictly full-only unapplication; forbids `amount` or `partial` fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+    effective_date: date
+    reason: str = Field(min_length=3, max_length=500)
+    expected_settlement_version: int | None = Field(default=None, ge=0)
+    closed_period_override_reason: str | None = Field(default=None, max_length=500)
+
+
+class SupplierPaymentReverseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+    effective_date: date
+    reason: str = Field(min_length=3, max_length=500)
+    closed_period_override_reason: str | None = Field(default=None, max_length=500)
+
+
+class SupplierPaymentEventRead(BaseModel):
+    id: UUID
+    event_kind: str
+    batch_id: UUID
+    batch_ordinal: int
+    payment_sequence: int
+    effective_date: date
+    advance_delta: str
+    journal_entry_id: UUID
+    original_event_id: UUID | None
+    reason: str | None
+    actor_membership_id: UUID
+    created_at: datetime
+
+
+class SupplierPaymentAllocationRead(BaseModel):
+    id: UUID
+    event_id: UUID
+    payment_id: UUID
+    allocation_kind: str
+    bill_id: UUID
+    amount: str
+    original_allocation_id: UUID | None
+    is_unapplied: bool
+    effective_date: date
+    journal_entry_id: UUID
+    created_at: datetime
+
+
+class SupplierPaymentRead(BaseModel):
+    id: UUID
+    direction: str
+    payment_number: str | None
+    fy_code: str | None
+    supplier_id: UUID
+    payment_account_id: UUID
+    advance_account_id: UUID
+    currency: str
+    gross_amount: str
+    allocated_amount: str
+    available_advance: str
+    effective_date: date
+    method: str
+    raw_reference: str | None
+    canonical_transaction_id: str | None
+    cash_voucher_no: str | None
+    evidence_ref: str | None
+    memo: str | None
+    status: str
+    version: int
+    posted_at: datetime | None
+    reversed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class SupplierPaymentDetailRead(SupplierPaymentRead):
+    maker_membership_id: UUID
+    last_editor_membership_id: UUID
+    submitted_by_membership_id: UUID | None
+    submitted_at: datetime | None
+    rejection_reason: str | None
+    posted_by_membership_id: UUID | None
+    reversed_by_membership_id: UUID | None
+    reversal_date: date | None
+    reversal_reason: str | None
+    bank_movement_id: UUID | None
+    pending_initial_allocations: list[dict[str, str]]
+    events: list[SupplierPaymentEventRead]
+    allocations: list[SupplierPaymentAllocationRead]
+
+
+class SupplierPaymentListRead(BaseModel):
+    items: list[SupplierPaymentRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ApOpenItemRead(BaseModel):
+    bill_id: UUID
+    bill_number: str | None
+    supplier_id: UUID
+    supplier_invoice_number: str
+    posting_date: date
+    due_date: date | None
+    currency: str
+    gross_total: str
+    credit_notes_total: str
+    debit_notes_total: str
+    net_applied_payments: str
+    outstanding_amount: str
+    settlement_version: int
+
+
+class ApOpenItemListRead(BaseModel):
+    as_of_date: date
+    items: list[ApOpenItemRead]
+    total: int
+
+
+class SupplierAdvancesReconciliationRead(BaseModel):
+    as_of_date: date
+    currency: str
+    advance_account_id: UUID
+    advance_account_code: str
+    gross_effective_payments: str
+    net_applied_allocations: str
+    subledger_advance_balance: str
+    gl_payments_module_posted: str
+    gl_manual_or_other: str
+    gl_advance_balance: str
+    variance: str
+    is_reconciled: bool

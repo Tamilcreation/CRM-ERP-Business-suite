@@ -148,7 +148,44 @@ async def get_ap_control_reconciliation(
     bills_tot, cn_tot, dn_tot = await _sum_effective_ap_docs(
         session, tenant_id=tenant_id, as_of_date=as_of_date
     )
-    subledger = round2(bills_tot + cn_tot - dn_tot)
+    from sqlalchemy import case
+
+    from app.modules.payments.models import (
+        AllocationKind,
+        FinPaymentAllocation,
+        FinPaymentEvent,
+    )
+
+    alloc_expr = case(
+        (
+            FinPaymentAllocation.allocation_kind == AllocationKind.APPLY.value,
+            FinPaymentAllocation.amount,
+        ),
+        else_=-FinPaymentAllocation.amount,
+    )
+    net_applied_payments = round2(
+        Decimal(
+            (
+                await session.scalar(
+                    select(func.coalesce(func.sum(alloc_expr), ZERO))
+                    .join(
+                        FinPaymentEvent,
+                        and_(
+                            FinPaymentEvent.tenant_id == FinPaymentAllocation.tenant_id,
+                            FinPaymentEvent.id == FinPaymentAllocation.event_id,
+                        ),
+                    )
+                    .where(
+                        FinPaymentAllocation.tenant_id == tenant_id,
+                        FinPaymentAllocation.bill_id.is_not(None),
+                        FinPaymentEvent.effective_date <= as_of_date,
+                    )
+                )
+            )
+            or ZERO
+        )
+    )
+    subledger = round2(bills_tot + cn_tot - dn_tot - net_applied_payments)
 
     # Credit-normal liability account (2100 AP)
     gl_rows = (
@@ -178,16 +215,20 @@ async def get_ap_control_reconciliation(
     ).all()
 
     ap_mod = ZERO
+    pay_mod = ZERO
     other = ZERO
     for src_mod, net_cr in gl_rows:
         amt = Decimal(net_cr or ZERO)
         if src_mod == JournalSourceModule.AP.value:
             ap_mod += amt
+        elif src_mod == JournalSourceModule.PAYMENTS.value:
+            pay_mod += amt
         else:
             other += amt
     ap_mod = round2(ap_mod)
+    pay_mod = round2(pay_mod)
     other = round2(other)
-    gl_bal = round2(ap_mod + other)
+    gl_bal = round2(ap_mod + pay_mod + other)
     variance = round2(subledger - gl_bal)
 
     await record_audit_event(
@@ -209,8 +250,10 @@ async def get_ap_control_reconciliation(
         bills_total=bills_tot,
         credit_notes_total=cn_tot,
         debit_notes_total=dn_tot,
+        net_applied_payments=net_applied_payments,
         subledger_balance=subledger,
         gl_ap_module_posted=ap_mod,
+        gl_payments_module_posted=pay_mod,
         gl_manual_or_other=other,
         gl_control_balance=gl_bal,
         variance=variance,
@@ -499,6 +542,80 @@ async def get_supplier_outstanding(
     bills_tot, cn_tot, dn_tot = await _sum_effective_ap_docs(
         session, tenant_id=tenant_id, as_of_date=as_of_date, supplier_id=supplier_id
     )
+    from sqlalchemy import case
+
+    from app.modules.payments.models import (
+        AllocationKind,
+        FinPayment,
+        FinPaymentAllocation,
+        FinPaymentEvent,
+        PaymentDirection,
+        PaymentStatus,
+    )
+
+    alloc_expr = case(
+        (
+            FinPaymentAllocation.allocation_kind == AllocationKind.APPLY.value,
+            FinPaymentAllocation.amount,
+        ),
+        else_=-FinPaymentAllocation.amount,
+    )
+    amount_paid = round2(
+        Decimal(
+            (
+                await session.scalar(
+                    select(func.coalesce(func.sum(alloc_expr), ZERO))
+                    .join(
+                        FinPaymentEvent,
+                        and_(
+                            FinPaymentEvent.tenant_id == FinPaymentAllocation.tenant_id,
+                            FinPaymentEvent.id == FinPaymentAllocation.event_id,
+                        ),
+                    )
+                    .join(
+                        ApBill,
+                        and_(
+                            ApBill.tenant_id == FinPaymentAllocation.tenant_id,
+                            ApBill.id == FinPaymentAllocation.bill_id,
+                        ),
+                    )
+                    .where(
+                        FinPaymentAllocation.tenant_id == tenant_id,
+                        FinPaymentAllocation.bill_id.is_not(None),
+                        ApBill.supplier_id == supplier_id,
+                        FinPaymentEvent.effective_date <= as_of_date,
+                    )
+                )
+            )
+            or ZERO
+        )
+    )
+    adv_total = round2(
+        Decimal(
+            (
+                await session.scalar(
+                    select(func.coalesce(func.sum(FinPaymentEvent.advance_delta), ZERO))
+                    .join(
+                        FinPayment,
+                        and_(
+                            FinPayment.tenant_id == FinPaymentEvent.tenant_id,
+                            FinPayment.id == FinPaymentEvent.payment_id,
+                        ),
+                    )
+                    .where(
+                        FinPaymentEvent.tenant_id == tenant_id,
+                        FinPayment.direction == PaymentDirection.SUPPLIER_PAYMENT.value,
+                        FinPayment.supplier_id == supplier_id,
+                        FinPayment.status.in_(
+                            [PaymentStatus.POSTED.value, PaymentStatus.REVERSED.value]
+                        ),
+                        FinPaymentEvent.effective_date <= as_of_date,
+                    )
+                )
+            )
+            or ZERO
+        )
+    )
     return SupplierOutstandingRead(
         supplier_id=supplier_id,
         as_of_date=as_of_date,
@@ -506,6 +623,7 @@ async def get_supplier_outstanding(
         posted_bills_total=bills_tot,
         posted_credit_notes_total=cn_tot,
         posted_debit_notes_total=dn_tot,
-        amount_paid=ZERO,
-        outstanding_balance=round2(bills_tot + cn_tot - dn_tot),
+        amount_paid=amount_paid,
+        outstanding_balance=round2(bills_tot + cn_tot - dn_tot - amount_paid),
+        available_supplier_advance=adv_total,
     )

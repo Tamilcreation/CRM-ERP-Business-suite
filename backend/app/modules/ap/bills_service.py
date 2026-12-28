@@ -184,6 +184,12 @@ async def _serialize_bill_detail(
         else await _load_bill_lines(session, tenant_id=tenant_id, bill_id=bill.id)
     )
     header = ApBillRead.model_validate(bill)
+    from app.modules.payments.common import get_net_applied_by_bill
+
+    paid_map = await get_net_applied_by_bill(session, tenant_id=tenant_id, bill_ids=[bill.id])
+    derived_paid = paid_map.get(bill.id, ZERO)
+    if derived_paid != header.amount_paid:
+        header = header.model_copy(update={"amount_paid": derived_paid})
     return ApBillDetailRead(
         **header.model_dump(),
         creator_membership_id=bill.creator_membership_id,
@@ -1104,8 +1110,20 @@ async def list_bills(
         .scalars()
         .all()
     )
+    from app.modules.payments.common import get_net_applied_by_bill
+
+    paid_map = await get_net_applied_by_bill(
+        session, tenant_id=tenant_id, bill_ids=[r.id for r in rows]
+    )
+    items: list[ApBillRead] = []
+    for r in rows:
+        dto = ApBillRead.model_validate(r)
+        derived_paid = paid_map.get(r.id, ZERO)
+        if derived_paid != dto.amount_paid:
+            dto = dto.model_copy(update={"amount_paid": derived_paid})
+        items.append(dto)
     return ApBillListRead(
-        items=[ApBillRead.model_validate(r) for r in rows],
+        items=items,
         total=total,
         limit=limit,
         offset=offset,
@@ -2399,8 +2417,23 @@ async def void_bill(
         raise ap_conflict("Only posted supplier bills can be voided.")
     if bill.version != payload.expected_version:
         raise ConflictError("Supplier bill was modified by another request. Reload and retry.")
-    if bill.amount_paid != ZERO:
-        raise ap_conflict("Paid supplier bills cannot be voided.")
+    from app.modules.payments.common import get_max_bill_settlement_date, get_net_applied_by_bill
+
+    paid_map = await get_net_applied_by_bill(session, tenant_id=tenant_id, bill_ids=[bill.id])
+    net_applied = paid_map.get(bill.id, ZERO)
+    if bill.amount_paid != ZERO or net_applied > ZERO:
+        raise ap_conflict(
+            "Cannot void a supplier bill with applied payments. Unapply payments first.",
+            code="bill_has_payments",
+        )
+    max_settle_dt = await get_max_bill_settlement_date(
+        session, tenant_id=tenant_id, bill_id=bill.id
+    )
+    if max_settle_dt is not None and payload.void_date < max_settle_dt:
+        raise ap_conflict(
+            "Cannot void a supplier bill before its latest payment settlement event date.",
+            code="void_before_settlement_event",
+        )
     if payload.void_date < bill.posting_date:
         raise ap_unprocessable("void_date cannot precede bill posting_date.")
 
