@@ -17,8 +17,9 @@ import {
   ArInvoiceLinesEditor,
   type DraftInvoiceLine,
 } from "@/components/finance/ar-invoice-lines-editor";
-import { FINANCE_PERMS } from "@/components/finance/finance-helpers";
+import { FINANCE_PERMS, formatCents, parseMoneyToCents } from "@/components/finance/finance-helpers";
 import { FinanceRouteGuard } from "@/components/finance/finance-route-guard";
+import { RECEIPTS_PERMS } from "@/components/finance/payments-helpers";
 import { PageHeader } from "@/components/layout/page-header";
 import { useIdempotencyIntent } from "@/components/sales/sales-helpers";
 import { Badge } from "@/components/ui/badge";
@@ -58,6 +59,8 @@ export default function ArInvoiceDetailPage() {
   const canIssue = hasPermission(AR_PERMS.INVOICES_ISSUE);
   const canVoid = hasPermission(AR_PERMS.INVOICES_VOID);
   const canCreateNote = hasPermission(AR_PERMS.NOTES_CREATE);
+  const canCreateReceipt = hasPermission(RECEIPTS_PERMS.CREATE);
+  const canReadReceipts = hasPermission(RECEIPTS_PERMS.READ);
   const canReadTaxes = hasPermission(AR_PERMS.TAXES_READ);
   const canReadAccts = hasPermission(FINANCE_PERMS.ACCOUNTS_READ);
 
@@ -350,6 +353,32 @@ export default function ArInvoiceDetailPage() {
                       Delete Draft
                     </Button>
                   ) : null}
+                  {isIssued && canCreateReceipt ? (
+                    <Button
+                      asChild
+                      variant="outline"
+                      className="min-h-[44px] sm:min-h-0"
+                    >
+                      <Link
+                        href={`/finance/receipts/new?crm_account_id=${invoice.crm_account_id}&invoice_id=${invoice.id}`}
+                      >
+                        Record Receipt
+                      </Link>
+                    </Button>
+                  ) : null}
+                  {isIssued && canReadReceipts ? (
+                    <Button
+                      asChild
+                      variant="outline"
+                      className="min-h-[44px] sm:min-h-0"
+                    >
+                      <Link
+                        href={`/finance/receipts?crm_account_id=${invoice.crm_account_id}`}
+                      >
+                        Customer Receipts
+                      </Link>
+                    </Button>
+                  ) : null}
                   {isIssued && canCreateNote ? (
                     <Button
                       asChild
@@ -392,6 +421,17 @@ export default function ArInvoiceDetailPage() {
                   {isVoid
                     ? ` Voided on ${invoice.void_date ?? "—"} (reason: ${invoice.void_reason ?? "—"}). The document number ${invoice.invoice_number} is retained permanently.`
                     : " Void is permitted only inside the original fiscal period; otherwise issue a Credit Note."}
+                  {isIssued && (parseMoneyToCents(invoice.amount_paid) ?? BigInt(0)) > BigInt(0) ? (
+                    <span className="mt-1 block text-xs font-medium text-warning">
+                      Derived paid: {invoice.currency} {invoice.amount_paid} · Outstanding:{" "}
+                      {invoice.currency}{" "}
+                      {formatCents(
+                        (parseMoneyToCents(invoice.grand_total) ?? BigInt(0)) -
+                          (parseMoneyToCents(invoice.amount_paid) ?? BigInt(0))
+                      )}{" "}
+                      — Voiding is blocked until applied customer receipts are unapplied.
+                    </span>
+                  ) : null}
                 </div>
               </div>
             ) : null}

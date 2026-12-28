@@ -12,6 +12,11 @@ import { useState } from "react";
 
 import { AR_PERMS, ArFeedback } from "@/components/finance/ar-helpers";
 import { FinanceRouteGuard } from "@/components/finance/finance-route-guard";
+import { RECEIPTS_PERMS } from "@/components/finance/payments-helpers";
+import {
+  CustomerAdvancesPanel,
+  CustomerOutstandingPanel,
+} from "@/components/finance/payments-reconciliation-panels";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -39,12 +44,19 @@ export default function ArReconciliationPage() {
         AR_PERMS.RECONCILIATION_READ,
         INVENTORY_GL_READ,
         AP_PERMS.RECONCILIATION_READ,
+        RECEIPTS_PERMS.READ,
       ]}
       title="Control reconciliation"
     >
       <div className="space-y-6">
         {hasPermission(AR_PERMS.RECONCILIATION_READ) ? (
-          <ArControlPanel key={`ar-${orgKey}`} />
+          <>
+            <ArControlPanel key={`ar-${orgKey}`} />
+            <CustomerAdvancesPanel key={`adv-${orgKey}`} />
+          </>
+        ) : null}
+        {hasPermission(RECEIPTS_PERMS.READ) ? (
+          <CustomerOutstandingPanel key={`co-${orgKey}`} />
         ) : null}
         <InventoryControlPanel />
         {hasPermission(AP_PERMS.RECONCILIATION_READ) ? (
@@ -194,6 +206,12 @@ function ArControlPanel() {
                       {recon.currency} {recon.issued_credit_notes_total}
                     </span>
                   </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Net applied receipts (-)</span>
+                    <span className="font-mono tabular-nums">
+                      {recon.currency} {recon.net_applied_receipts}
+                    </span>
+                  </div>
                   <div className="flex justify-between border-t border-border pt-2 font-semibold">
                     <span>Subledger balance</span>
                     <span className="font-mono tabular-nums">
@@ -212,6 +230,12 @@ function ArControlPanel() {
                     <span className="text-muted-foreground">AR module posted</span>
                     <span className="font-mono tabular-nums">
                       {recon.currency} {recon.ar_module_posted}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Payments module posted</span>
+                    <span className="font-mono tabular-nums">
+                      {recon.currency} {recon.payments_module_posted}
                     </span>
                   </div>
                   <div className="flex justify-between">
