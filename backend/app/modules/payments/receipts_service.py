@@ -265,6 +265,47 @@ async def _next_payment_sequence(
     return int(curr or 0) + 1
 
 
+async def _check_durable_command_replay(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    operation: str,
+    raw_key: str,
+    digest: str,
+    idem_id: UUID,
+    required_perm: str,
+    principal: TenantPrincipalContext,
+    response_status: int = 200,
+) -> ReceiptDetailRead | None:
+    """Replay durable FinPaymentCommand after idempotency_keys TTL cleanup (A3)."""
+    cmd = await session.scalar(
+        select(FinPaymentCommand).where(
+            FinPaymentCommand.tenant_id == tenant_id,
+            FinPaymentCommand.actor_user_id == actor_user_id,
+            FinPaymentCommand.operation == operation,
+            FinPaymentCommand.idempotency_key == raw_key,
+        )
+    )
+    if cmd is None:
+        return None
+    if cmd.request_digest != digest:
+        raise AppError(
+            "Idempotency-Key was already used with a different request payload.",
+            code="idempotency_payload_mismatch",
+            status_code=422,
+        )
+    _require_perm(principal, required_perm)
+    await complete_idempotency(
+        session,
+        idempotency_id=idem_id,
+        response_status=response_status,
+        response_body=dict(cmd.response_body or {}),
+    )
+    await session.commit()
+    return ReceiptDetailRead.model_validate(cmd.response_body)
+
+
 def _record_command(
     session: AsyncSession,
     *,
@@ -614,6 +655,20 @@ async def create_receipt_draft(
     if replay is not None:
         _require_perm(principal, "finance:receipts:create")
         return ReceiptDetailRead.model_validate(replay.body)
+    durable = await _check_durable_command_replay(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=principal.user_id,
+        operation="receipt.create",
+        raw_key=raw_key,
+        digest=canonical_digest(payload.model_dump(mode="json")),
+        idem_id=idem_id,
+        required_perm="finance:receipts:create",
+        principal=principal,
+        response_status=201,
+    )
+    if durable is not None:
+        return durable
 
     settings_row = await lock_org_settings_for_share(session, tenant_id=tenant_id)
     currency = require_receipts_enabled(settings_row)
@@ -1017,6 +1072,19 @@ async def post_receipt(
     if replay is not None:
         _require_perm(principal, "finance:receipts:post")
         return ReceiptDetailRead.model_validate(replay.body)
+    durable = await _check_durable_command_replay(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=principal.user_id,
+        operation="receipt.post",
+        raw_key=raw_key,
+        digest=canonical_digest(payload.model_dump(mode="json")),
+        idem_id=idem_id,
+        required_perm="finance:receipts:post",
+        principal=principal,
+    )
+    if durable is not None:
+        return durable
 
     settings_row = await lock_org_settings_for_share(session, tenant_id=tenant_id)
     currency = require_receipts_enabled(settings_row)
@@ -1353,6 +1421,14 @@ async def post_receipt(
         batch_id=batch_id,
         response_body=body,
     )
+    post_meta: dict[str, object] = {
+        "payment_number": rcpt_number,
+        "gross_amount": fmt2(pay.gross_amount),
+        "initial_allocated": fmt2(alloc_total),
+        "advance_held": fmt2(remainder),
+    }
+    if override_reason:
+        post_meta["closed_period_override_reason"] = override_reason
     await record_audit_event(
         session,
         action="finance.receipt.posted",
@@ -1361,12 +1437,7 @@ async def post_receipt(
         actor_membership_id=principal.membership_id,
         resource_type="fin_payment",
         resource_id=pay.id,
-        metadata={
-            "payment_number": rcpt_number,
-            "gross_amount": fmt2(pay.gross_amount),
-            "initial_allocated": fmt2(alloc_total),
-            "advance_held": fmt2(remainder),
-        },
+        metadata=post_meta,
         request=request,
     )
     await complete_idempotency(
@@ -1399,6 +1470,19 @@ async def allocate_receipt(
     if replay is not None:
         _require_perm(principal, "finance:receipts:allocate")
         return ReceiptDetailRead.model_validate(replay.body)
+    durable = await _check_durable_command_replay(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=principal.user_id,
+        operation="receipt.allocate",
+        raw_key=raw_key,
+        digest=canonical_digest(payload.model_dump(mode="json")),
+        idem_id=idem_id,
+        required_perm="finance:receipts:allocate",
+        principal=principal,
+    )
+    if durable is not None:
+        return durable
 
     settings_row = await lock_org_settings_for_share(session, tenant_id=tenant_id)
     currency = require_receipts_enabled(settings_row)
@@ -1593,6 +1677,9 @@ async def allocate_receipt(
         batch_id=batch_id,
         response_body=body,
     )
+    alloc_meta: dict[str, object] = {"batch_total": fmt2(batch_total), "count": len(alloc_specs)}
+    if override_reason:
+        alloc_meta["closed_period_override_reason"] = override_reason
     await record_audit_event(
         session,
         action="finance.receipt.allocated",
@@ -1601,7 +1688,7 @@ async def allocate_receipt(
         actor_membership_id=principal.membership_id,
         resource_type="fin_payment",
         resource_id=pay.id,
-        metadata={"batch_total": fmt2(batch_total), "count": len(alloc_specs)},
+        metadata=alloc_meta,
         request=request,
     )
     await complete_idempotency(
@@ -1757,6 +1844,19 @@ async def unapply_receipt_allocation(
     if replay is not None:
         _require_perm(principal, "finance:receipts:unapply")
         return ReceiptDetailRead.model_validate(replay.body)
+    durable = await _check_durable_command_replay(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=principal.user_id,
+        operation="receipt.unapply",
+        raw_key=raw_key,
+        digest=canonical_digest(payload.model_dump(mode="json")),
+        idem_id=idem_id,
+        required_perm="finance:receipts:unapply",
+        principal=principal,
+    )
+    if durable is not None:
+        return durable
 
     settings_row = await lock_org_settings_for_share(session, tenant_id=tenant_id)
     require_receipts_enabled(settings_row)
@@ -1863,6 +1963,12 @@ async def unapply_receipt_allocation(
         batch_id=batch_id,
         response_body=body,
     )
+    unapply_meta: dict[str, object] = {
+        "allocation_id": str(allocation_id),
+        "amount": fmt2(orig_alloc.amount),
+    }
+    if override_reason:
+        unapply_meta["closed_period_override_reason"] = override_reason
     await record_audit_event(
         session,
         action="finance.receipt.allocation_unapplied",
@@ -1871,7 +1977,7 @@ async def unapply_receipt_allocation(
         actor_membership_id=principal.membership_id,
         resource_type="fin_payment",
         resource_id=pay.id,
-        metadata={"allocation_id": str(allocation_id), "amount": fmt2(orig_alloc.amount)},
+        metadata=unapply_meta,
         request=request,
     )
     await complete_idempotency(
@@ -1904,6 +2010,19 @@ async def reverse_receipt(
     if replay is not None:
         _require_perm(principal, "finance:receipts:reverse")
         return ReceiptDetailRead.model_validate(replay.body)
+    durable = await _check_durable_command_replay(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=principal.user_id,
+        operation="receipt.reverse",
+        raw_key=raw_key,
+        digest=canonical_digest(payload.model_dump(mode="json")),
+        idem_id=idem_id,
+        required_perm="finance:receipts:reverse",
+        principal=principal,
+    )
+    if durable is not None:
+        return durable
 
     settings_row = await lock_org_settings_for_share(session, tenant_id=tenant_id)
     require_receipts_enabled(settings_row)
@@ -2104,6 +2223,13 @@ async def reverse_receipt(
         batch_id=batch_id,
         response_body=body,
     )
+    rev_meta: dict[str, object] = {
+        "payment_number": pay.payment_number,
+        "unwound_allocations": len(active_applies),
+        "gross_reversed": fmt2(pay.gross_amount),
+    }
+    if override_reason:
+        rev_meta["closed_period_override_reason"] = override_reason
     await record_audit_event(
         session,
         action="finance.receipt.reversed",
@@ -2112,11 +2238,7 @@ async def reverse_receipt(
         actor_membership_id=principal.membership_id,
         resource_type="fin_payment",
         resource_id=pay.id,
-        metadata={
-            "payment_number": pay.payment_number,
-            "unwound_allocations": len(active_applies),
-            "gross_reversed": fmt2(pay.gross_amount),
-        },
+        metadata=rev_meta,
         request=request,
     )
     await complete_idempotency(

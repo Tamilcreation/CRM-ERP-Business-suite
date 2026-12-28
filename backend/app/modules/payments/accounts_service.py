@@ -277,6 +277,26 @@ async def update_payment_account(
             )
         row.effective_to = payload.effective_to
     if payload.is_active is not None:
+        if payload.is_active and not row.is_active:
+            gl_acct = await session.scalar(
+                select(FinAccount).where(
+                    FinAccount.tenant_id == tenant_id,
+                    FinAccount.id == row.gl_account_id,
+                    FinAccount.deleted_at.is_(None),
+                )
+            )
+            if gl_acct is None or not gl_acct.is_active or gl_acct.is_group:
+                raise AppError(
+                    "Underlying GL account is missing, inactive, or a group account.",
+                    code="invalid_account_mapping",
+                    status_code=422,
+                )
+            if gl_acct.currency and gl_acct.currency != row.currency:
+                raise AppError(
+                    "Underlying GL account currency no longer matches payment account currency.",
+                    code="currency_mismatch_functional_gl",
+                    status_code=422,
+                )
         row.is_active = payload.is_active
     row.version += 1
     await session.flush()
@@ -344,6 +364,7 @@ async def activate_receipts(
             adv_acct is None
             or not adv_acct.is_active
             or adv_acct.is_group
+            or adv_acct.is_contra
             or adv_acct.account_type != "liability"
             or adv_acct.account_subtype in ("accounts_payable", "grni", "deferred_revenue")
         ):
@@ -362,13 +383,21 @@ async def activate_receipts(
             require_contra=False,
         )
 
-    # Require at least one active mapped cash/bank payment account
+    if adv_acct.currency and adv_acct.currency != settings_row.gl_functional_currency:
+        raise AppError(
+            "Customer advance account currency must match organization functional currency.",
+            code="currency_mismatch_functional_gl",
+            status_code=422,
+        )
+
+    # Require at least one active mapped cash/bank payment account in functional currency
     active_pay_accts = int(
         (
             await session.scalar(
                 select(func.count(FinPaymentAccount.id)).where(
                     FinPaymentAccount.tenant_id == tenant_id,
                     FinPaymentAccount.is_active.is_(True),
+                    FinPaymentAccount.currency == settings_row.gl_functional_currency,
                 )
             )
         )
