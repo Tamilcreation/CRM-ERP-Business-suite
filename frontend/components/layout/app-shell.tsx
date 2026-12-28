@@ -317,6 +317,18 @@ const NAVIGATION_SECTIONS: NavSection[] = [
         requiredPermission: "finance:notes:read",
       },
       {
+        label: "Customer Receipts",
+        href: "/finance/receipts",
+        icon: Receipt,
+        requiredPermission: "finance:receipts:read",
+      },
+      {
+        label: "Receipt Settings",
+        href: "/finance/receipts/settings",
+        icon: SlidersHorizontal,
+        requiredPermission: "finance:receipts:manage_settings",
+      },
+      {
         label: "Supplier Bills",
         href: "/finance/bills",
         icon: Receipt,
@@ -336,6 +348,7 @@ const NAVIGATION_SECTIONS: NavSection[] = [
           "finance:reconciliation:read",
           "finance:inventory_gl:read",
           "finance:ap_reconciliation:read",
+          "finance:receipts:read",
         ],
       },
     ],
