@@ -683,27 +683,22 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Fail-closed downgrade guard: refuse if any payment/account/movement rows exist.
-    for tbl in (
-        "fin_document_settlement_versions",
-        "fin_payment_allocations",
-        "fin_payment_events",
-        "fin_payment_commands",
-        "fin_payments",
-        "fin_bank_movements",
-        "fin_payment_accounts",
-        "fin_payment_number_sequences",
+    """Fail-closed downgrade using global DDL CHECK guards (never RLS-filtered counts)."""
+    for tbl, cname in (
+        ("fin_document_settlement_versions", "ck_fdsv_downgrade_empty"),
+        ("fin_payment_allocations", "ck_fpa_downgrade_empty"),
+        ("fin_payment_events", "ck_fpe_downgrade_empty"),
+        ("fin_payment_commands", "ck_fpc_downgrade_empty"),
+        ("fin_payments", "ck_fp_downgrade_empty"),
+        ("fin_bank_movements", "ck_fbm_downgrade_empty"),
+        ("fin_payment_accounts", "ck_fpacct_downgrade_empty"),
+        ("fin_payment_number_sequences", "ck_fpns_downgrade_empty"),
     ):
-        op.execute(
-            f"""
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM {tbl} LIMIT 1) THEN
-                    RAISE EXCEPTION 'Refusing downgrade of 20261225_0021: table {tbl} contains data';
-                END IF;
-            END $$;
-            """  # noqa: S608
-        )
+        op.execute(f"ALTER TABLE {tbl} ADD CONSTRAINT {cname} CHECK (false);")
+    op.execute(
+        "ALTER TABLE organization_settings ADD CONSTRAINT ck_os_receipts_off_downgrade "
+        "CHECK (receipts_enabled = false);"
+    )
 
     op.execute("DROP TRIGGER IF EXISTS trg_fin_payment_allocations_exact_undo ON fin_payment_allocations;")
     op.execute("DROP FUNCTION IF EXISTS enforce_exact_payment_unapply();")

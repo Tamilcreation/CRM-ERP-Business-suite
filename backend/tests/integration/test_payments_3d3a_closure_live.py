@@ -363,7 +363,11 @@ async def test_a1_populated_downgrade_refuses_without_data_loss() -> None:
         proc = await asyncio.to_thread(_run_alembic_downgrade)
         combined = (proc.stdout + "\n" + proc.stderr).lower()
         assert proc.returncode != 0, f"Expected populated downgrade to fail: {combined}"
-        assert "refusing downgrade of 20261225_0021" in combined, combined
+        assert (
+            "downgrade_empty" in combined
+            or "ck_os_receipts_off_downgrade" in combined
+            or "violated by some row" in combined
+        ), combined
 
         # Verify row is intact and schema remains at 20261225_0021
         async with factory() as db:
