@@ -1,6 +1,6 @@
 ﻿# Phase 3D-3 | Receipts, supplier payments, aging and bank reconciliation
 
-**Status: Phase 3D-3a BACKEND ONLY DONE (`6d070d7`, [CI 51914358628](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51914358628)).** Frontend UI, live browser QA, supplier payments (`3D-3b`), aging (`3D-3c`), and bank reconciliation (`3D-3d`) remain NOT started. Qualified CA review and Delivery/COGS adoption gates continue.
+**Status: 3D-3a BACKEND ACCEPTED and FRONTEND IMPLEMENTED, LIVE BROWSER QA PENDING** (Backend `6d070d7` [CI 51914358628](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51914358628); backend closure A1–A7 `88c1d08`–`108261a` [CI 52332845683](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52332845683); frontend F1–F10 `387f2bc`–`43a90fb` [CI 52336351595](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52336351595)). Live browser QA, local DB backfills, supplier payments (`3D-3b`), aging (`3D-3c`), and bank reconciliation (`3D-3d`) remain NOT started. **Qualified CA review** and **Delivery/COGS** adoption gates remain mandatory before real business adoption.
 
 ## 1. Baseline and constraints
 
