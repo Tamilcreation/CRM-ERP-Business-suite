@@ -916,10 +916,20 @@ function ReceiptDetailContent() {
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setRejectOpen(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-[44px] sm:min-h-0"
+                  onClick={() => setRejectOpen(false)}
+                >
                   Cancel
                 </Button>
-                <Button type="submit" variant="danger" disabled={rejectMutation.isPending}>
+                <Button
+                  type="submit"
+                  variant="danger"
+                  className="min-h-[44px] sm:min-h-0"
+                  disabled={rejectMutation.isPending}
+                >
                   Return to Draft
                 </Button>
               </div>
@@ -938,12 +948,18 @@ function ReceiptDetailContent() {
                 created.
               </p>
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setCancelOpen(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-[44px] sm:min-h-0"
+                  onClick={() => setCancelOpen(false)}
+                >
                   Keep Draft
                 </Button>
                 <Button
                   type="button"
                   variant="danger"
+                  className="min-h-[44px] sm:min-h-0"
                   disabled={cancelMutation.isPending}
                   onClick={() => void handleCancel()}
                 >

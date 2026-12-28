@@ -374,8 +374,9 @@ export default function ArInvoiceDetailPage() {
                     >
                       <Link
                         href={`/finance/receipts?crm_account_id=${invoice.crm_account_id}`}
+                        title="Opens all receipts for this customer (not filtered to this invoice only)."
                       >
-                        Customer Receipts
+                        All Customer Receipts
                       </Link>
                     </Button>
                   ) : null}

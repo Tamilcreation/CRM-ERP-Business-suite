@@ -457,4 +457,19 @@ describe("Payments 3D-3a posted receipt immutability & RBAC", () => {
       expect(src).toContain("min-h-[44px]");
     }
   });
+
+  test("invoice receipt link explicitly states customer-wide scope (not invoice-only)", () => {
+    const invSrc = fs.readFileSync(
+      path.resolve(__dirname, "../app/(dashboard)/finance/invoices/[id]/page.tsx"),
+      "utf-8"
+    );
+    expect(invSrc).toContain("All Customer Receipts");
+    expect(invSrc).toContain("not filtered to this invoice only");
+
+    const listSrc = fs.readFileSync(
+      path.resolve(__dirname, "../app/(dashboard)/finance/receipts/page.tsx"),
+      "utf-8"
+    );
+    expect(listSrc).toContain("customer-wide, not filtered to a single invoice");
+  });
 });

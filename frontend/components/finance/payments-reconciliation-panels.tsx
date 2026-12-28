@@ -39,7 +39,7 @@ export function CustomerAdvancesPanel() {
 
   return (
     <Card>
-      <CardHeader className="flex flex-wrap items-end justify-between gap-4">
+      <CardHeader className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="space-y-1">
           <CardTitle>Customer Advances Reconciliation (2410)</CardTitle>
           <CardDescription>
@@ -171,7 +171,7 @@ export function CustomerOutstandingPanel() {
 
   return (
     <Card>
-      <CardHeader className="flex flex-wrap items-end justify-between gap-4">
+      <CardHeader className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="space-y-1">
           <CardTitle>Customer Outstanding Report</CardTitle>
           <CardDescription>

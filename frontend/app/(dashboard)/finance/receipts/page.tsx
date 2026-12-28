@@ -207,6 +207,31 @@ function ReceiptsListContent() {
             </Select>
           </div>
 
+          {customerFilter ? (
+            <div
+              role="note"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-subtle px-3 py-2 text-xs text-muted-foreground"
+            >
+              <span>
+                Showing all receipts for{" "}
+                <strong className="font-medium text-foreground">
+                  {customerNameById.get(customerFilter) ?? customerFilter.slice(0, 8)}
+                </strong>{" "}
+                (customer-wide, not filtered to a single invoice).
+              </span>
+              <button
+                type="button"
+                className="font-medium text-primary underline-offset-2 hover:underline"
+                onClick={() => {
+                  setCustomerFilter("");
+                  setOffset(0);
+                }}
+              >
+                Clear filter
+              </button>
+            </div>
+          ) : null}
+
           {receiptsQuery.isLoading ? (
             <Skeleton className="h-48 w-full" />
           ) : receiptsQuery.isError ? (
