@@ -21,6 +21,7 @@ from app.core.database import get_db_session, set_tenant_context
 from app.core.db_target_guard import is_target_guard_required, verify_async_connection_target
 from app.core.exceptions import AppError
 from app.core.idempotency import IdempotencyKey
+from app.core.redis import close_redis_client
 from app.core.security import require_csrf_protection
 from app.main import create_app
 from app.modules.ap.bills_service import create_bill, post_bill, void_bill
@@ -1517,4 +1518,5 @@ async def test_b8_b10_api_durable_replay_disabled_orgs_audit_and_csv() -> None:
             assert pay_cnt == 1
             _ = (void_ap_note, void_bill)
     finally:
+        await close_redis_client()
         await engine.dispose()
