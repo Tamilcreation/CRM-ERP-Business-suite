@@ -408,9 +408,11 @@ async def test_a2_deterministic_races_both_orderings_20x() -> None:
             holder = await engine.connect()
             tx = await holder.begin()
             await holder.execute(
-                text("SELECT set_config('app.tenant_id', :tid, true)"), {"tid": str(org_id)}
+                text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                {"tid": str(org_id)},
             )
-            await holder.execute(text(first_lock_sql), first_params)
+            locked = await holder.scalar(text(first_lock_sql), first_params)
+            assert locked is not None, f"Holder failed to lock row for {first_lock_sql}"
             t2 = asyncio.create_task(second_coro_fn())  # type: ignore[operator]
             try:
                 await _wait_for_pg_lock_waiter(factory, baseline_waiting=base_wait)

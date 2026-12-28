@@ -293,7 +293,7 @@ async def test_live_receipts_rls_triggers_append_only_and_backfill() -> None:
 
         # 2. Missing tenant context fails closed
         async with factory() as db:
-            await db.execute(text("SELECT set_config('app.tenant_id', '', false)"))
+            await db.execute(text("SELECT set_config('app.current_tenant_id', '', true)"))
             cnt_empty = int(
                 (await db.scalar(select(func.count()).select_from(FinPayment))) or 0
             )
