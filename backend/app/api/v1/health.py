@@ -15,6 +15,7 @@ from app.modules.rbac.service import (
     check_receipts_permission_catalog,
     check_report_permission_catalog,
     check_sales_permission_catalog,
+    check_supplier_payments_permission_catalog,
 )
 
 router = APIRouter(prefix="/health", tags=["Health"])
@@ -69,6 +70,11 @@ async def readiness_check(response: Response) -> HealthResponse:
     receipts_catalog_ok, receipts_catalog_detail = (
         await check_receipts_permission_catalog() if db_ok else (False, "Database unavailable.")
     )
+    supplier_payments_catalog_ok, supplier_payments_catalog_detail = (
+        await check_supplier_payments_permission_catalog()
+        if db_ok
+        else (False, "Database unavailable.")
+    )
     discovery_ok, discovery_configured, discovery_reachable, discovery_detail = (
         await check_tenant_discovery_connectivity()
     )
@@ -83,6 +89,7 @@ async def readiness_check(response: Response) -> HealthResponse:
         and ar_catalog_ok
         and ap_catalog_ok
         and receipts_catalog_ok
+        and supplier_payments_catalog_ok
         and (discovery_ok or settings.DEBUG)
     )
     if not all_ready:
@@ -133,6 +140,10 @@ async def readiness_check(response: Response) -> HealthResponse:
             "receipts_permissions": HealthCheckComponent(
                 status="ok" if receipts_catalog_ok else "unavailable",
                 detail=receipts_catalog_detail,
+            ),
+            "supplier_payments_permissions": HealthCheckComponent(
+                status="ok" if supplier_payments_catalog_ok else "unavailable",
+                detail=supplier_payments_catalog_detail,
             ),
             "tenant_discovery": HealthCheckComponent(
                 status="ok" if discovery_ok else "unavailable",

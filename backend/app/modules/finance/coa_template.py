@@ -74,6 +74,15 @@ GENERIC_SMB_COA_TEMPLATE: tuple[AccountTemplateSpec, ...] = (
         account_subtype="prepaid",
     ),
     AccountTemplateSpec(
+        "1410",
+        "Supplier Advances",
+        AccountType.ASSET,
+        parent_code="1000",
+        account_subtype="supplier_advances",
+        is_system=True,
+        description="Unallocated supplier payment advance asset (Phase 3D-3b).",
+    ),
+    AccountTemplateSpec(
         "1450",
         "Input GST Credit",
         AccountType.ASSET,

@@ -209,6 +209,12 @@ class FinPayment(Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMixin):
             name="fk_fin_payments_tenant_crm_acct",
         ),
         ForeignKeyConstraint(
+            ["tenant_id", "supplier_id"],
+            ["proc_suppliers.tenant_id", "proc_suppliers.id"],
+            ondelete="RESTRICT",
+            name="fk_fin_payments_tenant_supplier",
+        ),
+        ForeignKeyConstraint(
             ["tenant_id", "bank_movement_id"],
             ["fin_bank_movements.tenant_id", "fin_bank_movements.id"],
             ondelete="RESTRICT",
@@ -283,6 +289,12 @@ class FinPayment(Base, UUIDPrimaryKeyMixin, TenantScopedMixin, TimestampMixin):
             ),
         ),
         Index("ix_fin_payments_tenant_party_date", "tenant_id", "crm_account_id", "effective_date"),
+        Index(
+            "ix_fin_payments_tenant_supplier_date",
+            "tenant_id",
+            "supplier_id",
+            "effective_date",
+        ),
         Index("ix_fin_payments_tenant_dir_status", "tenant_id", "direction", "status"),
         Index("ix_fin_payments_tenant_norm_ref", "tenant_id", "normalized_reference"),
     )
@@ -499,6 +511,12 @@ class FinPaymentAllocation(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
             name="fk_fin_pay_alloc_tenant_inv",
         ),
         ForeignKeyConstraint(
+            ["tenant_id", "bill_id"],
+            ["ap_bills.tenant_id", "ap_bills.id"],
+            ondelete="RESTRICT",
+            name="fk_fin_pay_alloc_tenant_bill",
+        ),
+        ForeignKeyConstraint(
             ["tenant_id", "original_allocation_id"],
             ["fin_payment_allocations.tenant_id", "fin_payment_allocations.id"],
             ondelete="RESTRICT",
@@ -528,6 +546,7 @@ class FinPaymentAllocation(Base, UUIDPrimaryKeyMixin, TenantScopedMixin):
             sqlite_where=text("original_allocation_id IS NOT NULL"),
         ),
         Index("ix_fin_pay_alloc_tenant_inv", "tenant_id", "invoice_id"),
+        Index("ix_fin_pay_alloc_tenant_bill", "tenant_id", "bill_id"),
         Index("ix_fin_pay_alloc_tenant_pay", "tenant_id", "payment_id"),
     )
 
@@ -557,6 +576,12 @@ class FinDocumentSettlementVersion(Base, UUIDPrimaryKeyMixin, TenantScopedMixin)
             ondelete="RESTRICT",
             name="fk_fin_doc_settle_ver_tenant_inv",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "bill_id"],
+            ["ap_bills.tenant_id", "ap_bills.id"],
+            ondelete="RESTRICT",
+            name="fk_fin_doc_settle_ver_tenant_bill",
+        ),
         CheckConstraint(
             "target_kind IN ('invoice', 'bill')",
             name="fin_doc_settle_ver_kind_valid",
@@ -574,6 +599,14 @@ class FinDocumentSettlementVersion(Base, UUIDPrimaryKeyMixin, TenantScopedMixin)
             unique=True,
             postgresql_where=text("invoice_id IS NOT NULL"),
             sqlite_where=text("invoice_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_fin_doc_settle_ver_bill",
+            "tenant_id",
+            "bill_id",
+            unique=True,
+            postgresql_where=text("bill_id IS NOT NULL"),
+            sqlite_where=text("bill_id IS NOT NULL"),
         ),
     )
 

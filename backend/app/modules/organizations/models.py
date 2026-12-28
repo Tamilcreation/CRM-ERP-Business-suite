@@ -232,6 +232,12 @@ class OrganizationSetting(
             name="fk_org_settings_tenant_rcm_igst_acct",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "supplier_payments_default_advance_account_id"],
+            ["fin_accounts.tenant_id", "fin_accounts.id"],
+            name="fk_org_settings_tenant_sup_pay_adv_acct",
+            ondelete="RESTRICT",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
@@ -358,6 +364,17 @@ class OrganizationSetting(
         Uuid(as_uuid=True), nullable=True
     )
     receipts_allow_self_post: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Phase 3D-3b Supplier Payments settings (independent release gate; default OFF)
+    supplier_payments_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    supplier_payments_activated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    supplier_payments_default_advance_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    supplier_payments_allow_self_post: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
 
 
 class Branch(

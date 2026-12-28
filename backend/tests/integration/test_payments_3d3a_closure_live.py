@@ -369,13 +369,13 @@ async def test_a1_populated_downgrade_refuses_without_data_loss() -> None:
             or "violated by some row" in combined
         ), combined
 
-        # Verify row is intact and schema remains at 20261225_0021
+        # Verify row is intact and schema remains at 20261228_0022
         async with factory() as db:
             await set_tenant_context(db, org_id)
             row = await db.scalar(select(FinPayment).where(FinPayment.id == pid))
             assert row is not None and row.status == PaymentStatus.POSTED.value
             rev = await db.scalar(text("SELECT version_num FROM alembic_version"))
-            assert rev == "20261225_0021"
+            assert rev == "20261228_0022"
     finally:
         await engine.dispose()
         await mig_engine.dispose()

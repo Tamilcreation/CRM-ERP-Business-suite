@@ -218,6 +218,32 @@ async def get_controlled_advance_account_ids(
     return set(found)
 
 
+async def get_controlled_supplier_advance_account_ids(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    settings_row: OrganizationSetting,
+) -> set[UUID]:
+    """Return UUIDs of controlled 1410 supplier_advances accounts blocked from manual JEs."""
+    override_id: UUID | None = settings_row.supplier_payments_default_advance_account_id
+    if override_id is not None:
+        return {override_id}
+    found = list(
+        (
+            await session.execute(
+                select(FinAccount.id).where(
+                    FinAccount.tenant_id == tenant_id,
+                    FinAccount.account_subtype == "supplier_advances",
+                    FinAccount.deleted_at.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return set(found)
+
+
 async def assert_no_manual_posting_to_controlled_accounts(
     session: AsyncSession,
     *,
@@ -227,7 +253,11 @@ async def assert_no_manual_posting_to_controlled_accounts(
     source_module: str,
 ) -> None:
     """Reject generic manual/opening_balance JE lines targeting controlled accounts."""
-    if not settings_row.inventory_gl_enabled and not settings_row.receipts_enabled:
+    if (
+        not settings_row.inventory_gl_enabled
+        and not settings_row.receipts_enabled
+        and not settings_row.supplier_payments_enabled
+    ):
         return
     if source_module not in (
         JournalSourceModule.MANUAL.value,
@@ -247,11 +277,18 @@ async def assert_no_manual_posting_to_controlled_accounts(
                 session, tenant_id=tenant_id, settings_row=settings_row
             )
         )
+    if settings_row.supplier_payments_enabled:
+        controlled.update(
+            await get_controlled_supplier_advance_account_ids(
+                session, tenant_id=tenant_id, settings_row=settings_row
+            )
+        )
     hit = controlled.intersection(account_ids)
     if hit:
         raise AppError(
             "Manual journal entries cannot post to controlled inventory, in-transit, GRNI, "
-            "or customer advance accounts while the corresponding subledger posting is active.",
+            "or customer/supplier advance accounts while the corresponding subledger posting "
+            "is active.",
             code="controlled_account_manual_posting_blocked",
             status_code=409,
         )

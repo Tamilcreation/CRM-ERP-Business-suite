@@ -1177,6 +1177,83 @@ RECEIPTS_3D3A_PERMISSIONS: tuple[PermissionSpec, ...] = (
 )
 RECEIPTS_3D3A_PERMISSION_CODES = frozenset(spec.code for spec in RECEIPTS_3D3A_PERMISSIONS)
 
+# Phase 3D-3b Supplier Payments, Advances & AP Allocations (Organization Admin only).
+SUPPLIER_PAYMENTS_3D3B_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "finance:supplier_payments:read",
+        "finance",
+        "supplier_payments",
+        "read",
+        "View supplier payments, allocations, advances, and payment accounts.",
+    ),
+    PermissionSpec(
+        "finance:supplier_payments:create",
+        "finance",
+        "supplier_payments",
+        "create",
+        "Create draft supplier payments.",
+    ),
+    PermissionSpec(
+        "finance:supplier_payments:update",
+        "finance",
+        "supplier_payments",
+        "update",
+        "Edit draft supplier payments and cancel unposted supplier payments.",
+    ),
+    PermissionSpec(
+        "finance:supplier_payments:submit",
+        "finance",
+        "supplier_payments",
+        "submit",
+        "Submit draft supplier payments for independent posting review.",
+    ),
+    PermissionSpec(
+        "finance:supplier_payments:post",
+        "finance",
+        "supplier_payments",
+        "post",
+        "Approve/reject and post supplier payments with optional initial allocations.",
+    ),
+    PermissionSpec(
+        "finance:supplier_payments:allocate",
+        "finance",
+        "supplier_payments",
+        "allocate",
+        "Allocate unapplied supplier advances to posted AP supplier bills.",
+    ),
+    PermissionSpec(
+        "finance:supplier_payments:unapply",
+        "finance",
+        "supplier_payments",
+        "unapply",
+        "Fully unapply individual supplier payment allocations back to supplier advance.",
+    ),
+    PermissionSpec(
+        "finance:supplier_payments:reverse",
+        "finance",
+        "supplier_payments",
+        "reverse",
+        "Reverse posted supplier payments (unwinding all active allocations).",
+    ),
+    PermissionSpec(
+        "finance:supplier_payments:manage_settings",
+        "finance",
+        "supplier_payments",
+        "manage_settings",
+        "Configure payment bank/cash accounts and activate supplier payments.",
+    ),
+    PermissionSpec(
+        "finance:supplier_payments:export",
+        "finance",
+        "supplier_payments",
+        "export",
+        "Export supplier payments to CSV.",
+    ),
+)
+SUPPLIER_PAYMENTS_3D3B_PERMISSION_CODES = frozenset(
+    spec.code for spec in SUPPLIER_PAYMENTS_3D3B_PERMISSIONS
+)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
@@ -1191,6 +1268,7 @@ ALL_PERMISSIONS = (
     + INVENTORY_GL_3D2A_PERMISSIONS
     + AP_3D2B_PERMISSIONS
     + RECEIPTS_3D3A_PERMISSIONS
+    + SUPPLIER_PAYMENTS_3D3B_PERMISSIONS
 )
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)

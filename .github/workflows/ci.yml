@@ -124,6 +124,8 @@ jobs:
         working-directory: backend
         run: |
           alembic upgrade head
+          alembic downgrade 20261225_0021
+          alembic upgrade head
           alembic downgrade 20261222_0020
           alembic upgrade head
           alembic downgrade 20261222_0019
@@ -156,6 +158,7 @@ jobs:
           python -m app.scripts.backfill_inventory_gl_3d2a --catalog-only
           python -m app.scripts.backfill_ap_3d2b --catalog-only
           python -m app.scripts.backfill_payments_3d3a --catalog-only
+          python -m app.scripts.backfill_supplier_payments_3d3b --catalog-only
 
       - name: Start Celery worker
         working-directory: backend
