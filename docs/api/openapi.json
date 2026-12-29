@@ -19834,6 +19834,808 @@
           }
         }
       }
+    },
+    "/api/v1/finance/reports/ar-aging": {
+      "get": {
+        "tags": [
+          "Finance Aging Reports"
+        ],
+        "summary": "Api Get Ar Aging Summary",
+        "operationId": "api_get_ar_aging_summary_api_v1_finance_reports_ar_aging_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "current",
+                    "1_30",
+                    "31_60",
+                    "61_90",
+                    "91_plus",
+                    "unclassified",
+                    "negative_balance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bucket"
+            }
+          },
+          {
+            "name": "overdue_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Overdue Only"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgingSummaryReportRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reports/ar-aging/details": {
+      "get": {
+        "tags": [
+          "Finance Aging Reports"
+        ],
+        "summary": "Api Get Ar Aging Details",
+        "operationId": "api_get_ar_aging_details_api_v1_finance_reports_ar_aging_details_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "current",
+                    "1_30",
+                    "31_60",
+                    "61_90",
+                    "91_plus",
+                    "unclassified",
+                    "negative_balance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bucket"
+            }
+          },
+          {
+            "name": "overdue_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Overdue Only"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgingDetailReportRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reports/ar-aging/export": {
+      "get": {
+        "tags": [
+          "Finance Aging Reports"
+        ],
+        "summary": "Api Export Ar Aging Csv",
+        "operationId": "api_export_ar_aging_csv_api_v1_finance_reports_ar_aging_export_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "current",
+                    "1_30",
+                    "31_60",
+                    "61_90",
+                    "91_plus",
+                    "unclassified",
+                    "negative_balance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bucket"
+            }
+          },
+          {
+            "name": "overdue_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Overdue Only"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reports/ap-aging": {
+      "get": {
+        "tags": [
+          "Finance Aging Reports"
+        ],
+        "summary": "Api Get Ap Aging Summary",
+        "operationId": "api_get_ap_aging_summary_api_v1_finance_reports_ap_aging_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "current",
+                    "1_30",
+                    "31_60",
+                    "61_90",
+                    "91_plus",
+                    "unclassified",
+                    "negative_balance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bucket"
+            }
+          },
+          {
+            "name": "overdue_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Overdue Only"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgingSummaryReportRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reports/ap-aging/details": {
+      "get": {
+        "tags": [
+          "Finance Aging Reports"
+        ],
+        "summary": "Api Get Ap Aging Details",
+        "operationId": "api_get_ap_aging_details_api_v1_finance_reports_ap_aging_details_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "current",
+                    "1_30",
+                    "31_60",
+                    "61_90",
+                    "91_plus",
+                    "unclassified",
+                    "negative_balance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bucket"
+            }
+          },
+          {
+            "name": "overdue_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Overdue Only"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgingDetailReportRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reports/ap-aging/export": {
+      "get": {
+        "tags": [
+          "Finance Aging Reports"
+        ],
+        "summary": "Api Export Ap Aging Csv",
+        "operationId": "api_export_ap_aging_csv_api_v1_finance_reports_ap_aging_export_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "current",
+                    "1_30",
+                    "31_60",
+                    "61_90",
+                    "91_plus",
+                    "unclassified",
+                    "negative_balance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bucket"
+            }
+          },
+          {
+            "name": "overdue_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Overdue Only"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -20306,6 +21108,623 @@
           "expected_version"
         ],
         "title": "ActivityUpdate"
+      },
+      "AgingDetailReportRead": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "ap"
+            ],
+            "title": "Domain"
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "org_timezone": {
+            "type": "string",
+            "title": "Org Timezone"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgingDocumentDetailRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AgingTotalsRead"
+          },
+          "total_documents": {
+            "type": "integer",
+            "title": "Total Documents"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain",
+          "as_of_date",
+          "org_timezone",
+          "currency",
+          "items",
+          "totals",
+          "total_documents",
+          "limit",
+          "offset"
+        ],
+        "title": "AgingDetailReportRead",
+        "description": "Paginated document-level historical aging report with full filtered dataset totals."
+      },
+      "AgingDocumentDetailRead": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Number"
+          },
+          "external_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Reference"
+          },
+          "party_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Party Id"
+          },
+          "party_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party Code"
+          },
+          "party_name": {
+            "type": "string",
+            "title": "Party Name"
+          },
+          "accounting_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Accounting Date"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "original_amount": {
+            "type": "string",
+            "title": "Original Amount"
+          },
+          "increasing_notes_amount": {
+            "type": "string",
+            "title": "Increasing Notes Amount"
+          },
+          "decreasing_notes_amount": {
+            "type": "string",
+            "title": "Decreasing Notes Amount"
+          },
+          "net_note_adjustments": {
+            "type": "string",
+            "title": "Net Note Adjustments"
+          },
+          "net_applied_amount": {
+            "type": "string",
+            "title": "Net Applied Amount"
+          },
+          "outstanding_amount": {
+            "type": "string",
+            "title": "Outstanding Amount"
+          },
+          "days_overdue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Overdue"
+          },
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "current",
+              "1_30",
+              "31_60",
+              "61_90",
+              "91_plus",
+              "unclassified",
+              "negative_balance"
+            ],
+            "title": "Bucket"
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "document_number",
+          "external_reference",
+          "party_id",
+          "party_code",
+          "party_name",
+          "accounting_date",
+          "due_date",
+          "currency",
+          "original_amount",
+          "increasing_notes_amount",
+          "decreasing_notes_amount",
+          "net_note_adjustments",
+          "net_applied_amount",
+          "outstanding_amount",
+          "days_overdue",
+          "bucket",
+          "as_of_date"
+        ],
+        "title": "AgingDocumentDetailRead",
+        "description": "Document-level historical aging detail row (invoice for AR, bill for AP)."
+      },
+      "AgingPartySummaryRead": {
+        "properties": {
+          "party_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Party Id"
+          },
+          "party_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party Code"
+          },
+          "party_name": {
+            "type": "string",
+            "title": "Party Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "current_amount": {
+            "type": "string",
+            "title": "Current Amount"
+          },
+          "bucket_1_30_amount": {
+            "type": "string",
+            "title": "Bucket 1 30 Amount"
+          },
+          "bucket_31_60_amount": {
+            "type": "string",
+            "title": "Bucket 31 60 Amount"
+          },
+          "bucket_61_90_amount": {
+            "type": "string",
+            "title": "Bucket 61 90 Amount"
+          },
+          "bucket_91_plus_amount": {
+            "type": "string",
+            "title": "Bucket 91 Plus Amount"
+          },
+          "unclassified_amount": {
+            "type": "string",
+            "title": "Unclassified Amount"
+          },
+          "negative_balance_amount": {
+            "type": "string",
+            "title": "Negative Balance Amount"
+          },
+          "total_outstanding": {
+            "type": "string",
+            "title": "Total Outstanding"
+          },
+          "unapplied_advance": {
+            "type": "string",
+            "title": "Unapplied Advance"
+          },
+          "document_count": {
+            "type": "integer",
+            "title": "Document Count"
+          },
+          "unclassified_count": {
+            "type": "integer",
+            "title": "Unclassified Count"
+          },
+          "negative_balance_count": {
+            "type": "integer",
+            "title": "Negative Balance Count"
+          },
+          "oldest_due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Due Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "party_id",
+          "party_code",
+          "party_name",
+          "currency",
+          "current_amount",
+          "bucket_1_30_amount",
+          "bucket_31_60_amount",
+          "bucket_61_90_amount",
+          "bucket_91_plus_amount",
+          "unclassified_amount",
+          "negative_balance_amount",
+          "total_outstanding",
+          "unapplied_advance",
+          "document_count",
+          "unclassified_count",
+          "negative_balance_count",
+          "oldest_due_date"
+        ],
+        "title": "AgingPartySummaryRead",
+        "description": "Party-level aging rollup (customer for AR, supplier for AP)."
+      },
+      "AgingReconciliationBridgeRead": {
+        "properties": {
+          "control_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Control Account Id"
+          },
+          "control_account_code": {
+            "type": "string",
+            "title": "Control Account Code"
+          },
+          "control_account_name": {
+            "type": "string",
+            "title": "Control Account Name"
+          },
+          "aging_subledger_total": {
+            "type": "string",
+            "title": "Aging Subledger Total"
+          },
+          "full_subledger_total": {
+            "type": "string",
+            "title": "Full Subledger Total"
+          },
+          "orphan_notes_adjustment": {
+            "type": "string",
+            "title": "Orphan Notes Adjustment"
+          },
+          "gl_module_posted": {
+            "type": "string",
+            "title": "Gl Module Posted"
+          },
+          "gl_payments_module_posted": {
+            "type": "string",
+            "title": "Gl Payments Module Posted"
+          },
+          "gl_manual_or_other": {
+            "type": "string",
+            "title": "Gl Manual Or Other"
+          },
+          "gl_control_balance": {
+            "type": "string",
+            "title": "Gl Control Balance"
+          },
+          "variance": {
+            "type": "string",
+            "title": "Variance"
+          },
+          "is_reconciled": {
+            "type": "boolean",
+            "title": "Is Reconciled"
+          },
+          "advance_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Account Id"
+          },
+          "advance_account_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Account Code"
+          },
+          "advance_account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Account Name"
+          },
+          "advance_subledger_total": {
+            "type": "string",
+            "title": "Advance Subledger Total"
+          },
+          "advance_gl_payments_module_posted": {
+            "type": "string",
+            "title": "Advance Gl Payments Module Posted"
+          },
+          "advance_gl_manual_or_other": {
+            "type": "string",
+            "title": "Advance Gl Manual Or Other"
+          },
+          "advance_gl_balance": {
+            "type": "string",
+            "title": "Advance Gl Balance"
+          },
+          "advance_variance": {
+            "type": "string",
+            "title": "Advance Variance"
+          },
+          "advance_is_reconciled": {
+            "type": "boolean",
+            "title": "Advance Is Reconciled"
+          },
+          "has_manual_gl_activity": {
+            "type": "boolean",
+            "title": "Has Manual Gl Activity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "control_account_id",
+          "control_account_code",
+          "control_account_name",
+          "aging_subledger_total",
+          "full_subledger_total",
+          "orphan_notes_adjustment",
+          "gl_module_posted",
+          "gl_payments_module_posted",
+          "gl_manual_or_other",
+          "gl_control_balance",
+          "variance",
+          "is_reconciled",
+          "advance_account_id",
+          "advance_account_code",
+          "advance_account_name",
+          "advance_subledger_total",
+          "advance_gl_payments_module_posted",
+          "advance_gl_manual_or_other",
+          "advance_gl_balance",
+          "advance_variance",
+          "advance_is_reconciled",
+          "has_manual_gl_activity"
+        ],
+        "title": "AgingReconciliationBridgeRead",
+        "description": "Control-account reconciliation bridge (populated only on unfiltered summaries)."
+      },
+      "AgingSummaryReportRead": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "ap"
+            ],
+            "title": "Domain"
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of Date"
+          },
+          "org_timezone": {
+            "type": "string",
+            "title": "Org Timezone"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "is_filtered": {
+            "type": "boolean",
+            "title": "Is Filtered"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgingPartySummaryRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AgingTotalsRead"
+          },
+          "reconciliation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgingReconciliationBridgeRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_parties": {
+            "type": "integer",
+            "title": "Total Parties"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain",
+          "as_of_date",
+          "org_timezone",
+          "currency",
+          "is_filtered",
+          "items",
+          "totals",
+          "reconciliation",
+          "total_parties",
+          "limit",
+          "offset"
+        ],
+        "title": "AgingSummaryReportRead",
+        "description": "Paginated party-level historical aging summary with dataset totals & optional GL bridge."
+      },
+      "AgingTotalsRead": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "current_amount": {
+            "type": "string",
+            "title": "Current Amount"
+          },
+          "bucket_1_30_amount": {
+            "type": "string",
+            "title": "Bucket 1 30 Amount"
+          },
+          "bucket_31_60_amount": {
+            "type": "string",
+            "title": "Bucket 31 60 Amount"
+          },
+          "bucket_61_90_amount": {
+            "type": "string",
+            "title": "Bucket 61 90 Amount"
+          },
+          "bucket_91_plus_amount": {
+            "type": "string",
+            "title": "Bucket 91 Plus Amount"
+          },
+          "unclassified_amount": {
+            "type": "string",
+            "title": "Unclassified Amount"
+          },
+          "negative_balance_amount": {
+            "type": "string",
+            "title": "Negative Balance Amount"
+          },
+          "total_outstanding": {
+            "type": "string",
+            "title": "Total Outstanding"
+          },
+          "unapplied_advance": {
+            "type": "string",
+            "title": "Unapplied Advance"
+          },
+          "document_count": {
+            "type": "integer",
+            "title": "Document Count"
+          },
+          "unclassified_count": {
+            "type": "integer",
+            "title": "Unclassified Count"
+          },
+          "negative_balance_count": {
+            "type": "integer",
+            "title": "Negative Balance Count"
+          },
+          "has_anomalies": {
+            "type": "boolean",
+            "title": "Has Anomalies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "current_amount",
+          "bucket_1_30_amount",
+          "bucket_31_60_amount",
+          "bucket_61_90_amount",
+          "bucket_91_plus_amount",
+          "unclassified_amount",
+          "negative_balance_amount",
+          "total_outstanding",
+          "unapplied_advance",
+          "document_count",
+          "unclassified_count",
+          "negative_balance_count",
+          "has_anomalies"
+        ],
+        "title": "AgingTotalsRead",
+        "description": "Exact decimal totals over the full filtered dataset (independent of pagination)."
       },
       "ApBillCreate": {
         "properties": {
