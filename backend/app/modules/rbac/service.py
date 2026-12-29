@@ -17,6 +17,7 @@ from app.core.exceptions import (
 )
 from app.modules.organizations.models import Organization
 from app.modules.rbac.catalog import (
+    AGING_3D3C_PERMISSION_CODES,
     ALL_PERMISSIONS,
     AP_3D2B_PERMISSION_CODES,
     AR_3D1_PERMISSION_CODES,
@@ -116,6 +117,13 @@ async def supplier_payments_permissions_present(session: AsyncSession) -> bool:
     return SUPPLIER_PAYMENTS_3D3B_PERMISSION_CODES.issubset(codes)
 
 
+async def aging_permissions_present(session: AsyncSession) -> bool:
+    codes = await session.scalars(
+        select(Permission.code).where(Permission.code.in_(AGING_3D3C_PERMISSION_CODES))
+    )
+    return AGING_3D3C_PERMISSION_CODES.issubset(codes)
+
+
 async def check_report_permission_catalog() -> tuple[bool, str]:
     try:
         async with get_session_factory()() as session:
@@ -204,6 +212,16 @@ async def check_supplier_payments_permission_catalog() -> tuple[bool, str]:
     except SQLAlchemyError:
         return False, "Cannot read the Supplier Payments 3D-3b permission catalog."
     return False, "Required Supplier Payments 3D-3b permissions are missing."
+
+
+async def check_aging_permission_catalog() -> tuple[bool, str]:
+    try:
+        async with get_session_factory()() as session:
+            if await aging_permissions_present(session):
+                return True, "ok"
+    except SQLAlchemyError:
+        return False, "Cannot read the Aging 3D-3c permission catalog."
+    return False, "Required Aging 3D-3c permissions are missing."
 
 
 async def ensure_permissions_seeded(session: AsyncSession) -> dict[str, Permission]:
@@ -354,6 +372,7 @@ async def _sync_default_crm_roles(
     ap_only: bool = False,
     receipts_only: bool = False,
     supplier_payments_only: bool = False,
+    aging_only: bool = False,
 ) -> dict[str, int]:
     """Idempotently ensure default roles have catalog grants for each delivered phase."""
     await set_tenant_context(session, tenant_id)
@@ -380,6 +399,8 @@ async def _sync_default_crm_roles(
         raise ServiceUnavailableError(
             "Supplier Payments 3D-3b permission catalog is unavailable."
         )
+    if aging_only and not AGING_3D3C_PERMISSION_CODES.issubset(perm_map):
+        raise ServiceUnavailableError("Aging 3D-3c permission catalog is unavailable.")
 
     existing_roles = {
         r.slug: r
@@ -440,6 +461,8 @@ async def _sync_default_crm_roles(
         scoped_filter = RECEIPTS_3D3A_PERMISSION_CODES
     elif supplier_payments_only:
         scoped_filter = SUPPLIER_PAYMENTS_3D3B_PERMISSION_CODES
+    elif aging_only:
+        scoped_filter = AGING_3D3C_PERMISSION_CODES
 
     for slug, name, description, codes in default_role_specs:
         role = existing_roles.get(slug)
@@ -465,6 +488,7 @@ async def _sync_default_crm_roles(
                 and code not in AP_3D2B_PERMISSION_CODES
                 and code not in RECEIPTS_3D3A_PERMISSION_CODES
                 and code not in SUPPLIER_PAYMENTS_3D3B_PERMISSION_CODES
+                and code not in AGING_3D3C_PERMISSION_CODES
             )
         if role is None:
             role = Role(
@@ -621,6 +645,13 @@ async def backfill_organization_rbac_3d3b(
     return await _sync_default_crm_roles(
         session, tenant_id=tenant_id, supplier_payments_only=True
     )
+
+
+async def backfill_organization_rbac_3d3c(
+    session: AsyncSession, *, tenant_id: UUID
+) -> dict[str, int]:
+    """Grant 3D-3c AR/AP Aging defaults on canonical system roles (Org Admin only)."""
+    return await _sync_default_crm_roles(session, tenant_id=tenant_id, aging_only=True)
 
 
 async def get_membership_effective_permissions(

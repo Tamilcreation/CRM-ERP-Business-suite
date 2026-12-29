@@ -159,6 +159,7 @@ jobs:
           python -m app.scripts.backfill_ap_3d2b --catalog-only
           python -m app.scripts.backfill_payments_3d3a --catalog-only
           python -m app.scripts.backfill_supplier_payments_3d3b --catalog-only
+          python -m app.scripts.backfill_aging_3d3c --catalog-only
 
       - name: Start Celery worker
         working-directory: backend

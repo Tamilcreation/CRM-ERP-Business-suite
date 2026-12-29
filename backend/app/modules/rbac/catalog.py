@@ -1254,6 +1254,39 @@ SUPPLIER_PAYMENTS_3D3B_PERMISSION_CODES = frozenset(
     spec.code for spec in SUPPLIER_PAYMENTS_3D3B_PERMISSIONS
 )
 
+# Phase 3D-3c Historical AR/AP Aging report permissions (Organization Admin only).
+AGING_3D3C_PERMISSIONS: tuple[PermissionSpec, ...] = (
+    PermissionSpec(
+        "finance:ar_aging:read",
+        "finance",
+        "ar_aging",
+        "read",
+        "View historical AR aging summary, details, and control bridge.",
+    ),
+    PermissionSpec(
+        "finance:ar_aging:export",
+        "finance",
+        "ar_aging",
+        "export",
+        "Export historical AR aging details as formula-safe CSV.",
+    ),
+    PermissionSpec(
+        "finance:ap_aging:read",
+        "finance",
+        "ap_aging",
+        "read",
+        "View historical AP aging summary, details, and control bridge.",
+    ),
+    PermissionSpec(
+        "finance:ap_aging:export",
+        "finance",
+        "ap_aging",
+        "export",
+        "Export historical AP aging details as formula-safe CSV.",
+    ),
+)
+AGING_3D3C_PERMISSION_CODES = frozenset(spec.code for spec in AGING_3D3C_PERMISSIONS)
+
 PRE_REPORT_PERMISSIONS: tuple[PermissionSpec, ...] = (
     PHASE1_PERMISSIONS + CRM_2A_PERMISSIONS + CRM_2B_PERMISSIONS + CRM_2C_PERMISSIONS
 )
@@ -1269,6 +1302,7 @@ ALL_PERMISSIONS = (
     + AP_3D2B_PERMISSIONS
     + RECEIPTS_3D3A_PERMISSIONS
     + SUPPLIER_PAYMENTS_3D3B_PERMISSIONS
+    + AGING_3D3C_PERMISSIONS
 )
 
 ORG_ADMIN_PERMISSION_CODES: tuple[str, ...] = tuple(p.code for p in ALL_PERMISSIONS)
