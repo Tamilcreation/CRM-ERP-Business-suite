@@ -335,6 +335,18 @@ const NAVIGATION_SECTIONS: NavSection[] = [
         requiredPermission: "finance:ap_bills:read",
       },
       {
+        label: "Supplier Payments",
+        href: "/finance/supplier-payments",
+        icon: Receipt,
+        requiredPermission: "finance:supplier_payments:read",
+      },
+      {
+        label: "Supplier Payment Settings",
+        href: "/finance/supplier-payments/settings",
+        icon: SlidersHorizontal,
+        requiredPermission: "finance:supplier_payments:manage_settings",
+      },
+      {
         label: "AP Debit & Credit Notes",
         href: "/finance/ap-notes",
         icon: FileMinus2,
@@ -349,6 +361,7 @@ const NAVIGATION_SECTIONS: NavSection[] = [
           "finance:inventory_gl:read",
           "finance:ap_reconciliation:read",
           "finance:receipts:read",
+          "finance:supplier_payments:read",
         ],
       },
     ],
