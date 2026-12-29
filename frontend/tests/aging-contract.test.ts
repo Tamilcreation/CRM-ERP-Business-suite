@@ -226,4 +226,16 @@ describe("Aging 3D-3c OpenAPI <-> TypeScript AST contract", () => {
       }
     }
   );
+
+  test("all endpoints in frontend/services/aging.ts exist in OpenAPI spec", () => {
+    const svcPath = path.resolve(__dirname, "../services/aging.ts");
+    const svcSrc = fs.readFileSync(svcPath, "utf-8");
+    const matches = Array.from(
+      svcSrc.matchAll(/`(\/finance\/reports\/(?:ar|ap)-aging(?:\/(?:details|export))?)\$\{qs\}`/g)
+    ).map((m) => `/api/v1${m[1]}`);
+    expect(matches.sort()).toEqual(routes.map((r) => r.path).sort());
+    for (const fullPath of matches) {
+      expect(doc.paths[fullPath]?.get).toBeDefined();
+    }
+  });
 });
