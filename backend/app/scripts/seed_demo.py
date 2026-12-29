@@ -63,7 +63,12 @@ from app.modules.finance.schemas import (
     JournalLineInput,
     JournalPostRequest,
 )
-from app.modules.inventory.models import InvWarehouse, StockMovementType, StockReferenceType
+from app.modules.inventory.models import (
+    InvStockLedger,
+    InvWarehouse,
+    StockMovementType,
+    StockReferenceType,
+)
 from app.modules.inventory.stock_service import (
     apply_stock_movement,
     ensure_and_lock_stock_balances,
@@ -592,6 +597,14 @@ async def _seed_apex_domain_data(
             )
             db.add(wh)
             await db.flush()
+
+        ob_stk = await db.scalar(
+            select(InvStockLedger.id).where(
+                InvStockLedger.tenant_id == apex_id,
+                InvStockLedger.reference_number == "DEMO-OB-STK",
+            )
+        )
+        if ob_stk is None:
             bal_map = await ensure_and_lock_stock_balances(
                 db, tenant_id=apex_id, pairs=[(wh.id, good_prod.id)]
             )
@@ -1033,6 +1046,7 @@ async def _seed_apex_domain_data(
                             po_line_id=po_sent.lines[0].id,
                             grn_line_id=grn_posted.lines[0].id,
                             tax_rate_id=tax18_in_b.id if tax18_in_b else None,
+                            itc_eligibility="eligible" if tax18_in_b else None,
                             description="Industrial Control Valve (Demo)",
                             hsn_sac_code="8481",
                             quantity=Decimal("10.0000"),
@@ -1093,8 +1107,8 @@ async def _seed_apex_domain_data(
         # Ensure unused import stays referenced cleanly for readers
         _ = ProcGoodsReceipt
 
-    # Phase C (fresh tx): 3D-3a Payment Accounts, Activations (SoD ON), Receipts & Supplier Payments
-    async with factory.begin() as db:
+    # Phase C (self-committing payment services): accounts, activations, receipts & payments
+    async with factory() as db:
         await set_tenant_context(db, apex_id)
         org_set_c = await db.scalar(
             select(OrganizationSetting).where(OrganizationSetting.tenant_id == apex_id)
@@ -1104,7 +1118,9 @@ async def _seed_apex_domain_data(
         demo_today_c = org_today(org_set_c)
         accts_c = (await list_accounts(db, principal=admin_p, limit=100)).items
         by_code_c = {a.code: a.id for a in accts_c}
+        await db.commit()
 
+        await set_tenant_context(db, apex_id)
         bank_pa = await db.scalar(
             select(FinPaymentAccount).where(
                 FinPaymentAccount.tenant_id == apex_id,
@@ -1126,10 +1142,13 @@ async def _seed_apex_domain_data(
                 ),
                 idempotency_key=f"demo-pa-bank-{apex_id}",
             )
+            await set_tenant_context(db, apex_id)
             bank_pa = await db.scalar(
                 select(FinPaymentAccount).where(FinPaymentAccount.id == bank_dto.id)
             )
+        await db.commit()
 
+        await set_tenant_context(db, apex_id)
         cash_pa = await db.scalar(
             select(FinPaymentAccount).where(
                 FinPaymentAccount.tenant_id == apex_id,
@@ -1150,16 +1169,33 @@ async def _seed_apex_domain_data(
                 ),
                 idempotency_key=f"demo-pa-cash-{apex_id}",
             )
+        await db.commit()
 
         # Activate Customer Receipts (3D-3a) & Supplier Payments (3D-3b) on Apex ONLY; SoD kept ON
-        if org_set_c is not None and not org_set_c.receipts_enabled:
+        await set_tenant_context(db, apex_id)
+        rc_enabled = bool(
+            await db.scalar(
+                select(OrganizationSetting.receipts_enabled).where(
+                    OrganizationSetting.tenant_id == apex_id
+                )
+            )
+        )
+        if not rc_enabled:
             await activate_receipts(
                 db,
                 principal=admin_p,
                 payload=ReceiptsActivateRequest(allow_self_post=False),
                 idempotency_key=f"demo-rc-act-{apex_id}",
             )
-        if org_set_c is not None and not org_set_c.supplier_payments_enabled:
+        await set_tenant_context(db, apex_id)
+        sp_enabled = bool(
+            await db.scalar(
+                select(OrganizationSetting.supplier_payments_enabled).where(
+                    OrganizationSetting.tenant_id == apex_id
+                )
+            )
+        )
+        if not sp_enabled:
             await activate_supplier_payments(
                 db,
                 principal=admin_p,
@@ -1167,6 +1203,8 @@ async def _seed_apex_domain_data(
                 idempotency_key=f"demo-sp-act-{apex_id}",
             )
 
+        await set_tenant_context(db, apex_id)
+        bank_pa_id = bank_pa.id if bank_pa is not None else None
         mh_buyer_c = await db.scalar(
             select(CrmAccount).where(
                 CrmAccount.tenant_id == apex_id,
@@ -1199,29 +1237,34 @@ async def _seed_apex_domain_data(
                 FinPayment.canonical_transaction_id == "DEMO-UTR-RC-10000",
             )
         )
+        mh_buyer_id = mh_buyer_c.id if mh_buyer_c is not None else None
+        ka_buyer_id = ka_buyer_c.id if ka_buyer_c is not None else None
+        inv1_id = inv1_c.id if inv1_c is not None else None
+        inv2_id = inv2_c.id if inv2_c is not None else None
         if (
             rc1_exists is None
-            and bank_pa is not None
-            and mh_buyer_c is not None
-            and inv1_c is not None
+            and bank_pa_id is not None
+            and mh_buyer_id is not None
+            and inv1_id is not None
         ):
             rc1_d = await create_receipt_draft(
                 db,
                 principal=admin_p,
                 payload=ReceiptCreateRequest(
-                    crm_account_id=mh_buyer_c.id,
-                    payment_account_id=bank_pa.id,
+                    crm_account_id=mh_buyer_id,
+                    payment_account_id=bank_pa_id,
                     effective_date=demo_today_c,
                     method="bank_transfer",
                     gross_amount="10000.00",
                     canonical_transaction_id="DEMO-UTR-RC-10000",
                     memo="DEMO partial receipt vs INV-1 (synthetic)",
                     initial_allocations=[
-                        ReceiptAllocationInput(invoice_id=inv1_c.id, amount="10000.00")
+                        ReceiptAllocationInput(invoice_id=inv1_id, amount="10000.00")
                     ],
                 ),
                 idempotency_key=f"demo-rc1-{apex_id}",
             )
+            await set_tenant_context(db, apex_id)
             rc1_s = await submit_receipt(
                 db,
                 principal=admin_p,
@@ -1229,6 +1272,7 @@ async def _seed_apex_domain_data(
                 payload=ReceiptVersionActionRequest(expected_version=rc1_d.version),
                 idempotency_key=f"demo-rc1-sub-{apex_id}",
             )
+            await set_tenant_context(db, apex_id)
             await post_receipt(
                 db,
                 principal=acct_p,
@@ -1240,6 +1284,7 @@ async def _seed_apex_domain_data(
             )
 
         # Customer Receipt with Advance: 8000.00 -> 5900.00 to INV-2 + 2100.00 advance (2410)
+        await set_tenant_context(db, apex_id)
         rc2_exists = await db.scalar(
             select(FinPayment).where(
                 FinPayment.tenant_id == apex_id,
@@ -1249,27 +1294,28 @@ async def _seed_apex_domain_data(
         )
         if (
             rc2_exists is None
-            and bank_pa is not None
-            and ka_buyer_c is not None
-            and inv2_c is not None
+            and bank_pa_id is not None
+            and ka_buyer_id is not None
+            and inv2_id is not None
         ):
             rc2_d = await create_receipt_draft(
                 db,
                 principal=admin_p,
                 payload=ReceiptCreateRequest(
-                    crm_account_id=ka_buyer_c.id,
-                    payment_account_id=bank_pa.id,
+                    crm_account_id=ka_buyer_id,
+                    payment_account_id=bank_pa_id,
                     effective_date=demo_today_c,
                     method="bank_transfer",
                     gross_amount="8000.00",
                     canonical_transaction_id="DEMO-UTR-RC-8000",
                     memo="DEMO receipt + 2100.00 customer advance (synthetic)",
                     initial_allocations=[
-                        ReceiptAllocationInput(invoice_id=inv2_c.id, amount="5900.00")
+                        ReceiptAllocationInput(invoice_id=inv2_id, amount="5900.00")
                     ],
                 ),
                 idempotency_key=f"demo-rc2-{apex_id}",
             )
+            await set_tenant_context(db, apex_id)
             rc2_s = await submit_receipt(
                 db,
                 principal=admin_p,
@@ -1277,6 +1323,7 @@ async def _seed_apex_domain_data(
                 payload=ReceiptVersionActionRequest(expected_version=rc2_d.version),
                 idempotency_key=f"demo-rc2-sub-{apex_id}",
             )
+            await set_tenant_context(db, apex_id)
             await post_receipt(
                 db,
                 principal=acct_p,
@@ -1287,6 +1334,7 @@ async def _seed_apex_domain_data(
                 idempotency_key=f"demo-rc2-post-{apex_id}",
             )
 
+        await set_tenant_context(db, apex_id)
         sup1_c = await db.scalar(
             select(ProcSupplier).where(
                 ProcSupplier.tenant_id == apex_id, ProcSupplier.code == "SUP-DEMO-01"
@@ -1309,6 +1357,10 @@ async def _seed_apex_domain_data(
                 ApBill.supplier_invoice_number == "DEMO-SINV-002",
             )
         )
+        sup1_id = sup1_c.id if sup1_c is not None else None
+        sup2_id = sup2_c.id if sup2_c is not None else None
+        bill1_id = bill1_c.id if bill1_c is not None else None
+        bill2_id = bill2_c.id if bill2_c is not None else None
         # Partial Supplier Payment: 5000.00 against Bill 1 (9440.00 -> 4440.00 open)
         sp1_exists = await db.scalar(
             select(FinPayment).where(
@@ -1319,27 +1371,28 @@ async def _seed_apex_domain_data(
         )
         if (
             sp1_exists is None
-            and bank_pa is not None
-            and sup1_c is not None
-            and bill1_c is not None
+            and bank_pa_id is not None
+            and sup1_id is not None
+            and bill1_id is not None
         ):
             sp1_d = await create_supplier_payment_draft(
                 db,
                 principal=admin_p,
                 payload=SupplierPaymentCreateRequest(
-                    supplier_id=sup1_c.id,
-                    payment_account_id=bank_pa.id,
+                    supplier_id=sup1_id,
+                    payment_account_id=bank_pa_id,
                     effective_date=demo_today_c,
                     method="bank_transfer",
                     gross_amount="5000.00",
                     canonical_transaction_id="DEMO-UTR-SP-5000",
                     memo="DEMO partial supplier payment vs Bill 1 (synthetic)",
                     initial_allocations=[
-                        SupplierPaymentAllocationInput(bill_id=bill1_c.id, amount="5000.00")
+                        SupplierPaymentAllocationInput(bill_id=bill1_id, amount="5000.00")
                     ],
                 ),
                 idempotency_key=f"demo-sp1-{apex_id}",
             )
+            await set_tenant_context(db, apex_id)
             sp1_s = await submit_supplier_payment(
                 db,
                 principal=admin_p,
@@ -1347,6 +1400,7 @@ async def _seed_apex_domain_data(
                 payload=SupplierPaymentVersionActionRequest(expected_version=sp1_d.version),
                 idempotency_key=f"demo-sp1-sub-{apex_id}",
             )
+            await set_tenant_context(db, apex_id)
             await post_supplier_payment(
                 db,
                 principal=acct_p,
@@ -1358,6 +1412,7 @@ async def _seed_apex_domain_data(
             )
 
         # Supplier Payment with Advance: 6000.00 -> 4000.00 to Bill 2 + 2000.00 advance (1410)
+        await set_tenant_context(db, apex_id)
         sp2_exists = await db.scalar(
             select(FinPayment).where(
                 FinPayment.tenant_id == apex_id,
@@ -1367,27 +1422,28 @@ async def _seed_apex_domain_data(
         )
         if (
             sp2_exists is None
-            and bank_pa is not None
-            and sup2_c is not None
-            and bill2_c is not None
+            and bank_pa_id is not None
+            and sup2_id is not None
+            and bill2_id is not None
         ):
             sp2_d = await create_supplier_payment_draft(
                 db,
                 principal=admin_p,
                 payload=SupplierPaymentCreateRequest(
-                    supplier_id=sup2_c.id,
-                    payment_account_id=bank_pa.id,
+                    supplier_id=sup2_id,
+                    payment_account_id=bank_pa_id,
                     effective_date=demo_today_c,
                     method="bank_transfer",
                     gross_amount="6000.00",
                     canonical_transaction_id="DEMO-UTR-SP-6000",
                     memo="DEMO supplier payment + 2000.00 advance (synthetic)",
                     initial_allocations=[
-                        SupplierPaymentAllocationInput(bill_id=bill2_c.id, amount="4000.00")
+                        SupplierPaymentAllocationInput(bill_id=bill2_id, amount="4000.00")
                     ],
                 ),
                 idempotency_key=f"demo-sp2-{apex_id}",
             )
+            await set_tenant_context(db, apex_id)
             sp2_s = await submit_supplier_payment(
                 db,
                 principal=admin_p,
@@ -1395,6 +1451,7 @@ async def _seed_apex_domain_data(
                 payload=SupplierPaymentVersionActionRequest(expected_version=sp2_d.version),
                 idempotency_key=f"demo-sp2-sub-{apex_id}",
             )
+            await set_tenant_context(db, apex_id)
             await post_supplier_payment(
                 db,
                 principal=acct_p,
