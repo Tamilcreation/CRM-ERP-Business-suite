@@ -1,0 +1,26 @@
+# Exclude host dependencies, build artifacts, secrets, and tests from Docker build context.
+# Prevents local Windows/macOS node_modules or .next from overlaying the container deps stage.
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.dump
+*.bak
+*.log
+
+.git
+.gitignore
+node_modules
+.next
+out
+coverage
+tsconfig.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+tests
+.DS_Store
+Thumbs.db

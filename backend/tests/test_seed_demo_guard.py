@@ -96,3 +96,18 @@ def test_demo_export_excludes_secrets_and_generates_checksums() -> None:
     assert ".env.demo" not in src.split("$filesToCopy", maxsplit=1)[-1]
     assert "SHA256SUMS.txt" in src
     assert "manifest.json" in src
+
+
+def test_dockerignore_excludes_host_artifacts_and_secrets() -> None:
+    be = (REPO_ROOT / "backend" / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    fe = (REPO_ROOT / "frontend" / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    for required in (".env", ".env.*", ".venv", "__pycache__", "tests", "*.dump"):
+        assert required in be
+    for required in (".env", ".env.*", "node_modules", ".next", "tsconfig.tsbuildinfo", "tests"):
+        assert required in fe
+    # Preserve required build inputs
+    assert "package.json" not in fe
+    assert "package-lock.json" not in fe
+    assert "pyproject.toml" not in be
+    assert "migrations" not in be
+    assert "app" not in be
