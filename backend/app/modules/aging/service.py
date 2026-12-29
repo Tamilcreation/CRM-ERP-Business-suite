@@ -9,7 +9,7 @@ from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictError
+from app.core.exceptions import BadRequestError, ConflictError
 from app.modules.aging.engine import run_aging_details, run_aging_summary
 from app.modules.aging.schemas import (
     AgingBucketLiteral,
@@ -272,6 +272,11 @@ async def _export_aging_csv(
         limit=EXPORT_MAX_ROWS,
         offset=0,
     )
+    if report.total_documents > EXPORT_MAX_ROWS:
+        raise BadRequestError(
+            f"Export exceeds the {EXPORT_MAX_ROWS}-row limit "
+            f"({report.total_documents} rows matched). Narrow filters."
+        )
     headers = [
         "as_of_date",
         "domain",

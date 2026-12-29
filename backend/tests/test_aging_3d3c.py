@@ -1439,3 +1439,383 @@ async def test_same_day_split_multi_receipt_filters_and_csv_parity(
             assert q_miss.total_parties == 0 and q_miss.totals.total_outstanding == "0.00"
     finally:
         await env["engine"].dispose()
+
+
+@pytest.mark.asyncio
+async def test_csv_export_limit_4999_5000_5001_rejects_truncation() -> None:
+    """Step 0.2: 4,999 & 5,000 rows succeed; 5,001 rows fail closed (HTTP 400) for AR & AP."""
+    env = await _make_env(activate_rcpt=False, activate_sup=False, fy_years=(2026,))
+    factory: async_sessionmaker[AsyncSession] = env["factory"]
+    today = date(2026, 12, 1)
+    try:
+        from app.modules.ar.models import ArInvoice
+        from app.modules.finance.models import FinFiscalPeriod, JournalSourceModule
+        from app.modules.finance.posting_service import post_system_journal_entry
+
+        async with factory.begin() as db:
+            p_je = await post_system_journal_entry(
+                db,
+                tenant_id=env["org_id"],
+                actor_user_id=env["p1"].user_id,
+                actor_membership_id=env["p2"].membership_id,
+                posting_date=today,
+                description="Limit test seed",
+                source_module=JournalSourceModule.AR,
+                source_type="invoice",
+                source_id=uuid.uuid4(),
+                source_event="issue",
+                lines=[
+                    JournalLineInput(
+                        account_id=env["accts"]["1200"], debit_amount=Decimal("5001.00")
+                    ),
+                    JournalLineInput(
+                        account_id=env["accts"]["4100"], credit_amount=Decimal("5001.00")
+                    ),
+                ],
+            )
+            fy_id = await db.scalar(
+                select(FinFiscalPeriod.fiscal_year_id).where(
+                    FinFiscalPeriod.id == p_je.fiscal_period_id
+                )
+            )
+            assert fy_id is not None
+
+            def _add_ar(n: int, start: int) -> None:
+                db.add_all(
+                    [
+                        ArInvoice(
+                            id=uuid.uuid4(),
+                            tenant_id=env["org_id"],
+                            invoice_number=f"L{start + i:06d}",
+                            series_prefix="L",
+                            journal_entry_id=p_je.id,
+                            crm_account_id=env["cust1"],
+                            status=InvoiceStatus.ISSUED.value,
+                            invoice_date=today,
+                            due_date=today,
+                            currency="INR",
+                            supply_type="non_gst",
+                            price_mode="exclusive",
+                            taxable_subtotal=Decimal("1.00"),
+                            grand_total=Decimal("1.00"),
+                            creator_membership_id=env["p1"].membership_id,
+                            issued_at=datetime(2026, 12, 1, tzinfo=UTC),
+                            issued_by_membership_id=env["p2"].membership_id,
+                        )
+                        for i in range(n)
+                    ]
+                )
+
+            def _add_ap(n: int, start: int) -> None:
+                db.add_all(
+                    [
+                        ApBill(
+                            id=uuid.uuid4(),
+                            tenant_id=env["org_id"],
+                            bill_number=f"LB-{start + i:06d}",
+                            series_prefix="LB",
+                            bill_kind=ApBillKind.STANDALONE.value,
+                            standalone_classification=ApStandaloneClassification.EXPENSE.value,
+                            supplier_invoice_number=f"LS-{start + i:06d}",
+                            normalized_supplier_invoice_number=f"LS-{start + i:06d}",
+                            supplier_invoice_date=today,
+                            supplier_invoice_fy_code="FY2026",
+                            posting_date=today,
+                            due_date=today,
+                            supplier_id=env["sup1"],
+                            fiscal_year_id=fy_id,
+                            fiscal_period_id=p_je.fiscal_period_id,
+                            journal_entry_id=p_je.id,
+                            status="posted",
+                            match_status="not_applicable",
+                            currency="INR",
+                            supply_type="non_gst",
+                            price_mode="exclusive",
+                            supplier_name_snapshot="Steel Supply",
+                            taxable_subtotal=Decimal("1.00"),
+                            grand_total=Decimal("1.00"),
+                            creator_membership_id=env["p1"].membership_id,
+                            posted_at=datetime(2026, 12, 1, tzinfo=UTC),
+                            posted_by_membership_id=env["p2"].membership_id,
+                        )
+                        for i in range(n)
+                    ]
+                )
+
+            _add_ar(4999, 0)
+            _add_ap(4999, 0)
+            await db.flush()
+
+        # 4,999 rows -> OK
+        async with factory.begin() as db:
+            ar_csv = await export_ar_aging_csv(db, principal=env["p1"], as_of_date=today)
+            ap_csv = await export_ap_aging_csv(db, principal=env["p1"], as_of_date=today)
+            assert len(list(csv.DictReader(io.StringIO(ar_csv)))) == 4999
+            assert len(list(csv.DictReader(io.StringIO(ap_csv)))) == 4999
+
+        # Add 1 -> 5,000 rows -> OK
+        async with factory.begin() as db:
+            db.add(
+                ArInvoice(
+                    id=uuid.uuid4(),
+                    tenant_id=env["org_id"],
+                    invoice_number="L004999",
+                    series_prefix="L",
+                    journal_entry_id=p_je.id,
+                    crm_account_id=env["cust1"],
+                    status=InvoiceStatus.ISSUED.value,
+                    invoice_date=today,
+                    due_date=today,
+                    currency="INR",
+                    supply_type="non_gst",
+                    price_mode="exclusive",
+                    taxable_subtotal=Decimal("1.00"),
+                    grand_total=Decimal("1.00"),
+                    creator_membership_id=env["p1"].membership_id,
+                    issued_at=datetime(2026, 12, 1, tzinfo=UTC),
+                    issued_by_membership_id=env["p2"].membership_id,
+                )
+            )
+            db.add(
+                ApBill(
+                    id=uuid.uuid4(),
+                    tenant_id=env["org_id"],
+                    bill_number="LB-004999",
+                    series_prefix="LB",
+                    bill_kind=ApBillKind.STANDALONE.value,
+                    standalone_classification=ApStandaloneClassification.EXPENSE.value,
+                    supplier_invoice_number="LS-004999",
+                    normalized_supplier_invoice_number="LS-004999",
+                    supplier_invoice_date=today,
+                    supplier_invoice_fy_code="FY2026",
+                    posting_date=today,
+                    due_date=today,
+                    supplier_id=env["sup1"],
+                    fiscal_year_id=fy_id,
+                    fiscal_period_id=p_je.fiscal_period_id,
+                    journal_entry_id=p_je.id,
+                    status="posted",
+                    match_status="not_applicable",
+                    currency="INR",
+                    supply_type="non_gst",
+                    price_mode="exclusive",
+                    supplier_name_snapshot="Steel Supply",
+                    taxable_subtotal=Decimal("1.00"),
+                    grand_total=Decimal("1.00"),
+                    creator_membership_id=env["p1"].membership_id,
+                    posted_at=datetime(2026, 12, 1, tzinfo=UTC),
+                    posted_by_membership_id=env["p2"].membership_id,
+                )
+            )
+        async with factory.begin() as db:
+            ar_csv = await export_ar_aging_csv(db, principal=env["p1"], as_of_date=today)
+            ap_csv = await export_ap_aging_csv(db, principal=env["p1"], as_of_date=today)
+            assert len(list(csv.DictReader(io.StringIO(ar_csv)))) == 5000
+            assert len(list(csv.DictReader(io.StringIO(ap_csv)))) == 5000
+
+        # Add 1 -> 5,001 rows -> MUST reject with HTTP 400 (no silent truncation, no audit!)
+        async with factory.begin() as db:
+            db.add(
+                ArInvoice(
+                    id=uuid.uuid4(),
+                    tenant_id=env["org_id"],
+                    invoice_number="L005000",
+                    series_prefix="L",
+                    journal_entry_id=p_je.id,
+                    crm_account_id=env["cust1"],
+                    status=InvoiceStatus.ISSUED.value,
+                    invoice_date=today,
+                    due_date=today,
+                    currency="INR",
+                    supply_type="non_gst",
+                    price_mode="exclusive",
+                    taxable_subtotal=Decimal("1.00"),
+                    grand_total=Decimal("1.00"),
+                    creator_membership_id=env["p1"].membership_id,
+                    issued_at=datetime(2026, 12, 1, tzinfo=UTC),
+                    issued_by_membership_id=env["p2"].membership_id,
+                )
+            )
+            db.add(
+                ApBill(
+                    id=uuid.uuid4(),
+                    tenant_id=env["org_id"],
+                    bill_number="LB-005000",
+                    series_prefix="LB",
+                    bill_kind=ApBillKind.STANDALONE.value,
+                    standalone_classification=ApStandaloneClassification.EXPENSE.value,
+                    supplier_invoice_number="LS-005000",
+                    normalized_supplier_invoice_number="LS-005000",
+                    supplier_invoice_date=today,
+                    supplier_invoice_fy_code="FY2026",
+                    posting_date=today,
+                    due_date=today,
+                    supplier_id=env["sup1"],
+                    fiscal_year_id=fy_id,
+                    fiscal_period_id=p_je.fiscal_period_id,
+                    journal_entry_id=p_je.id,
+                    status="posted",
+                    match_status="not_applicable",
+                    currency="INR",
+                    supply_type="non_gst",
+                    price_mode="exclusive",
+                    supplier_name_snapshot="Steel Supply",
+                    taxable_subtotal=Decimal("1.00"),
+                    grand_total=Decimal("1.00"),
+                    creator_membership_id=env["p1"].membership_id,
+                    posted_at=datetime(2026, 12, 1, tzinfo=UTC),
+                    posted_by_membership_id=env["p2"].membership_id,
+                )
+            )
+        app = create_app()
+
+        async def _override_db():  # type: ignore[no-untyped-def]
+            async with factory() as s:
+                yield s
+
+        app.dependency_overrides[get_db_session] = _override_db
+        app.dependency_overrides[require_active_organization] = lambda: env["p1"]
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+                for path in (
+                    "/api/v1/finance/reports/ar-aging/export",
+                    "/api/v1/finance/reports/ap-aging/export",
+                ):
+                    res = await c.get(path, params={"as_of_date": today.isoformat()})
+                    assert res.status_code == 400, res.text
+                    err = res.json()["error"]
+                    assert err["code"] == "bad_request"
+                    assert "5000" in err["message"]
+        finally:
+            app.dependency_overrides.clear()
+
+        # Exactly 2 audit rows per domain (for 4,999 and 5,000), ZERO for rejected 5,001
+        async with factory() as db:
+            ar_audits = list(
+                (
+                    await db.scalars(
+                        select(AuditLog.action).where(
+                            AuditLog.tenant_id == env["org_id"],
+                            AuditLog.action == "finance.ar_aging.exported",
+                        )
+                    )
+                ).all()
+            )
+            ap_audits = list(
+                (
+                    await db.scalars(
+                        select(AuditLog.action).where(
+                            AuditLog.tenant_id == env["org_id"],
+                            AuditLog.action == "finance.ap_aging.exported",
+                        )
+                    )
+                ).all()
+            )
+            assert len(ar_audits) == 2
+            assert len(ap_audits) == 2
+    finally:
+        await env["engine"].dispose()
+
+
+@pytest.mark.asyncio
+async def test_custom_role_rbac_matrix_and_default_org_timezone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Step 0.1 & 0.3: full 7 custom-role matrix + Asia/Kolkata vs UTC default as_of_date."""
+    env = await _make_env(
+        activate_rcpt=False, activate_sup=False, timezone="Asia/Kolkata", fy_years=(2026,)
+    )
+    factory: async_sessionmaker[AsyncSession] = env["factory"]
+    try:
+        # Controlled clock: 2026-12-29T20:00Z = 2026-12-30 in Asia/Kolkata, 2026-12-29 in UTC
+        from app.modules.aging import service as aging_service
+
+        ist_now = datetime(2026, 12, 29, 20, 0, tzinfo=UTC)
+        monkeypatch.setattr(
+            aging_service, "org_today", lambda s: org_today(s, now_utc=ist_now)
+        )
+        async with factory() as db:
+            s_ist = await get_ar_aging_summary(db, principal=env["p1"])
+            assert s_ist.as_of_date == date(2026, 12, 30)
+            assert s_ist.org_timezone == "Asia/Kolkata"
+
+        app = create_app()
+
+        async def _override_db():  # type: ignore[no-untyped-def]
+            async with factory() as s:
+                yield s
+
+        def _ctx(perms: set[str]) -> TenantPrincipalContext:
+            return TenantPrincipalContext(
+                user_id=env["p1"].user_id,
+                email=env["p1"].email,
+                session_id=uuid.uuid4(),
+                active_organization_id=env["org_id"],
+                membership_id=env["p1"].membership_id,
+                permissions=frozenset(perms),
+            )
+
+        matrix: list[tuple[str, set[str], dict[str, int]]] = [
+            (
+                "ar_read_only",
+                {"finance:ar_aging:read"},
+                {
+                    "/api/v1/finance/reports/ar-aging": 200,
+                    "/api/v1/finance/reports/ar-aging/details": 200,
+                    "/api/v1/finance/reports/ar-aging/export": 403,
+                    "/api/v1/finance/reports/ap-aging": 403,
+                    "/api/v1/finance/reports/ap-aging/details": 403,
+                    "/api/v1/finance/reports/ap-aging/export": 403,
+                },
+            ),
+            (
+                "ap_read_only",
+                {"finance:ap_aging:read"},
+                {
+                    "/api/v1/finance/reports/ar-aging": 403,
+                    "/api/v1/finance/reports/ar-aging/details": 403,
+                    "/api/v1/finance/reports/ar-aging/export": 403,
+                    "/api/v1/finance/reports/ap-aging": 200,
+                    "/api/v1/finance/reports/ap-aging/details": 200,
+                    "/api/v1/finance/reports/ap-aging/export": 403,
+                },
+            ),
+            (
+                "export_only",
+                {"finance:ar_aging:export", "finance:ap_aging:export"},
+                {
+                    "/api/v1/finance/reports/ar-aging": 403,
+                    "/api/v1/finance/reports/ar-aging/details": 403,
+                    "/api/v1/finance/reports/ar-aging/export": 200,
+                    "/api/v1/finance/reports/ap-aging": 403,
+                    "/api/v1/finance/reports/ap-aging/details": 403,
+                    "/api/v1/finance/reports/ap-aging/export": 200,
+                },
+            ),
+            (
+                "none",
+                set(),
+                {
+                    "/api/v1/finance/reports/ar-aging": 403,
+                    "/api/v1/finance/reports/ar-aging/details": 403,
+                    "/api/v1/finance/reports/ar-aging/export": 403,
+                    "/api/v1/finance/reports/ap-aging": 403,
+                    "/api/v1/finance/reports/ap-aging/details": 403,
+                    "/api/v1/finance/reports/ap-aging/export": 403,
+                },
+            ),
+        ]
+        app.dependency_overrides[get_db_session] = _override_db
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+                for role_name, perm_set, expected in matrix:
+                    app.dependency_overrides[require_active_organization] = (
+                        lambda ps=perm_set: _ctx(ps)
+                    )
+                    for path, status_code in expected.items():
+                        res = await c.get(path, params={"as_of_date": "2026-12-01"})
+                        assert res.status_code == status_code, f"{role_name} {path}: {res.text}"
+        finally:
+            app.dependency_overrides.clear()
+    finally:
+        await env["engine"].dispose()
