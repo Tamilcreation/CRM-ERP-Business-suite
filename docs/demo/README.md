@@ -56,18 +56,18 @@ The default image targets `http://127.0.0.1:18000`. If serving behind the option
 
 ```powershell
 # Export pinned images + init/config + scripts + SHA256SUMS (zero secrets/DBs)
-.\scripts\demo-export-images.ps1 -OutDir demo-bundle-27ec951 -ImageTag 27ec951
+.\scripts\demo-export-images.ps1 -OutDir demo-bundle-8bc1ff3 -ImageTag 8bc1ff3
 
 # On target laptop: verify checksums & load images
-.\scripts\demo-import-images.ps1 -BundleDir .\demo-bundle-27ec951
+.\scripts\demo-import-images.ps1 -BundleDir .\demo-bundle-8bc1ff3
 
 # Start strictly offline (from repo root)
-.\scripts\demo-start.ps1 -NoBuild -PullNever -ImageTag 27ec951
+.\scripts\demo-start.ps1 -NoBuild -PullNever -ImageTag 8bc1ff3
 
 # Or start directly from the extracted offline bundle directory
-cd .\demo-bundle-27ec951
+cd .\demo-bundle-8bc1ff3
 .\scripts\demo-import-images.ps1 -BundleDir .
-.\scripts\demo-start.ps1 -NoBuild -PullNever -ImageTag 27ec951
+.\scripts\demo-start.ps1 -NoBuild -PullNever -ImageTag 8bc1ff3
 ```
 
 ### Docker Requirements (Target Machine)
@@ -76,31 +76,25 @@ cd .\demo-bundle-27ec951
 
 ---
 
-## 5. Latest Verification (`27ec951` — Phases 0 through 3D-3b)
+## 5. Latest Verification (`8bc1ff3` — Phases 0 through 3D-3b, Default Ports `13000`/`18000`)
 
-- **Verified runtime commit & CI:** `27ec951` (`fix(demo): seed opening stock before SO confirm, set ITC, and commit Phase C`; builds on `d4ca259` and `817a921`) — [CI run `52574051347`](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52574051347) **3/3 GREEN** (Backend `2m53s`, Frontend `1m38s`, Live PostgreSQL RLS/Redis/Celery/Docker/Nginx `6m31s`).
+- **Verified runtime commit & CI:** `8bc1ff3` (`build(docker): add backend and frontend .dockerignore exclusions`; builds on `27ec951` [CI `52574051347`](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52574051347) and `e8d6c0e` [CI `52575837646`](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52575837646)) — [CI run `52579858951`](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52579858951) **3/3 GREEN** (Frontend `1m33s`, Backend `2m30s`, Live PostgreSQL `5m48s`).
+- **Build-context fix verified:** Added `backend/.dockerignore` (`3.23 MB → 29.28 kB`) and `frontend/.dockerignore` (`1.03 GB → 16.41 kB`, clean build `8m10s → 2m26s`). Prevents host `node_modules/`, `.next/`, `.venv/`, caches, and `.env*` from entering Docker builds.
+- **Bundle `demo-bundle-8bc1ff3`:** **`355.5 MB`**, `12` files, `FORBIDDEN_FILES=0`, `14/14` checked secret values absent from tar, `bs-demo-images.tar` = `372,767,744` bytes (SHA-256 `b63dafecb9433e28186aba64469414c97bd35c644b5cf286e16d98af400d6031`).
+  - `bs-demo-backend:8bc1ff3`: `sha256:2d67e33616a531615d1a75f37311c502a71f4433fb3833918e5940a44d3b208c`
+  - `bs-demo-frontend:8bc1ff3`: `sha256:b7cd7ed89fc51811e6aa65dc02423e51e71997b7c89863fd0cf8dec8a0ba00a8` (baked CSP `connect-src 'self' http://127.0.0.1:18000`, chunk URL `http://127.0.0.1:18000`)
 - **Bootstrap & Backfills (all idempotent, fail-closed `business_suite_demo` only):**
-  - Alembic `upgrade head` through `20261228_0022` (`0001 → 0022`).
-  - All 10 catalog backfills (`2D`, `2E`, `3A`, `3B`, `3C`, `3D-1`, `3D-2a`, `3D-2b`, `3D-3a`, `3D-3b`).
-  - All 13 tenant backfills (`2A`–`3D-3b`) for **Apex Industrial Demo** (`INR`/GST) & **Northwind Services Demo** (`USD`/non-GST).
-- **Synthetic Demo Dataset (`Apex Industrial Demo` only; SoD enforced `self_post=false`, `ap_allow_self_issue_bill=false`, `allow_negative_stock=false`):**
-  - 2 customers (`Bharat Precision Works`, `Deccan Systems`), 2 suppliers (`Western Alloys & Fittings`, `Southern Precision Tools`), 2 products (`DEMO-VALVE-01`, `DEMO-AMC-01`), `MAIN` warehouse (`50 × 800.00` opening stock).
-  - 1 confirmed Sales Order (`2` units reserved), balanced opening balance JE (`250000.00`), **Inventory GL (`3D-2a`) active**, **PO → GRN (`10 × 800.00`) → AP Bill 1 (`po_grn`, `9440.00` incl. 18% synthetic input GST)**, AP Bill 2 (`standalone` service `4000.00`).
-  - 2 issued AR invoices + 1 issued credit note (`INV-1` net `13275.00`, `INV-2` `5900.00`), shared payment accounts (`DEMO-BANK`, `DEMO-CASH`).
-  - **Customer Receipts (`3D-3a`):** partial `10000.00` vs `INV-1` (`3275.00` open) + `8000.00` (`5900.00` to `INV-2`, `2100.00` advance in `2410`).
-  - **Supplier Payments (`3D-3b`):** partial `5000.00` vs Bill 1 (`4440.00` open) + `6000.00` (`4000.00` to Bill 2, `2000.00` advance in `1410`).
-  - **Northwind Services Demo** stays unactivated (`USD`, non-GST) for tenant isolation & disabled-feature demos.
-- **Checks passed (`21/21` on empty volumes + `21/21` after `down` / restart & repeat bootstrap in isolated `bs-demo-v2test`):**
-  - Backend `/api/v1/health/ready` (`12/12` `ok`) & Frontend `/api/health` (`200`, container `healthy`).
-  - All 6 `.businesssuite.app` demo logins (`admin`, `sales.manager`, `sales.rep`, `readonly`, `billing`, `accountant`).
-  - Exact `0.00` variance tie-outs: `Inventory 1300 = 48000.00` (`1310 = 0.00`), `GRNI 2150 = 0.00`, `AR 1200 = 3275.00`, `Customer Advances 2410 = 2100.00`, `AP 2100 = 4440.00`, `Supplier Advances 1410 = 2000.00`.
-  - Trial Balance balanced (`316965.00 / 316965.00`).
-  - Tenant isolation (`sales.rep` switch to Northwind `403`, Northwind `0` receipts / `0` payments / unactivated, cross-tenant GET `404`).
-- **Previous fallback bundle preserved:** `demo-bundle` (`e8371ff`, [CI `51081984504`](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51081984504)) remains intact and unmodified.
+  - Alembic `upgrade head` through `20261228_0022` (`0001 → 0022`), all 10 catalog backfills (`2D`–`3D-3b`), all 13 tenant backfills (`2A`–`3D-3b`) for **Apex Industrial Demo** (`INR`/GST) & **Northwind Services Demo** (`USD`/non-GST).
+- **Real Chromium verification on EXACT default ports `13000`/`18000` (`20/20` empty-volume + `20/20` post-restart):**
+  - Loaded exact `demo-bundle-8bc1ff3` with `--no-build --pull never` in isolated project `bs-demo-8bc-check` (override limited strictly to project name, temporary env file, and non-conflicting subnet `172.31.0.0/24` + `TRUSTED_PROXY_CIDRS`; **zero port or API URL overrides**).
+  - All browser API requests targeted exact `http://127.0.0.1:18000`; **`0` CSP violations**, **`0` console/page/5xx errors**.
+  - All 6 `.businesssuite.app` demo logins passed in Chromium (`admin`, `sales.manager`, `sales.rep`, `readonly`, `billing`, `accountant`).
+  - Verified `/finance/receipts` (`DEMO-UTR-RC-10000`, `DEMO-UTR-RC-8000`), `/finance/supplier-payments` (`DEMO-UTR-SP-5000`, `DEMO-UTR-SP-6000`), and `/finance/reconciliation` UI (no stale 3D-3b banner).
+  - Exact `0.00` variance tie-outs: `Inventory 1300 = 48000.00` (`1310 = 0.00`), `GRNI 2150 = 0.00`, `AR 1200 = 3275.00`, `Customer Advances 2410 = 2100.00`, `AP 2100 = 4440.00`, `Supplier Advances 1410 = 2000.00`, Trial Balance `316965.00 / 316965.00`.
+  - Tenant isolation (`sales.rep` restricted to Apex only, Northwind `0/0` & cross-tenant `GET` `404`). SoD kept ON (`self_post=false`). Zero duplicate seed records after stop/restart.
+- **Preserved fallback bundles & running stack:** Original `bs-demo` (`e8371ff`) volumes and `.env.demo` preserved and restarted cleanly; fallback bundles `demo-bundle` (`e8371ff`) and `demo-bundle-27ec951` remain intact.
 - **Known limitations:**
-  - `bs-demo-frontend:27ec951` was retagged from `bs-demo-frontend:d4ca259` (`git diff d4ca259 27ec951 -- frontend/` is empty; `d4ca259` built cleanly from scratch with `59/59` Next.js routes).
-  - `bs-demo-v2test` tested `27ec951` on alternate ports (`13200`/`18200`) to avoid stopping the original running `bs-demo` stack on `13000`/`18000`; therefore the default-port (`13000`/`18000`) startup of `demo-bundle-27ec951` has **not** been executed on this machine yet pending approval to replace `bs-demo`.
-  - `frontend/` has no `.dockerignore`, causing a ~1 GB Docker build context transfer during clean frontend builds.
+  - `scripts/demo-start.ps1` hardcodes `-p bs-demo` and `.env.demo`, so isolated parallel testing used `docker compose -p bs-demo-8bc-check` directly with a subnet override (`172.31.0.0/24`).
   - Synthetic demo data only; statutory GST logic requires **qualified CA review**, and **Delivery/COGS** does not exist yet.
 
 ## 6. Previous Verification (`e8371ff`)
