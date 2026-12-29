@@ -139,6 +139,8 @@ const AP_BUSINESS_RULE_409_CODES = new Set([
   "bill_void",
   "bill_has_active_notes",
   "bill_has_billed_returns",
+  "bill_has_payments",
+  "void_before_settlement_event",
   "void_outside_original_period",
   "legacy_unposted_grn_blocked",
   "inventory_gl_not_enabled_for_grn_bill",
@@ -196,6 +198,10 @@ export function formatApErrorMessage(error: unknown, fallback: string): string {
         return `Historical GRNI reconciliation mismatch — manual review required. ${error.message}`;
       case "bill_has_billed_returns":
         return "Cannot void this bill because goods received against it have already-billed returns (RTS). Settle via a linked AP Debit Note instead.";
+      case "bill_has_payments":
+        return "Cannot void this bill because supplier payments are applied to it. Full-unapply those allocations first.";
+      case "void_before_settlement_event":
+        return "Cannot void this bill before its latest supplier payment settlement event date.";
       case "bill_has_active_notes":
         return "Cannot void this bill while non-void AP debit or credit notes reference it.";
       case "void_outside_original_period":

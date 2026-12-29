@@ -32,6 +32,8 @@ import { ApMatchDetailsPanel } from "@/components/finance/ap-match-details-panel
 import { INDIAN_GST_STATES } from "@/components/finance/ar-helpers";
 import { FINANCE_PERMS } from "@/components/finance/finance-helpers";
 import { FinanceRouteGuard } from "@/components/finance/finance-route-guard";
+import { SUPPLIER_PAYMENTS_PERMS } from "@/components/finance/supplier-payments-helpers";
+import { useApOpenItems } from "@/hooks/use-supplier-payments";
 import { PageHeader } from "@/components/layout/page-header";
 import { useIdempotencyIntent } from "@/components/sales/sales-helpers";
 import { Badge } from "@/components/ui/badge";
@@ -99,10 +101,21 @@ function ApBillDetailContent() {
   const canReadPos = hasPermission("procurement:orders:read");
   const canReadGrns = hasPermission("procurement:receipts:read");
   const canReadOrgSettings = hasPermission("organizations:settings:read");
+  const canReadSupplierPayments = hasPermission(SUPPLIER_PAYMENTS_PERMS.READ);
+  const canCreateSupplierPayment = hasPermission(SUPPLIER_PAYMENTS_PERMS.CREATE);
 
   const billQuery = useApBill(billId);
   const orgSettingsQuery = useOrganizationSettings(canReadOrgSettings);
   const bill = billQuery.data;
+  const openItemsForBillQuery = useApOpenItems(
+    todayIso(),
+    bill?.supplier_id ?? "",
+    true,
+    Boolean(canReadSupplierPayments && bill?.supplier_id && bill?.status === "posted")
+  );
+  const serverOpenRow = (openItemsForBillQuery.data?.items ?? []).find(
+    (item) => item.bill_id === bill?.id
+  );
   const isDraft = bill?.status === "draft" || bill?.status === "pending_approval";
   const isPosted = bill?.status === "posted";
   const isVoid = bill?.status === "void";
@@ -477,8 +490,18 @@ function ApBillDetailContent() {
               {bill.currency} {bill.grand_total}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-[11px] text-muted-foreground">
-            Paid: {bill.currency} {bill.amount_paid} (payments deferred to 3D-3)
+          <CardContent className="text-[11px] text-muted-foreground space-y-0.5">
+            <p className="font-mono tabular-nums">
+              Paid: {bill.currency} {bill.amount_paid}
+            </p>
+            <p className="font-mono tabular-nums">
+              Outstanding:{" "}
+              {serverOpenRow
+                ? `${bill.currency} ${serverOpenRow.outstanding_amount}`
+                : isPosted
+                  ? "See AP Open Items"
+                  : "—"}
+            </p>
           </CardContent>
         </Card>
         <Card>
@@ -528,6 +551,53 @@ function ApBillDetailContent() {
           </CardHeader>
         </Card>
       </div>
+
+      {isPosted && (canReadSupplierPayments || canCreateSupplierPayment) ? (
+        <Card>
+          <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">Supplier Payments</CardTitle>
+              <CardDescription>
+                Derived paid: <span className="font-mono">{bill.currency} {bill.amount_paid}</span>
+                {serverOpenRow ? (
+                  <>
+                    {" · "}Outstanding:{" "}
+                    <span className="font-mono">{bill.currency} {serverOpenRow.outstanding_amount}</span>
+                  </>
+                ) : null}
+                . The link below filters by supplier only and is not limited to this bill.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {canReadSupplierPayments ? (
+                <Link href={`/finance/supplier-payments?supplier_id=${bill.supplier_id}`}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] sm:min-h-0"
+                  >
+                    All Supplier Payments
+                  </Button>
+                </Link>
+              ) : null}
+              {canCreateSupplierPayment ? (
+                <Link
+                  href={`/finance/supplier-payments/new?supplier_id=${bill.supplier_id}&bill_id=${bill.id}`}
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="min-h-[44px] sm:min-h-0"
+                  >
+                    Record Payment
+                  </Button>
+                </Link>
+              ) : null}
+            </div>
+          </CardHeader>
+        </Card>
+      ) : null}
 
       {bill.bill_kind !== "standalone" ? (
         <ApMatchDetailsPanel

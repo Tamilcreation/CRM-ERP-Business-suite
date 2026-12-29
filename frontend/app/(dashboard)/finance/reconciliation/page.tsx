@@ -17,6 +17,12 @@ import {
   CustomerAdvancesPanel,
   CustomerOutstandingPanel,
 } from "@/components/finance/payments-reconciliation-panels";
+import { SUPPLIER_PAYMENTS_PERMS } from "@/components/finance/supplier-payments-helpers";
+import {
+  ApOpenItemsPanel,
+  SupplierAdvancesPanel,
+  SupplierOutstandingPanel,
+} from "@/components/finance/supplier-payments-reconciliation-panels";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -45,6 +51,7 @@ export default function ArReconciliationPage() {
         INVENTORY_GL_READ,
         AP_PERMS.RECONCILIATION_READ,
         RECEIPTS_PERMS.READ,
+        SUPPLIER_PAYMENTS_PERMS.READ,
       ]}
       title="Control reconciliation"
     >
@@ -63,7 +70,12 @@ export default function ArReconciliationPage() {
           <>
             <ApControlPanel key={`ap-${orgKey}`} />
             <GrniControlPanel key={`grni-${orgKey}`} />
+            <SupplierAdvancesPanel key={`supadv-${orgKey}`} />
+            <SupplierOutstandingPanel key={`supout-${orgKey}`} />
           </>
+        ) : null}
+        {hasPermission(SUPPLIER_PAYMENTS_PERMS.READ) ? (
+          <ApOpenItemsPanel key={`apoi-${orgKey}`} />
         ) : null}
       </div>
     </FinanceRouteGuard>

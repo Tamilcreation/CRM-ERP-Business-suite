@@ -125,8 +125,8 @@ export function ApControlPanel() {
                   <span className="font-mono">{recon.ap_account_code}</span>
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  As of {recon.as_of_date} ({recon.currency}) · Supplier payments & allocations
-                  deferred to Phase 3D-3
+                  As of {recon.as_of_date} ({recon.currency}) · Includes applied supplier
+                  payments from Phase 3D-3b
                 </p>
               </div>
               <Badge variant={recon.is_reconciled ? "success" : "danger"}>
@@ -165,6 +165,12 @@ export function ApControlPanel() {
                     {recon.currency} {recon.debit_notes_total}
                   </span>
                 </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Net applied payments (−)</span>
+                  <span className="font-mono tabular-nums">
+                    {recon.currency} {recon.net_applied_payments}
+                  </span>
+                </div>
                 <div className="flex justify-between border-t border-border pt-2 font-semibold">
                   <span>Subledger balance</span>
                   <span className="font-mono tabular-nums">
@@ -181,6 +187,12 @@ export function ApControlPanel() {
                   <span className="text-muted-foreground">AP module posted</span>
                   <span className="font-mono tabular-nums">
                     {recon.currency} {recon.gl_ap_module_posted}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Payments module posted</span>
+                  <span className="font-mono tabular-nums">
+                    {recon.currency} {recon.gl_payments_module_posted}
                   </span>
                 </div>
                 <div className="flex justify-between">
