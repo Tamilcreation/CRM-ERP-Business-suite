@@ -152,8 +152,7 @@ export function PaymentsCaNotice() {
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
       <p>
         Customer Receipts record money already received; they do not initiate fund transfers.
-        Supplier payment writes remain disabled until Phase 3D-3b. Qualified CA review and
-        Delivery/COGS remain required before real business adoption.
+        Qualified CA review and Delivery/COGS remain required before real business adoption.
       </p>
     </div>
   );

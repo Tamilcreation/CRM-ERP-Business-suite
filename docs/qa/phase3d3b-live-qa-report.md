@@ -57,6 +57,8 @@
 
 ### Exact PostgreSQL Journal Lines (`PAY-FY2026-000001`)
 
+*Why `JE-2026-000001` is not listed below:* Prior to posting `PAY-FY2026-000001`, Org A (`qa-alpha`) already posted 7 journal entries: `JE-2026-000001`–`000004` (the 4 seeded AP bills: `10000.00`, `5000.00`, `3000.00`, `4000.00`), `JE-2026-000005` (the seeded `5000.00` AR invoice), `JE-2026-000006` (B2 unexplained `1410` balance test `100.00`), and `JE-2026-000007` (its reversal). Accordingly, `PAY-FY2026-000001`'s `post` entry was numbered `JE-2026-000008`. *(By contrast, the earlier `JE-2026-000002`–`000007` example in `PROJECT_STATUS.md` came from the isolated unit test `test_b5_exact_accounting_lifecycle_and_reconciliation`, which posted only one bill `JE-2026-000001` before its payment.)*
+
 ```text
 JE-2026-000008 | post    | 1410 Supplier Advances      | Dr 10000.00 | Cr     0.00
 JE-2026-000008 | post    | 1120 Operating Bank Account | Dr     0.00 | Cr 10000.00
@@ -87,6 +89,27 @@ JE-2026-000015 | reverse | 1120 Operating Bank Account | Dr 10000.00 | Cr     0.
 | Trial Balance (`to_date=2026-12-29`) | Closing Dr `27000.00` | Closing Cr `27000.00` | **`0.00`** | **PASS** |
 
 *Mid-flight check:* During an earlier run with `200.00` of unreversed advances posted, `/reconciliation/supplier-advances` also reconciled with `sub=200.00`, `gl=200.00`, `variance=0.00`.
+
+*Bill outstanding restoration after reversing `PAY-FY2026-000001`:*
+- `BILL-2026-000001` (`10000.00` gross): `JE-2026-000009` applied `7000.00` (paid `7000.00`, outstanding `3000.00`); `JE-2026-000014` reversed `7000.00` → **restored to paid `0.00`, outstanding `10000.00`**.
+- `BILL-2026-000003` (`3000.00` gross): `JE-2026-000010` applied `3000.00` → `JE-2026-000011` unapplied `3000.00` → `JE-2026-000012` reapplied `3000.00` → `JE-2026-000013` reversed `3000.00` → **restored to paid `0.00`, outstanding `3000.00`** before `QA-ADV-4000` applied `1500.00` (final outstanding `1500.00`).
+- Final AP Control tie-out confirms exact sum: `10000.00 (BILL-1) + 2500.00 (BILL-2 after QA-ADV-4000 2500.00) + 1500.00 (BILL-3 after QA-ADV-4000 1500.00) + 4000.00 (BILL-4 Beta) = 18000.00`.
+
+### Test Coverage Matrix: Browser UI vs. API/Backend
+
+| Scenario | Verified via |
+| --- | --- |
+| Preflight unexplained `1410` error, Org A UI activation, readable `1410` / `2410` GL names, read-only SoD | **Real Chromium UI** |
+| Inactive `1410`, no active payment account, legacy nonzero `amount_paid`, duplicate activation, `receipts_enabled=false` independence, Org B self-post | **Live QA API** |
+| Reverse independence (`supplier_payments_enabled=false` while `receipts_enabled=true`) | **Backend automated test** (`test_activation_independence_and_preflight_guards`) |
+| Draft create (`10000` w/ `7000` alloc), edit (`v2`), submit, posted detail, bill detail `"All Supplier Payments"` disclaimer, double-click `Save Draft`/`Post`/`Allocate`/`Full Unapply`/`Reverse` | **Real Chromium UI** |
+| Maker SoD block (`403`), reject/resubmit/post, bill void block (`409`), multi-bill `QA-ADV-4000`, draft cancel, lost-response `Idempotency-Key` replay | **Live QA API** |
+| Closed periods (soft-closed w/o reason `422`, soft-closed w/ perm+reason `200`, reversal into soft-closed `409`, hard-closed `409`) | **Live QA API** |
+| Two-tab stale-version `409` + `Reload latest` reset, business-rule `409` (`duplicate_bank_movement`) w/o reload banner, comma/3-decimal button disable, long memo, refresh, back/forward, `Escape` modal dismiss | **Real Chromium UI** |
+| Over-allocation, huge/zero/negative/3-dec/comma amounts, partial unapply, cross-supplier `party_mismatch`, cross-direction duplicate UTR | **Live QA API** |
+| Custom roles `(a)`–`(e)` button gating & `/settings` denial, `(f)` direct URL denial, single-session org switch cache isolation, `48/48` Light/Dark responsive & `390 px` `>= 44 px` audit | **Real Chromium UI** |
+| CSV export perm gate (`403`/`200`), formula escaping (`'=SUM`, `'=HYPERLINK`), tenant isolation (unique UTRs), cross-tenant `404` | **Live QA API** |
+| `360` deterministic `pg_locks` races (8 scenarios + CN-void), populated `0022` downgrade refusal | **Backend live PostgreSQL CI** |
 
 ## 5. B4 — Failure Modes, Concurrency, RBAC & Tenant Isolation
 

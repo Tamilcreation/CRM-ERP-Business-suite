@@ -381,6 +381,12 @@ describe("Payments 3D-3a reconciliation panels", () => {
     );
     expect(screen.getByText("INR 900.00")).toBeInTheDocument();
     expect(screen.getByText("INR 600.00")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Supplier payment writes remain disabled/i)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Qualified CA review and Delivery\/COGS remain required/i)
+    ).toBeInTheDocument();
   });
 
   test("CustomerOutstandingPanel shows prompt, values, and unavailable state", async () => {
