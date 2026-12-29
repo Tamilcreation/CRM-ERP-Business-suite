@@ -28,9 +28,19 @@ from app.core.config import get_settings
 from app.core.database import set_tenant_context
 from app.core.security import hash_password
 from app.core.windows_loop import configure_windows_event_loop
+from app.modules.ap.bills_service import create_bill, post_bill
+from app.modules.ap.models import ApBill, ApBillKind, ApStandaloneClassification
+from app.modules.ap.schemas import ApBillCreate, ApBillLineInput, ApPostRequest
 from app.modules.ar.gst import compute_gstin_check_char
 from app.modules.ar.invoices_service import create_invoice, issue_invoice
-from app.modules.ar.models import FinTaxRate, InvoicePriceMode, NoteReasonCode, NoteType, TaxRegime
+from app.modules.ar.models import (
+    ArInvoice,
+    FinTaxRate,
+    InvoicePriceMode,
+    NoteReasonCode,
+    NoteType,
+    TaxRegime,
+)
 from app.modules.ar.notes_service import create_note, issue_note
 from app.modules.ar.schemas import (
     ArInvoiceCreate,
@@ -58,13 +68,63 @@ from app.modules.inventory.stock_service import (
     apply_stock_movement,
     ensure_and_lock_stock_balances,
 )
+from app.modules.inventory_gl.posting import org_today
+from app.modules.inventory_gl.schemas import InventoryGlActivateRequest
+from app.modules.inventory_gl.service import activate_inventory_gl
 from app.modules.organizations.models import Organization, OrganizationSetting
 from app.modules.organizations.schemas import OrganizationSettingUpdate
 from app.modules.organizations.service import update_organization_settings
-from app.modules.procurement.models import ProcSupplier
+from app.modules.payments.accounts_service import (
+    activate_receipts,
+    activate_supplier_payments,
+    create_payment_account,
+)
+from app.modules.payments.models import FinPayment, FinPaymentAccount, PaymentDirection
+from app.modules.payments.receipts_service import (
+    create_receipt_draft,
+    post_receipt,
+    submit_receipt,
+)
+from app.modules.payments.schemas import (
+    PaymentAccountCreateRequest,
+    ReceiptAllocationInput,
+    ReceiptCreateRequest,
+    ReceiptPostRequest,
+    ReceiptsActivateRequest,
+    ReceiptVersionActionRequest,
+    SupplierPaymentAllocationInput,
+    SupplierPaymentCreateRequest,
+    SupplierPaymentPostRequest,
+    SupplierPaymentsActivateRequest,
+    SupplierPaymentVersionActionRequest,
+)
+from app.modules.payments.supplier_payments_service import (
+    create_supplier_payment_draft,
+    post_supplier_payment,
+    submit_supplier_payment,
+)
+from app.modules.procurement.models import ProcGoodsReceipt, ProcPurchaseOrder, ProcSupplier
+from app.modules.procurement.orders_service import (
+    approve_purchase_order,
+    create_purchase_order,
+    send_purchase_order,
+)
+from app.modules.procurement.receipts_service import create_goods_receipt, post_goods_receipt
+from app.modules.procurement.schemas import (
+    GoodsReceiptCreate,
+    GoodsReceiptLineInput,
+    ProcurementVersionActionRequest,
+    PurchaseOrderCreate,
+    PurchaseOrderLineInput,
+)
 from app.modules.rbac.catalog import ALL_PERMISSIONS
 from app.modules.rbac.models import MembershipRoleAssignment, Permission, Role, RolePermission
-from app.modules.sales.models import ProductType, SalesProduct
+from app.modules.sales.models import ProductType, SalesOrder, SalesProduct
+from app.modules.sales.orders_service import confirm_order, create_order
+from app.modules.sales.schemas import (
+    SalesOrderCreate,
+    SalesOrderLineInput,
+)
 from app.modules.users.models import OrganizationMembership, User, UserProfile
 
 DEMO_DATABASE_NAME = "business_suite_demo"
@@ -78,6 +138,10 @@ _CATALOG_BACKFILL_MODULES: tuple[str, ...] = (
     "app.scripts.backfill_procurement_3b",
     "app.scripts.backfill_finance_3c",
     "app.scripts.backfill_ar_3d1",
+    "app.scripts.backfill_inventory_gl_3d2a",
+    "app.scripts.backfill_ap_3d2b",
+    "app.scripts.backfill_payments_3d3a",
+    "app.scripts.backfill_supplier_payments_3d3b",
 )
 
 _TENANT_BACKFILL_MODULES: tuple[str, ...] = (
@@ -90,6 +154,10 @@ _TENANT_BACKFILL_MODULES: tuple[str, ...] = (
     "app.scripts.backfill_procurement_3b",
     "app.scripts.backfill_finance_3c",
     "app.scripts.backfill_ar_3d1",
+    "app.scripts.backfill_inventory_gl_3d2a",
+    "app.scripts.backfill_ap_3d2b",
+    "app.scripts.backfill_payments_3d3a",
+    "app.scripts.backfill_supplier_payments_3d3b",
 )
 
 
@@ -361,6 +429,7 @@ async def _seed_apex_domain_data(
                 einvoice_applicability="not_applicable",
                 invoice_rounding_mode="rupee_nearest",
                 allow_self_issue_invoice=False,
+                ap_allow_self_issue_bill=False,
             ),
         )
 
@@ -544,25 +613,82 @@ async def _seed_apex_domain_data(
                 actor_membership_id=admin_mem.id,
             )
 
-        # 5. Procurement supplier
+        # 5. Procurement suppliers (intra-state MH & inter-state KA; synthetic GSTINs)
+        sup_mh_gstin = "27AAECW1234F1Z" + compute_gstin_check_char("27AAECW1234F1Z")
         sup = await db.scalar(
             select(ProcSupplier).where(
                 ProcSupplier.tenant_id == apex_id, ProcSupplier.code == "SUP-DEMO-01"
             )
         )
         if sup is None:
-            db.add(
-                ProcSupplier(
-                    id=uuid.uuid4(),
-                    tenant_id=apex_id,
-                    code="SUP-DEMO-01",
-                    name="Western Alloys & Fittings (Demo)",
-                    is_active=True,
-                    currency="INR",
-                    email="orders@western-demo.app",
-                )
+            sup = ProcSupplier(
+                id=uuid.uuid4(),
+                tenant_id=apex_id,
+                code="SUP-DEMO-01",
+                name="Western Alloys & Fittings (Demo)",
+                is_active=True,
+                currency="INR",
+                email="orders@western-demo.app",
+                state_code="27",
+                tax_id=sup_mh_gstin,
             )
+            db.add(sup)
             await db.flush()
+
+        sup_ka_gstin = "29AAECS5678F1Z" + compute_gstin_check_char("29AAECS5678F1Z")
+        sup2 = await db.scalar(
+            select(ProcSupplier).where(
+                ProcSupplier.tenant_id == apex_id, ProcSupplier.code == "SUP-DEMO-02"
+            )
+        )
+        if sup2 is None:
+            sup2 = ProcSupplier(
+                id=uuid.uuid4(),
+                tenant_id=apex_id,
+                code="SUP-DEMO-02",
+                name="Southern Precision Tools (Demo)",
+                is_active=True,
+                currency="INR",
+                email="billing@southern-demo.app",
+                state_code="29",
+                tax_id=sup_ka_gstin,
+            )
+            db.add(sup2)
+            await db.flush()
+
+        # 5b. Confirmed Sales Order (reserves 2 units in MAIN)
+        existing_so = await db.scalar(
+            select(SalesOrder).where(
+                SalesOrder.tenant_id == apex_id,
+                SalesOrder.notes == "DEMO confirmed sales order (synthetic)",
+            )
+        )
+        if existing_so is None:
+            so_draft = await create_order(
+                db,
+                principal=admin_p,
+                payload=SalesOrderCreate(
+                    account_id=mh_buyer.id,
+                    currency="INR",
+                    notes="DEMO confirmed sales order (synthetic)",
+                    lines=[
+                        SalesOrderLineInput(
+                            product_id=good_prod.id,
+                            quantity=Decimal("2.0000"),
+                            unit_price=Decimal("1250.00"),
+                        )
+                    ],
+                ),
+                idempotency_key=f"demo-so1-{apex_id}",
+            )
+            await confirm_order(
+                db,
+                principal=admin_p,
+                order_id=so_draft.id,
+                expected_version=so_draft.version,
+                warehouse_id=wh.id,
+                idempotency_key=f"demo-so1-cfm-{apex_id}",
+            )
 
         # 6. Finance accounts & balanced opening-balance JE (admin creates, accountant posts)
         accts = (await list_accounts(db, principal=admin_p, limit=100)).items
@@ -633,8 +759,6 @@ async def _seed_apex_domain_data(
             tax18 = await db.scalar(select(FinTaxRate).where(FinTaxRate.id == tr18_dto.id))
 
         # 8. Sample AR invoices & credit note (SoD respected: admin creates, accountant issues)
-        from app.modules.ar.models import ArInvoice
-
         inv1 = await db.scalar(
             select(ArInvoice).where(
                 ArInvoice.tenant_id == apex_id,
@@ -742,6 +866,544 @@ async def _seed_apex_domain_data(
                 idempotency_key=f"demo-inv2-iss-{apex_id}",
             )
 
+        # Synthetic purchase input GST rate (DEMO18P — CA review required before prod)
+        tax18_in = await db.scalar(
+            select(FinTaxRate).where(
+                FinTaxRate.tenant_id == apex_id, FinTaxRate.code == "DEMO18P"
+            )
+        )
+        if (
+            tax18_in is None
+            and "1451" in by_code
+            and "1452" in by_code
+            and "1453" in by_code
+        ):
+            tr_in_dto = await create_tax_rate(
+                db,
+                principal=admin_p,
+                payload=TaxRateCreate(
+                    code="DEMO18P",
+                    name="DEMO Synthetic Input GST 18% (CA Review Req)",
+                    tax_regime=TaxRegime.GST,
+                    rate_pct=Decimal("18.000"),
+                    cgst_rate_pct=Decimal("9.000"),
+                    sgst_rate_pct=Decimal("9.000"),
+                    igst_rate_pct=Decimal("18.000"),
+                    input_cgst_account_id=by_code["1451"],
+                    input_sgst_account_id=by_code["1452"],
+                    input_igst_account_id=by_code["1453"],
+                    effective_from=date(2026, 4, 1),
+                ),
+                idempotency_key=f"demo-tr18p-{apex_id}",
+            )
+            tax18_in = await db.scalar(
+                select(FinTaxRate).where(FinTaxRate.id == tr_in_dto.id)
+            )
+
+    # Phase B (fresh tx): 3D-2a Inventory GL activation (Apex only), PO -> GRN -> AP Bills (3D-2b)
+    async with factory.begin() as db:
+        await set_tenant_context(db, apex_id)
+        org_set_b = await db.scalar(
+            select(OrganizationSetting).where(OrganizationSetting.tenant_id == apex_id)
+        )
+        if org_set_b is None:
+            raise RuntimeError("Missing organization_settings for Apex demo org.")
+        demo_today = org_today(org_set_b)
+
+        if org_set_b is not None and not org_set_b.inventory_gl_enabled:
+            await activate_inventory_gl(
+                db,
+                principal=admin_p,
+                payload=InventoryGlActivateRequest(
+                    cutover_date=demo_today,
+                    notes="DEMO synthetic Inventory-to-GL cutover (Apex only)",
+                ),
+                idempotency_key=f"demo-invgl-act-{apex_id}",
+            )
+
+        wh_b = await db.scalar(
+            select(InvWarehouse).where(
+                InvWarehouse.tenant_id == apex_id, InvWarehouse.code == "MAIN"
+            )
+        )
+        good_b = await db.scalar(
+            select(SalesProduct).where(
+                SalesProduct.tenant_id == apex_id, SalesProduct.sku == "DEMO-VALVE-01"
+            )
+        )
+        sup_b = await db.scalar(
+            select(ProcSupplier).where(
+                ProcSupplier.tenant_id == apex_id, ProcSupplier.code == "SUP-DEMO-01"
+            )
+        )
+        sup2_b = await db.scalar(
+            select(ProcSupplier).where(
+                ProcSupplier.tenant_id == apex_id, ProcSupplier.code == "SUP-DEMO-02"
+            )
+        )
+        tax18_in_b = await db.scalar(
+            select(FinTaxRate).where(
+                FinTaxRate.tenant_id == apex_id, FinTaxRate.code == "DEMO18P"
+            )
+        )
+        accts_b = (await list_accounts(db, principal=admin_p, limit=100)).items
+        by_code_b = {a.code: a.id for a in accts_b}
+
+        po_obj = await db.scalar(
+            select(ProcPurchaseOrder).where(
+                ProcPurchaseOrder.tenant_id == apex_id,
+                ProcPurchaseOrder.notes == "DEMO PO for GRNI & 3-way match (synthetic)",
+            )
+        )
+        if po_obj is None and wh_b is not None and good_b is not None and sup_b is not None:
+            po_draft = await create_purchase_order(
+                db,
+                principal=admin_p,
+                payload=PurchaseOrderCreate(
+                    supplier_id=sup_b.id,
+                    warehouse_id=wh_b.id,
+                    currency="INR",
+                    payment_terms_days=30,
+                    notes="DEMO PO for GRNI & 3-way match (synthetic)",
+                    lines=[
+                        PurchaseOrderLineInput(
+                            product_id=good_b.id,
+                            quantity=Decimal("10.0000"),
+                            unit_cost=Decimal("800.0000"),
+                        )
+                    ],
+                ),
+                idempotency_key=f"demo-po1-{apex_id}",
+            )
+            po_app = await approve_purchase_order(
+                db,
+                principal=acct_p,
+                po_id=po_draft.id,
+                payload=ProcurementVersionActionRequest(expected_version=po_draft.version),
+                idempotency_key=f"demo-po1-app-{apex_id}",
+            )
+            po_sent = await send_purchase_order(
+                db,
+                principal=acct_p,
+                po_id=po_app.id,
+                payload=ProcurementVersionActionRequest(expected_version=po_app.version),
+                idempotency_key=f"demo-po1-send-{apex_id}",
+            )
+            grn_draft = await create_goods_receipt(
+                db,
+                principal=admin_p,
+                payload=GoodsReceiptCreate(
+                    purchase_order_id=po_sent.id,
+                    received_date=demo_today,
+                    supplier_delivery_ref="DEMO-DC-001",
+                    notes="DEMO goods receipt (synthetic)",
+                    lines=[
+                        GoodsReceiptLineInput(
+                            po_line_id=po_sent.lines[0].id,
+                            quantity_received=Decimal("10.0000"),
+                        )
+                    ],
+                ),
+                idempotency_key=f"demo-grn1-{apex_id}",
+            )
+            grn_posted = await post_goods_receipt(
+                db,
+                principal=acct_p,
+                grn_id=grn_draft.id,
+                payload=ProcurementVersionActionRequest(expected_version=grn_draft.version),
+                idempotency_key=f"demo-grn1-post-{apex_id}",
+            )
+            # AP Bill 1 (po_grn): clears GRNI 2150 (8000.00) + 18% intra GST (1440.00) = 9440.00
+            bill1_draft = await create_bill(
+                db,
+                principal=admin_p,
+                payload=ApBillCreate(
+                    bill_kind="po_grn",
+                    supplier_id=sup_b.id,
+                    purchase_order_id=po_sent.id,
+                    supplier_invoice_number="DEMO-SINV-001",
+                    supplier_invoice_date=demo_today,
+                    posting_date=demo_today,
+                    due_date=demo_today,
+                    price_mode="exclusive",
+                    notes="DEMO PO/GRN matched bill (synthetic)",
+                    lines=[
+                        ApBillLineInput(
+                            po_line_id=po_sent.lines[0].id,
+                            grn_line_id=grn_posted.lines[0].id,
+                            tax_rate_id=tax18_in_b.id if tax18_in_b else None,
+                            description="Industrial Control Valve (Demo)",
+                            hsn_sac_code="8481",
+                            quantity=Decimal("10.0000"),
+                            unit_price=Decimal("800.0000"),
+                        )
+                    ],
+                ),
+                idempotency_key=f"demo-bill1-{apex_id}",
+            )
+            await post_bill(
+                db,
+                principal=acct_p,
+                bill_id=bill1_draft.id,
+                payload=ApPostRequest(expected_version=bill1_draft.version),
+                idempotency_key=f"demo-bill1-post-{apex_id}",
+            )
+
+        bill2_obj = await db.scalar(
+            select(ApBill).where(
+                ApBill.tenant_id == apex_id,
+                ApBill.supplier_invoice_number == "DEMO-SINV-002",
+            )
+        )
+        if bill2_obj is None and sup2_b is not None and "5200" in by_code_b:
+            bill2_draft = await create_bill(
+                db,
+                principal=admin_p,
+                payload=ApBillCreate(
+                    bill_kind=ApBillKind.STANDALONE,
+                    standalone_classification=ApStandaloneClassification.SERVICE,
+                    standalone_justification="DEMO synthetic calibration service",
+                    supplier_id=sup2_b.id,
+                    supplier_invoice_number="DEMO-SINV-002",
+                    supplier_invoice_date=demo_today,
+                    posting_date=demo_today,
+                    due_date=demo_today,
+                    price_mode="exclusive",
+                    notes="DEMO standalone service bill (synthetic)",
+                    lines=[
+                        ApBillLineInput(
+                            debit_account_id=by_code_b["5200"],
+                            description="Calibration & Freight Service (Demo)",
+                            quantity=Decimal("1.0000"),
+                            unit_price=Decimal("4000.0000"),
+                        )
+                    ],
+                ),
+                idempotency_key=f"demo-bill2-{apex_id}",
+            )
+            await post_bill(
+                db,
+                principal=acct_p,
+                bill_id=bill2_draft.id,
+                payload=ApPostRequest(expected_version=bill2_draft.version),
+                idempotency_key=f"demo-bill2-post-{apex_id}",
+            )
+
+        # Ensure unused import stays referenced cleanly for readers
+        _ = ProcGoodsReceipt
+
+    # Phase C (fresh tx): 3D-3a Payment Accounts, Activations (SoD ON), Receipts & Supplier Payments
+    async with factory.begin() as db:
+        await set_tenant_context(db, apex_id)
+        org_set_c = await db.scalar(
+            select(OrganizationSetting).where(OrganizationSetting.tenant_id == apex_id)
+        )
+        if org_set_c is None:
+            raise RuntimeError("Missing organization_settings for Apex demo org.")
+        demo_today_c = org_today(org_set_c)
+        accts_c = (await list_accounts(db, principal=admin_p, limit=100)).items
+        by_code_c = {a.code: a.id for a in accts_c}
+
+        bank_pa = await db.scalar(
+            select(FinPaymentAccount).where(
+                FinPaymentAccount.tenant_id == apex_id,
+                FinPaymentAccount.code == "DEMO-BANK",
+            )
+        )
+        if bank_pa is None and "1120" in by_code_c:
+            bank_dto = await create_payment_account(
+                db,
+                principal=admin_p,
+                payload=PaymentAccountCreateRequest(
+                    gl_account_id=by_code_c["1120"],
+                    account_kind="bank",
+                    code="DEMO-BANK",
+                    name="Operating Bank Account (Demo)",
+                    masked_label="XXXX-1120",
+                    method_allowlist=["bank_transfer", "upi", "cheque", "card"],
+                    effective_from=date(2026, 4, 1),
+                ),
+                idempotency_key=f"demo-pa-bank-{apex_id}",
+            )
+            bank_pa = await db.scalar(
+                select(FinPaymentAccount).where(FinPaymentAccount.id == bank_dto.id)
+            )
+
+        cash_pa = await db.scalar(
+            select(FinPaymentAccount).where(
+                FinPaymentAccount.tenant_id == apex_id,
+                FinPaymentAccount.code == "DEMO-CASH",
+            )
+        )
+        if cash_pa is None and "1110" in by_code_c:
+            await create_payment_account(
+                db,
+                principal=admin_p,
+                payload=PaymentAccountCreateRequest(
+                    gl_account_id=by_code_c["1110"],
+                    account_kind="cash",
+                    code="DEMO-CASH",
+                    name="Petty Cash (Demo)",
+                    method_allowlist=["cash"],
+                    effective_from=date(2026, 4, 1),
+                ),
+                idempotency_key=f"demo-pa-cash-{apex_id}",
+            )
+
+        # Activate Customer Receipts (3D-3a) & Supplier Payments (3D-3b) on Apex ONLY; SoD kept ON
+        if org_set_c is not None and not org_set_c.receipts_enabled:
+            await activate_receipts(
+                db,
+                principal=admin_p,
+                payload=ReceiptsActivateRequest(allow_self_post=False),
+                idempotency_key=f"demo-rc-act-{apex_id}",
+            )
+        if org_set_c is not None and not org_set_c.supplier_payments_enabled:
+            await activate_supplier_payments(
+                db,
+                principal=admin_p,
+                payload=SupplierPaymentsActivateRequest(allow_self_post=False),
+                idempotency_key=f"demo-sp-act-{apex_id}",
+            )
+
+        mh_buyer_c = await db.scalar(
+            select(CrmAccount).where(
+                CrmAccount.tenant_id == apex_id,
+                CrmAccount.name == "Bharat Precision Works (Demo)",
+            )
+        )
+        ka_buyer_c = await db.scalar(
+            select(CrmAccount).where(
+                CrmAccount.tenant_id == apex_id,
+                CrmAccount.name == "Deccan Systems Pvt Ltd (Demo)",
+            )
+        )
+        inv1_c = await db.scalar(
+            select(ArInvoice).where(
+                ArInvoice.tenant_id == apex_id,
+                ArInvoice.notes == "DEMO intra-state invoice (synthetic)",
+            )
+        )
+        inv2_c = await db.scalar(
+            select(ArInvoice).where(
+                ArInvoice.tenant_id == apex_id,
+                ArInvoice.notes == "DEMO inter-state invoice (synthetic)",
+            )
+        )
+        # Partial Customer Receipt: 10000.00 against INV-1 (13275.00 net -> 3275.00 open)
+        rc1_exists = await db.scalar(
+            select(FinPayment).where(
+                FinPayment.tenant_id == apex_id,
+                FinPayment.direction == PaymentDirection.RECEIPT.value,
+                FinPayment.canonical_transaction_id == "DEMO-UTR-RC-10000",
+            )
+        )
+        if (
+            rc1_exists is None
+            and bank_pa is not None
+            and mh_buyer_c is not None
+            and inv1_c is not None
+        ):
+            rc1_d = await create_receipt_draft(
+                db,
+                principal=admin_p,
+                payload=ReceiptCreateRequest(
+                    crm_account_id=mh_buyer_c.id,
+                    payment_account_id=bank_pa.id,
+                    effective_date=demo_today_c,
+                    method="bank_transfer",
+                    gross_amount="10000.00",
+                    canonical_transaction_id="DEMO-UTR-RC-10000",
+                    memo="DEMO partial receipt vs INV-1 (synthetic)",
+                    initial_allocations=[
+                        ReceiptAllocationInput(invoice_id=inv1_c.id, amount="10000.00")
+                    ],
+                ),
+                idempotency_key=f"demo-rc1-{apex_id}",
+            )
+            rc1_s = await submit_receipt(
+                db,
+                principal=admin_p,
+                receipt_id=rc1_d.id,
+                payload=ReceiptVersionActionRequest(expected_version=rc1_d.version),
+                idempotency_key=f"demo-rc1-sub-{apex_id}",
+            )
+            await post_receipt(
+                db,
+                principal=acct_p,
+                receipt_id=rc1_s.id,
+                payload=ReceiptPostRequest(
+                    expected_version=rc1_s.version, confirm_unallocated_advance=False
+                ),
+                idempotency_key=f"demo-rc1-post-{apex_id}",
+            )
+
+        # Customer Receipt with Advance: 8000.00 -> 5900.00 to INV-2 + 2100.00 advance (2410)
+        rc2_exists = await db.scalar(
+            select(FinPayment).where(
+                FinPayment.tenant_id == apex_id,
+                FinPayment.direction == PaymentDirection.RECEIPT.value,
+                FinPayment.canonical_transaction_id == "DEMO-UTR-RC-8000",
+            )
+        )
+        if (
+            rc2_exists is None
+            and bank_pa is not None
+            and ka_buyer_c is not None
+            and inv2_c is not None
+        ):
+            rc2_d = await create_receipt_draft(
+                db,
+                principal=admin_p,
+                payload=ReceiptCreateRequest(
+                    crm_account_id=ka_buyer_c.id,
+                    payment_account_id=bank_pa.id,
+                    effective_date=demo_today_c,
+                    method="bank_transfer",
+                    gross_amount="8000.00",
+                    canonical_transaction_id="DEMO-UTR-RC-8000",
+                    memo="DEMO receipt + 2100.00 customer advance (synthetic)",
+                    initial_allocations=[
+                        ReceiptAllocationInput(invoice_id=inv2_c.id, amount="5900.00")
+                    ],
+                ),
+                idempotency_key=f"demo-rc2-{apex_id}",
+            )
+            rc2_s = await submit_receipt(
+                db,
+                principal=admin_p,
+                receipt_id=rc2_d.id,
+                payload=ReceiptVersionActionRequest(expected_version=rc2_d.version),
+                idempotency_key=f"demo-rc2-sub-{apex_id}",
+            )
+            await post_receipt(
+                db,
+                principal=acct_p,
+                receipt_id=rc2_s.id,
+                payload=ReceiptPostRequest(
+                    expected_version=rc2_s.version, confirm_unallocated_advance=True
+                ),
+                idempotency_key=f"demo-rc2-post-{apex_id}",
+            )
+
+        sup1_c = await db.scalar(
+            select(ProcSupplier).where(
+                ProcSupplier.tenant_id == apex_id, ProcSupplier.code == "SUP-DEMO-01"
+            )
+        )
+        sup2_c = await db.scalar(
+            select(ProcSupplier).where(
+                ProcSupplier.tenant_id == apex_id, ProcSupplier.code == "SUP-DEMO-02"
+            )
+        )
+        bill1_c = await db.scalar(
+            select(ApBill).where(
+                ApBill.tenant_id == apex_id,
+                ApBill.supplier_invoice_number == "DEMO-SINV-001",
+            )
+        )
+        bill2_c = await db.scalar(
+            select(ApBill).where(
+                ApBill.tenant_id == apex_id,
+                ApBill.supplier_invoice_number == "DEMO-SINV-002",
+            )
+        )
+        # Partial Supplier Payment: 5000.00 against Bill 1 (9440.00 -> 4440.00 open)
+        sp1_exists = await db.scalar(
+            select(FinPayment).where(
+                FinPayment.tenant_id == apex_id,
+                FinPayment.direction == PaymentDirection.SUPPLIER_PAYMENT.value,
+                FinPayment.canonical_transaction_id == "DEMO-UTR-SP-5000",
+            )
+        )
+        if (
+            sp1_exists is None
+            and bank_pa is not None
+            and sup1_c is not None
+            and bill1_c is not None
+        ):
+            sp1_d = await create_supplier_payment_draft(
+                db,
+                principal=admin_p,
+                payload=SupplierPaymentCreateRequest(
+                    supplier_id=sup1_c.id,
+                    payment_account_id=bank_pa.id,
+                    effective_date=demo_today_c,
+                    method="bank_transfer",
+                    gross_amount="5000.00",
+                    canonical_transaction_id="DEMO-UTR-SP-5000",
+                    memo="DEMO partial supplier payment vs Bill 1 (synthetic)",
+                    initial_allocations=[
+                        SupplierPaymentAllocationInput(bill_id=bill1_c.id, amount="5000.00")
+                    ],
+                ),
+                idempotency_key=f"demo-sp1-{apex_id}",
+            )
+            sp1_s = await submit_supplier_payment(
+                db,
+                principal=admin_p,
+                payment_id=sp1_d.id,
+                payload=SupplierPaymentVersionActionRequest(expected_version=sp1_d.version),
+                idempotency_key=f"demo-sp1-sub-{apex_id}",
+            )
+            await post_supplier_payment(
+                db,
+                principal=acct_p,
+                payment_id=sp1_s.id,
+                payload=SupplierPaymentPostRequest(
+                    expected_version=sp1_s.version, confirm_unallocated_advance=False
+                ),
+                idempotency_key=f"demo-sp1-post-{apex_id}",
+            )
+
+        # Supplier Payment with Advance: 6000.00 -> 4000.00 to Bill 2 + 2000.00 advance (1410)
+        sp2_exists = await db.scalar(
+            select(FinPayment).where(
+                FinPayment.tenant_id == apex_id,
+                FinPayment.direction == PaymentDirection.SUPPLIER_PAYMENT.value,
+                FinPayment.canonical_transaction_id == "DEMO-UTR-SP-6000",
+            )
+        )
+        if (
+            sp2_exists is None
+            and bank_pa is not None
+            and sup2_c is not None
+            and bill2_c is not None
+        ):
+            sp2_d = await create_supplier_payment_draft(
+                db,
+                principal=admin_p,
+                payload=SupplierPaymentCreateRequest(
+                    supplier_id=sup2_c.id,
+                    payment_account_id=bank_pa.id,
+                    effective_date=demo_today_c,
+                    method="bank_transfer",
+                    gross_amount="6000.00",
+                    canonical_transaction_id="DEMO-UTR-SP-6000",
+                    memo="DEMO supplier payment + 2000.00 advance (synthetic)",
+                    initial_allocations=[
+                        SupplierPaymentAllocationInput(bill_id=bill2_c.id, amount="4000.00")
+                    ],
+                ),
+                idempotency_key=f"demo-sp2-{apex_id}",
+            )
+            sp2_s = await submit_supplier_payment(
+                db,
+                principal=admin_p,
+                payment_id=sp2_d.id,
+                payload=SupplierPaymentVersionActionRequest(expected_version=sp2_d.version),
+                idempotency_key=f"demo-sp2-sub-{apex_id}",
+            )
+            await post_supplier_payment(
+                db,
+                principal=acct_p,
+                payment_id=sp2_s.id,
+                payload=SupplierPaymentPostRequest(
+                    expected_version=sp2_s.version, confirm_unallocated_advance=True
+                ),
+                idempotency_key=f"demo-sp2-post-{apex_id}",
+            )
+
 
 async def seed_demo() -> None:
     """Idempotently seed synthetic demo orgs, role users, and sample records."""
@@ -798,6 +1460,23 @@ async def seed_demo() -> None:
                     "finance:invoices:update",
                     "finance:notes:read",
                     "finance:notes:create",
+                    "procurement:suppliers:read",
+                    "procurement:orders:read",
+                    "procurement:receipts:read",
+                    "finance:ap_bills:read",
+                    "finance:ap_bills:create",
+                    "finance:ap_bills:update",
+                    "finance:ap_notes:read",
+                    "finance:ap_notes:create",
+                    "finance:payment_accounts:read",
+                    "finance:receipts:read",
+                    "finance:receipts:create",
+                    "finance:receipts:update",
+                    "finance:receipts:submit",
+                    "finance:supplier_payments:read",
+                    "finance:supplier_payments:create",
+                    "finance:supplier_payments:update",
+                    "finance:supplier_payments:submit",
                 ),
             )
             acct_role = await _ensure_custom_role(
@@ -809,6 +1488,9 @@ async def seed_demo() -> None:
                     "crm:accounts:read",
                     "sales:products:read",
                     "sales:orders:read",
+                    "procurement:suppliers:read",
+                    "procurement:orders:read",
+                    "procurement:receipts:read",
                     "finance:settings:read",
                     "finance:accounts:read",
                     "finance:periods:read",
@@ -824,6 +1506,27 @@ async def seed_demo() -> None:
                     "finance:notes:issue",
                     "finance:notes:void",
                     "finance:reconciliation:read",
+                    "finance:inventory_gl:read",
+                    "finance:ap_bills:read",
+                    "finance:ap_bills:post",
+                    "finance:ap_bills:void",
+                    "finance:ap_notes:read",
+                    "finance:ap_notes:post",
+                    "finance:ap_notes:void",
+                    "finance:ap_reconciliation:read",
+                    "finance:payment_accounts:read",
+                    "finance:receipts:read",
+                    "finance:receipts:post",
+                    "finance:receipts:allocate",
+                    "finance:receipts:unapply",
+                    "finance:receipts:reverse",
+                    "finance:receipts:export",
+                    "finance:supplier_payments:read",
+                    "finance:supplier_payments:post",
+                    "finance:supplier_payments:allocate",
+                    "finance:supplier_payments:unapply",
+                    "finance:supplier_payments:reverse",
+                    "finance:supplier_payments:export",
                 ),
             )
             admin_u = await _ensure_user(
@@ -935,7 +1638,7 @@ def run_bootstrap() -> None:
 
     _apply_post_migration_tenant_discovery_grants()
 
-    print("Demo bootstrap: running catalog-only backfills (2D through 3D-1)...", flush=True)
+    print("Demo bootstrap: running catalog-only backfills (2D through 3D-3b)...", flush=True)
     for mod in _CATALOG_BACKFILL_MODULES:
         _run_module(mod, "--catalog-only")
 
