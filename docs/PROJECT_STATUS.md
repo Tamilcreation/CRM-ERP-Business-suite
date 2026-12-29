@@ -513,3 +513,39 @@ Backend-only scope completed at `9302f5a` ([CI run 51760971077](https://github.c
 - B1 AP Credit Note (`CNAP-`): `Dr 5200 100.00 | Dr 1451 9.00 | Dr 1452 9.00 | Cr 2100 118.00`.
 - B5 RTS-after-billing settlement (`DNAP-`, `2 @ 98.00`): `Dr 2100 196.00 | Cr 2150 196.00` (`grni_balance = 0.00`, `is_reconciled = True`).
 - Bill void exact reciprocal reversal (`4 @ 75.00`): `Cr 2150 300.00 | Dr 2100 300.00`.
+
+## 3D-3b backend verification (Step 0 evidence)
+
+**Exact journal lines — pay `10000.00`, apply `7000.00`, unapply, reapply, reverse (`Dr 48000.00 / Cr 48000.00`, every JE balanced, final status `reversed`, `ADV=0.00`, `ALLOC=0.00`):**
+```text
+JE-2026-000002 | supplier_payment_post    | 1410 Supplier Advances      | Dr  10000.00 | Cr      0.00
+JE-2026-000002 | supplier_payment_post    | 1120 Operating Bank Account | Dr      0.00 | Cr  10000.00
+JE-2026-000003 | supplier_payment_apply   | 2100 Accounts Payable       | Dr   7000.00 | Cr      0.00
+JE-2026-000003 | supplier_payment_apply   | 1410 Supplier Advances      | Dr      0.00 | Cr   7000.00
+JE-2026-000004 | supplier_payment_unapply | 2100 Accounts Payable       | Dr      0.00 | Cr   7000.00
+JE-2026-000004 | supplier_payment_unapply | 1410 Supplier Advances      | Dr   7000.00 | Cr      0.00
+JE-2026-000005 | supplier_payment_apply   | 2100 Accounts Payable       | Dr   7000.00 | Cr      0.00
+JE-2026-000005 | supplier_payment_apply   | 1410 Supplier Advances      | Dr      0.00 | Cr   7000.00
+JE-2026-000006 | supplier_payment_unapply | 2100 Accounts Payable       | Dr      0.00 | Cr   7000.00
+JE-2026-000006 | supplier_payment_unapply | 1410 Supplier Advances      | Dr   7000.00 | Cr      0.00
+JE-2026-000007 | supplier_payment_reverse | 1410 Supplier Advances      | Dr      0.00 | Cr  10000.00
+JE-2026-000007 | supplier_payment_reverse | 1120 Operating Bank Account | Dr  10000.00 | Cr      0.00
+```
+
+**Period-close enforcement:** `post_supplier_payment`, `allocate_supplier_payment`, `unapply_supplier_payment_allocation`, and `reverse_supplier_payment` all invoke `check_period_postable(period, has_post_closed_permission="finance:periods:post_closed" in principal.permissions, override_reason=payload.closed_period_override_reason)`. Soft-closed periods block without `finance:periods:post_closed` + reason (`period_closed`), succeed when authorized (audited with `closed_period_override_reason`), and hard-closed periods block even with permission (`period_closed`). Covered by `test_ap_note_settlement_guards_and_period_controls`.
+
+**B1–B10 direct test matrix:**
+- **B1** (`SUPPLIER_PAYMENTS_3D3B_PERMISSIONS`, `1410`, backfill, collision, independence): `test_rbac_3d3b.py::test_supplier_payments_3d3b_permission_catalog_admin_only`, `test_3d3b_backfill_idempotent_and_reports_1410_collision`, `test_supplier_payments_3d3b.py::test_activation_independence_and_preflight_guards`, `test_supplier_payments_3d3b_live.py::test_shared_payment_account_rbac_and_direction_isolation`.
+- **B2** (migration `0022`, FORCE RLS, trigger, populated downgrade): `test_supplier_payments_3d3b_live.py::test_b2_populated_0022_downgrade_refuses_without_data_loss`, `test_b2_rls_cross_tenant_direction_trigger_and_backfill_collision`.
+- **B3–B6** (lifecycle, allocations, advances, B5 journals, full unapply, reversal): `test_supplier_payments_3d3b.py::test_b5_exact_accounting_lifecycle_and_reconciliation`, `test_ap_note_settlement_guards_and_period_controls`.
+- **B7** (AP bill void / note guards, parent-first lock): `test_supplier_payments_3d3b.py::test_ap_note_settlement_guards_and_period_controls`, `test_supplier_payments_3d3b_live.py::test_b8_deterministic_races_all_8_scenarios_both_orderings_20x` (S6/S7), `test_b8_ap_credit_note_void_vs_payment_alloc_both_orderings_20x`.
+- **B8** (durable replay, revoked 403, 360 deterministic `pg_locks` races): `test_supplier_payments_3d3b_live.py::test_b8_deterministic_races_all_8_scenarios_both_orderings_20x` (320 races), `test_b8_ap_credit_note_void_vs_payment_alloc_both_orderings_20x` (40 races), `test_b8_b10_api_durable_replay_disabled_orgs_audit_and_csv`.
+- **B9** (AP control, `1410` advances, supplier outstanding, open items, GRNI untouched): `test_supplier_payments_3d3b.py::test_b5_exact_accounting_lifecycle_and_reconciliation`, `test_supplier_payments_3d3b_live.py::test_b8_deterministic_races_all_8_scenarios_both_orderings_20x`.
+- **B10** (OpenAPI, TS contract, CSV escaping/perms, audit persistence): `docs/api/openapi.json` (`220` paths), `frontend/tests/ap-contract.test.ts`, `frontend/tests/payments-contract.test.ts`, `test_supplier_payments_3d3b_live.py::test_b8_b10_api_durable_replay_disabled_orgs_audit_and_csv`.
+
+**Honest CI per commit (3D-3b backend):**
+- `0e76366` — NOT pushed/tested on its own (first pushed with `86a2142` and `7631198`).
+- `86a2142` — NOT pushed/tested on its own (first pushed with `7631198`).
+- `7631198` — CI [52361789333](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52361789333) **FAILED** (`test_health.py` unmocked check + leaked Redis socket into `test_tenant_discovery_live_rls.py`); `CRM report performance` [52361789507](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52361789507) green.
+- `69437d5` — CI [52363069505](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52363069505) **3/3 GREEN**.
+- `61d081b` — CI [52544584236](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52544584236) **3/3 GREEN**.

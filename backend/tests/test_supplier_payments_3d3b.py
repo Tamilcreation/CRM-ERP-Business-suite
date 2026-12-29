@@ -1018,6 +1018,41 @@ async def test_ap_note_settlement_guards_and_period_controls() -> None:
                 )
             assert sc_err.value.code == "period_closed"
             await db.rollback()
+        # Authorized checker WITH finance:periods:post_closed + reason CAN post into soft-closed
+        async with factory() as db:
+            sc_ok = await post_supplier_payment(
+                db,
+                principal=checker,
+                payment_id=ss.id,
+                payload=SupplierPaymentPostRequest(
+                    expected_version=ss.version,
+                    confirm_unallocated_advance=True,
+                    closed_period_override_reason="Audited month-end wire posting",
+                ),
+                idempotency_key="sp-sc-ok",
+            )
+            assert sc_ok.status == PaymentStatus.POSTED.value
+        async with factory() as db:
+            sd2 = await create_supplier_payment_draft(
+                db,
+                principal=maker,
+                payload=SupplierPaymentCreateRequest(
+                    supplier_id=sup_id,
+                    payment_account_id=bank_pa_id,
+                    effective_date=today,
+                    method="bank_transfer",
+                    gross_amount="15.00",
+                    canonical_transaction_id="UTR-HC-15",
+                ),
+                idempotency_key="sp-hc-c",
+            )
+            ss2 = await submit_supplier_payment(
+                db,
+                principal=maker,
+                payment_id=sd2.id,
+                payload=SupplierPaymentVersionActionRequest(expected_version=sd2.version),
+                idempotency_key="sp-hc-s",
+            )
         async with factory() as db:
             periods = await list_periods(db, principal=maker)
             cur = next(p for p in periods if p.start_date <= today <= p.end_date)
@@ -1034,9 +1069,9 @@ async def test_ap_note_settlement_guards_and_period_controls() -> None:
                 await post_supplier_payment(
                     db,
                     principal=checker,
-                    payment_id=ss.id,
+                    payment_id=ss2.id,
                     payload=SupplierPaymentPostRequest(
-                        expected_version=ss.version,
+                        expected_version=ss2.version,
                         confirm_unallocated_advance=True,
                         closed_period_override_reason="Even with perm",
                     ),

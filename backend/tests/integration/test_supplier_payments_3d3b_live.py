@@ -1516,7 +1516,272 @@ async def test_b8_b10_api_durable_replay_disabled_orgs_audit_and_csv() -> None:
                 or 0
             )
             assert pay_cnt == 1
-            _ = (void_ap_note, void_bill)
+    finally:
+        await close_redis_client()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_b8_ap_credit_note_void_vs_payment_alloc_both_orderings_20x() -> None:
+    """Deterministic pg_locks races: AP credit note void vs payment allocation (2 x 20 = 40)."""
+    engine = create_async_engine(get_settings().sqlalchemy_database_url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        env = await _bootstrap_org(factory, slug_prefix="b8cnv")
+        org_id: uuid.UUID = env["org_id"]  # type: ignore[assignment]
+        maker: TenantPrincipalContext = env["maker"]  # type: ignore[assignment]
+        checker: TenantPrincipalContext = env["checker"]  # type: ignore[assignment]
+        sup_id: uuid.UUID = env["sup_id"]  # type: ignore[assignment]
+        bank_id: uuid.UUID = env["bank_id"]  # type: ignore[assignment]
+        exp_id: uuid.UUID = env["exp_id"]  # type: ignore[assignment]
+        today: date = env["today"]  # type: ignore[assignment]
+
+        executed = 0
+        for flip in (False, True):
+            for i in range(_RACE_ITERATIONS):
+                # Bill 100.00 + posted Credit Note +80.00 = 180.00 total payable
+                bill_id, ln_id, _ = await _post_bill_live(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    sup_id=sup_id,
+                    exp_id=exp_id,
+                    bill_date=today,
+                    amt=Decimal("100.00"),
+                )
+                async with factory() as db:
+                    await set_tenant_context(db, org_id)
+                    cn = await create_ap_note(
+                        db,
+                        principal=maker,
+                        payload=ApNoteCreate(
+                            note_type=ApNoteType.CREDIT_NOTE,
+                            original_bill_id=bill_id,
+                            supplier_note_number=f"SCN-{uuid.uuid4().hex[:8].upper()}",
+                            supplier_note_date=today,
+                            posting_date=today,
+                            reason_code=ApNoteReasonCode.ADDITIONAL_CHARGE,
+                            reason_text="race cn void",
+                            lines=[
+                                ApNoteLineInput(
+                                    original_bill_line_id=ln_id,
+                                    offset_account_id=exp_id,
+                                    description="Extra charge",
+                                    quantity=Decimal("1"),
+                                    unit_price=Decimal("80.00"),
+                                )
+                            ],
+                        ),
+                        idempotency_key=f"cnv-c-{uuid.uuid4().hex}",
+                    )
+                    await db.commit()
+                    await set_tenant_context(db, org_id)
+                    cnp = await post_ap_note(
+                        db,
+                        principal=checker,
+                        note_id=cn.id,
+                        payload=ApPostRequest(expected_version=cn.version),
+                        idempotency_key=f"cnv-p-{uuid.uuid4().hex}",
+                    )
+                    await db.commit()
+
+                # Allocation wants 120.00 (valid if CN stands at 180, invalid if CN voided to 100)
+                pay_id, pver, _ = await _post_sup_pay_live(
+                    factory,
+                    org_id=org_id,
+                    maker=maker,
+                    checker=checker,
+                    sup_id=sup_id,
+                    bank_id=bank_id,
+                    eff_date=today,
+                    gross="120.00",
+                )
+
+                async def _do_void_cn(_nid: uuid.UUID = cnp.id, _nv: int = cnp.version) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await void_ap_note(
+                                db,
+                                principal=checker,
+                                note_id=_nid,
+                                payload=ApVoidRequest(
+                                    expected_version=_nv, void_date=today, reason="race void cn"
+                                ),
+                                idempotency_key=f"cnv-v-{uuid.uuid4().hex}",
+                            )
+                            await db.commit()
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
+
+                async def _do_alloc_120(
+                    _pid: uuid.UUID = pay_id,
+                    _pv: int = pver,
+                    _bid: uuid.UUID = bill_id,
+                ) -> str:
+                    async with factory() as db:
+                        await set_tenant_context(db, org_id)
+                        try:
+                            await allocate_supplier_payment(
+                                db,
+                                principal=checker,
+                                payment_id=_pid,
+                                payload=SupplierPaymentAllocateRequest(
+                                    expected_version=_pv,
+                                    effective_date=today,
+                                    allocations=[
+                                        SupplierPaymentAllocationInput(
+                                            bill_id=_bid, amount="120.00"
+                                        )
+                                    ],
+                                ),
+                                idempotency_key=f"cnv-a-{uuid.uuid4().hex}",
+                            )
+                            return "ok"
+                        except AppError:
+                            await db.rollback()
+                            return "err"
+
+                async with factory() as obs:
+                    base_wait = int(
+                        (await obs.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted")))
+                        or 0
+                    )
+                holder = await engine.connect()
+                tx = await holder.begin()
+                await holder.execute(
+                    text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                    {"tid": str(org_id)},
+                )
+                locked = await holder.scalar(
+                    text("SELECT id FROM ap_bills WHERE id = :id FOR UPDATE"), {"id": bill_id}
+                )
+                assert locked is not None
+                t2 = asyncio.create_task(_do_alloc_120() if flip else _do_void_cn())
+                try:
+                    await _wait_for_pg_lock_waiter(factory, baseline_waiting=base_wait)
+                finally:
+                    await tx.rollback()
+                    await holder.close()
+                r1 = await (_do_void_cn() if flip else _do_alloc_120())
+                r2 = await t2
+                assert sorted((r1, r2)) == ["err", "ok"], f"cnv iter={i} flip={flip} r={(r1, r2)}"
+                executed += 1
+
+        assert executed == 2 * _RACE_ITERATIONS
+        async with factory() as fresh:
+            await set_tenant_context(fresh, org_id)
+            ap_r = await get_ap_control_reconciliation(fresh, principal=maker, as_of_date=today)
+            sa_r = await get_supplier_advances_reconciliation(
+                fresh, principal=maker, as_of_date=today
+            )
+            assert ap_r.variance == Decimal("0.00") and ap_r.is_reconciled is True
+            assert sa_r.variance == "0.00" and sa_r.is_reconciled is True
+    finally:
+        await close_redis_client()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_shared_payment_account_rbac_and_direction_isolation() -> None:
+    """Verify read-only, receipt-only, and supplier-payment-only RBAC on shared endpoints."""
+    engine = create_async_engine(get_settings().sqlalchemy_database_url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        env = await _bootstrap_org(factory, slug_prefix="pa-rbac")
+        org_id: uuid.UUID = env["org_id"]  # type: ignore[assignment]
+        maker: TenantPrincipalContext = env["maker"]  # type: ignore[assignment]
+        bank_id: uuid.UUID = env["bank_id"]  # type: ignore[assignment]
+        today: date = env["today"]  # type: ignore[assignment]
+
+        async with factory() as db:
+            await set_tenant_context(db, org_id)
+            accts = (await list_accounts(db, principal=maker, limit=200)).items
+            cash_gl_id = next(a.id for a in accts if a.code == "1110")
+
+        active_principal = maker
+        app = create_app()
+
+        async def _override_db() -> object:
+            async with factory() as s:
+                await set_tenant_context(s, org_id)
+                yield s
+
+        async def _override_org() -> TenantPrincipalContext:
+            return active_principal
+
+        async def _noop_csrf() -> None:
+            return None
+
+        app.dependency_overrides[get_db_session] = _override_db
+        app.dependency_overrides[require_active_organization] = _override_org
+        app.dependency_overrides[require_csrf_protection] = _noop_csrf
+
+        def _ctx(perms: frozenset[str]) -> TenantPrincipalContext:
+            return TenantPrincipalContext(
+                user_id=maker.user_id,
+                email=maker.email,
+                session_id=maker.session_id,
+                active_organization_id=org_id,
+                membership_id=maker.membership_id,
+                permissions=perms,
+            )
+
+        create_body = {
+            "gl_account_id": str(cash_gl_id),
+            "account_kind": "cash",
+            "code": f"CSH-{uuid.uuid4().hex[:4].upper()}",
+            "name": "Petty Cash",
+            "method_allowlist": ["cash"],
+            "effective_from": date(today.year, 1, 1).isoformat(),
+        }
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # Read-only supplier payment user: GET 200, POST 403, PATCH 403, receipts GET 403
+            active_principal = _ctx(frozenset({"finance:supplier_payments:read"}))
+            assert (await client.get("/api/v1/finance/payment-accounts")).status_code == 200
+            assert (
+                await client.post(
+                    "/api/v1/finance/payment-accounts",
+                    headers={"Idempotency-Key": f"ro-{uuid.uuid4().hex}"},
+                    json=create_body,
+                )
+            ).status_code == 403
+            assert (
+                await client.patch(
+                    f"/api/v1/finance/payment-accounts/{bank_id}",
+                    json={"expected_version": 1, "is_active": False},
+                )
+            ).status_code == 403
+            assert (await client.get("/api/v1/finance/receipts")).status_code == 403
+
+            # Receipt-only user: GET payment-accounts 200, GET supplier-payments 403
+            active_principal = _ctx(
+                frozenset({"finance:receipts:read", "finance:receipts:manage_settings"})
+            )
+            assert (await client.get("/api/v1/finance/payment-accounts")).status_code == 200
+            assert (await client.get("/api/v1/finance/supplier-payments")).status_code == 403
+            assert (
+                await client.get("/api/v1/finance/supplier-payments/settings")
+            ).status_code == 403
+
+            # Supplier-payment-only settings manager: can create cash account, cannot read receipts
+            active_principal = _ctx(
+                frozenset(
+                    {
+                        "finance:supplier_payments:read",
+                        "finance:supplier_payments:manage_settings",
+                    }
+                )
+            )
+            r_ok = await client.post(
+                "/api/v1/finance/payment-accounts",
+                headers={"Idempotency-Key": f"sp-{uuid.uuid4().hex}"},
+                json=create_body,
+            )
+            assert r_ok.status_code == 201, r_ok.text
+            assert (await client.get("/api/v1/finance/receipts")).status_code == 403
     finally:
         await close_redis_client()
         await engine.dispose()
