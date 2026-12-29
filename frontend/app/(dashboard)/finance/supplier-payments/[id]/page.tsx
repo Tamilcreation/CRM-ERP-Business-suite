@@ -189,14 +189,14 @@ function SupplierPaymentDetailContent() {
     if (refreshed.data) {
       // Mandatory Amendment #1: reset stale edit state ONLY when reloading stale 409
       hydrateDraft(refreshed.data);
-      submitIntent.reset();
-      rejectIntent.reset();
-      cancelIntent.reset();
-      postIntent.reset();
-      allocIntent.reset();
-      unapplyIntent.reset();
-      reverseIntent.reset();
-      toast({ title: "Reloaded latest supplier payment.", variant: "info" });
+      submitIntent.resetKey();
+      rejectIntent.resetKey();
+      cancelIntent.resetKey();
+      postIntent.resetKey();
+      allocIntent.resetKey();
+      unapplyIntent.resetKey();
+      reverseIntent.resetKey();
+      toast({ title: "Reloaded latest supplier payment.", variant: "default" });
     }
   }
 
@@ -282,7 +282,7 @@ function SupplierPaymentDetailContent() {
         setRejectOpen(false);
         setRejectReason("");
         hydrateDraft(updated);
-        toast({ title: "Returned to draft.", variant: "info" });
+        toast({ title: "Returned to draft.", variant: "default" });
       }
     } catch (err) {
       handleActionError(err);
@@ -306,7 +306,7 @@ function SupplierPaymentDetailContent() {
       if (updated) {
         setCancelOpen(false);
         hydrateDraft(updated);
-        toast({ title: "Draft cancelled.", variant: "info" });
+        toast({ title: "Draft cancelled.", variant: "default" });
       }
     } catch (err) {
       handleActionError(err);
@@ -458,7 +458,7 @@ function SupplierPaymentDetailContent() {
         setReverseReason("");
         setReverseOverrideReason("");
         hydrateDraft(updated);
-        toast({ title: "Supplier payment reversed.", variant: "info" });
+        toast({ title: "Supplier payment reversed.", variant: "default" });
       }
     } catch (err) {
       handleActionError(err);
@@ -528,7 +528,7 @@ function SupplierPaymentDetailContent() {
                 variant="outline"
                 className="min-h-[44px] sm:min-h-0"
                 onClick={() => {
-                  cancelIntent.reset();
+                  cancelIntent.resetKey();
                   setCancelOpen(true);
                 }}
               >
@@ -542,7 +542,7 @@ function SupplierPaymentDetailContent() {
                   type="button"
                   className="min-h-[44px] sm:min-h-0"
                   onClick={() => {
-                    postIntent.reset();
+                    postIntent.resetKey();
                     setPostOpen(true);
                   }}
                 >
@@ -554,7 +554,7 @@ function SupplierPaymentDetailContent() {
                   variant="outline"
                   className="min-h-[44px] sm:min-h-0"
                   onClick={() => {
-                    rejectIntent.reset();
+                    rejectIntent.resetKey();
                     setRejectOpen(true);
                   }}
                 >
@@ -568,7 +568,7 @@ function SupplierPaymentDetailContent() {
                 type="button"
                 className="min-h-[44px] sm:min-h-0"
                 onClick={() => {
-                  allocIntent.reset();
+                  allocIntent.resetKey();
                   setAllocDate(todayIso());
                   setAllocOpen(true);
                 }}
@@ -583,7 +583,7 @@ function SupplierPaymentDetailContent() {
                 variant="destructive"
                 className="min-h-[44px] sm:min-h-0"
                 onClick={() => {
-                  reverseIntent.reset();
+                  reverseIntent.resetKey();
                   setReverseDate(todayIso());
                   setReverseOpen(true);
                 }}
@@ -886,7 +886,7 @@ function SupplierPaymentDetailContent() {
                             variant="outline"
                             className="min-h-[44px] sm:min-h-0"
                             onClick={() => {
-                              unapplyIntent.reset();
+                              unapplyIntent.resetKey();
                               setUnapplyDate(todayIso());
                               setUnapplyReason("");
                               setUnapplyTarget(alloc);
