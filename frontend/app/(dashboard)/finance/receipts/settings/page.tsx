@@ -326,8 +326,19 @@ function ReceiptSettingsContent() {
                 </div>
                 <div className="rounded-lg border border-border bg-surface p-3">
                   <p className="text-xs text-muted-foreground">Customer Advance GL</p>
-                  <p className="mt-1 font-mono text-xs break-all">
-                    {settings.receipts_default_advance_account_id ?? "Default 2410"}
+                  <p className="mt-1 text-sm font-medium">
+                    {(() => {
+                      const acctId = settings.receipts_default_advance_account_id;
+                      if (!acctId) return "Default 2410 — Customer Advances";
+                      const match = (glLiabilitiesQuery.data?.items ?? []).find(
+                        (a) => a.id === acctId
+                      );
+                      if (match) return `${match.code} — ${match.name}`;
+                      if (glLiabilitiesQuery.isLoading) return "Loading account…";
+                      return canReadAccts
+                        ? "Customer Advance account configured"
+                        : "Configured (grant finance:accounts:read to view name)";
+                    })()}
                   </p>
                 </div>
               </div>
