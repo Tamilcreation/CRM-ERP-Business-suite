@@ -1,6 +1,6 @@
 # Phase 3D-3 | Receipts, supplier payments, aging and bank reconciliation
 
-**Status: Phase 3D-3a DONE; Phase 3D-3b `BACKEND COMPLETE, FRONTEND PENDING`** (3D-3a live QA [CI 52345712707](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52345712707), [Phase 3D-3a Live QA Report](../qa/phase3d3a-live-qa-report.md); 3D-3b backend `0e76366`–`69437d5` [CI 52363069505](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52363069505) — 3/3 green, migration `20261228_0022_supplier_payments`, `1410 Supplier Advances`, 10 Admin-only `SUPPLIER_PAYMENTS_3D3B_PERMISSIONS`, 16 new `/api/v1/finance/*` supplier-payment endpoints, **320** deterministic B8 live PG lock races, `0.00` AP & advance variance, `GRNI 2150` untouched). Local DB backfills, `3D-3b` frontend & live browser QA, aging (`3D-3c`), and bank reconciliation (`3D-3d`) remain NOT started. **Qualified CA review** and **Delivery/COGS** adoption gates remain mandatory before real business adoption.
+**Status: Phase 3D-3a DONE; Phase 3D-3b DONE (live Chromium QA PASS); Phase 3D-3c Backend `IN PROGRESS`** (3D-3a live QA [CI 52345712707](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52345712707), [Phase 3D-3a Live QA Report](../qa/phase3d3a-live-qa-report.md); 3D-3b backend `0e76366`–`69437d5` [CI 52363069505](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52363069505), frontend `5ac9c22`–`daa7a27` [CI 52550433146](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52550433146), live QA [CI 52562022163](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52562022163), [Phase 3D-3b Live QA Report](../qa/phase3d3b-live-qa-report.md), banner closure `f6db87a` [CI 52565429487](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52565429487); migration `20261228_0022_supplier_payments`). Bank reconciliation (`3D-3d`), `3D-3c` frontend, and `3D-3c` live browser QA remain NOT started. **Qualified CA review** and **Delivery/COGS** adoption gates remain mandatory before real business adoption.
 
 ## 1. Baseline and constraints
 
@@ -231,3 +231,78 @@ Defer FX, bank feeds, payment initiation, auto-clearing, cheque transit, cross-p
 4. Verify `/api/v1/health/ready` returns `supplier_payments_permissions: ok` and HTTP `200`. Activation remains opt-in (`supplier_payments_enabled=false` by default) and independent of `receipts_enabled`.
 
 Stop before `3D-3b` frontend, live browser QA, local database backfills, `3D-3c`, `3D-3d`, and Delivery/COGS.
+
+## 15. Phase 3D-3c Implementation Design (Historical AR & AP Aging — Backend Only)
+
+**Baseline:** `main` at `e7e6ee6` ([CI 52582871507](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52582871507), 3/3 green), single Alembic head `20261228_0022`. **Schema decision:** read-only reporting over existing immutable tables — **zero new migrations** and **no stored aging balances**. If B9 `EXPLAIN ANALYZE` benchmarking demonstrates that an additional index is required, stop and propose it with evidence before changing migrations.
+
+### 15.1. Superseding Route & Bucket Decisions
+
+Compared to the earlier draft summary in Section 8, the approved Phase 3D-3c backend contract uses:
+
+- **Routes (6 endpoints, matching `finance/router.py` `/reports/*` convention):**
+  - `GET /api/v1/finance/reports/ar-aging` (summary + filtered totals + optional unfiltered control bridge)
+  - `GET /api/v1/finance/reports/ar-aging/details` (document-level rows + filtered totals)
+  - `GET /api/v1/finance/reports/ar-aging/export` (formula-safe CSV export, full filtered dataset, audit committed)
+  - `GET /api/v1/finance/reports/ap-aging`
+  - `GET /api/v1/finance/reports/ap-aging/details`
+  - `GET /api/v1/finance/reports/ap-aging/export`
+- **Mutually exclusive buckets (`days_overdue = max(0, as_of_date - due_date)`):**
+  - `current`: `outstanding > 0` and `due_date >= as_of_date`
+  - `1_30`: `outstanding > 0` and `1 <= days_overdue <= 30`
+  - `31_60`: `outstanding > 0` and `31 <= days_overdue <= 60`
+  - `61_90`: `outstanding > 0` and `61 <= days_overdue <= 90`
+  - `91_plus`: `outstanding > 0` and `days_overdue >= 91`
+  - `unclassified`: `outstanding > 0` and `due_date IS NULL` (explicit count & amount; never mapped to `current` or silently dropped)
+  - `negative_balance`: `outstanding < 0` (explicit signed amount & count; never silently discarded or netted into positive aging buckets)
+- **Universal sum identity:** `current + 1_30 + 31_60 + 61_90 + 91_plus + unclassified + negative_balance = total_outstanding` for every party row and for `totals`.
+- **Schema notes verified at `e7e6ee6`:** Both `ar_invoices.due_date` and `ap_bills.due_date` are `NOT NULL` in existing schema (`CHECK due_date >= invoice_date` / `due_date >= supplier_invoice_date`); SQL still classifies `due_date IS NULL` into `unclassified` as defense-in-depth. `crm_accounts` has no `code` column, so `party_code` is nullable (`None` for AR; `proc_suppliers.code` for AP). Both `ar_credit_debit_notes.original_invoice_id` and `ap_credit_debit_notes.original_bill_id` are `NOT NULL`, so linked notes always age with their parent document.
+
+### 15.2. Authoritative Sources & Effective-Date Rules
+
+| Domain | Base documents | Linked adjustments (parent-aggregated) | Allocations (parent-aggregated) | Separate advances | GL control |
+|---|---|---|---|---|---|
+| **AR** | `ar_invoices`: `deleted_at IS NULL`, `invoice_date <= D`, `(status='issued' OR (status='void' AND void_date > D))` | `ar_credit_debit_notes`: `deleted_at IS NULL`, `note_date <= D`, `(status='issued' OR (status='void' AND void_date > D))`; `+debit_note - credit_note` | `fin_payment_allocations` JOIN `fin_payment_events`: `invoice_id IS NOT NULL`, `effective_date <= D`; `apply = +amount`, `unapply = -amount` | `fin_payment_events` JOIN `fin_payments`: `direction='receipt'`, `status IN ('posted','reversed')`, `effective_date <= D`; `SUM(advance_delta)` (`2410`, never subtracted from aging) | `1200` (`debit - credit`), `2410` (`credit - debit`), `posting_date <= D`, `status IN ('posted','reversed')` |
+| **AP** | `ap_bills`: `deleted_at IS NULL`, `posting_date <= D`, `(status='posted' OR (status='void' AND void_date > D))` | `ap_credit_debit_notes`: `deleted_at IS NULL`, `posting_date <= D`, `(status='posted' OR (status='void' AND void_date > D))`; buyer signs `+credit_note - debit_note` | `fin_payment_allocations` JOIN `fin_payment_events`: `bill_id IS NOT NULL`, `effective_date <= D`; `apply = +amount`, `unapply = -amount` | `fin_payment_events` JOIN `fin_payments`: `direction='supplier_payment'`, `status IN ('posted','reversed')`, `effective_date <= D`; `SUM(advance_delta)` (`1410`, never subtracted from aging) | `2100` (`credit - debit`), `1410` (`debit - credit`), `posting_date <= D`, `status IN ('posted','reversed')`; `2150 GRNI` excluded |
+
+- **Organization timezone & currency:** Default `as_of_date` (when omitted) uses existing `org_today(settings_row)` (`inventory_gl/posting.py`, IANA `organization_settings.timezone`, UTC fallback). Functional currency comes from `organization_settings.gl_functional_currency`; uninitialized GL returns `409 Conflict`.
+- **Disabled features:** `receipts_enabled=false` and `supplier_payments_enabled=false` do **not** block aging reports; zero-transaction organizations return empty lists, `0.00` totals, and `is_reconciled=true`.
+- **Historical immutability:** Reports never mutate invoices, bills, notes, allocations, journals, or payment events, and never rely on current `amount_paid` or current `reversed` status flags.
+
+### 15.3. Reconciliation Bridge & Leakage Guard
+
+- Unfiltered summary requests (`customer_id`/`supplier_id`, `bucket`, `q`, and `overdue_only` all unset) return a `reconciliation` bridge comparing:
+  - `aging_total` vs full subledger balance (catching any hypothetical orphan notes) vs GL control balance (`1200` / `2100`), split into `gl_module_posted`, `gl_payments_module_posted`, and `gl_manual_or_other`.
+  - `advance_subledger_total` vs advance GL balance (`2410` / `1410`), split into `advance_gl_payments_module_posted` and `advance_gl_manual_or_other`.
+  - `variance = subledger - gl_control`; `is_reconciled` is true strictly when `variance == 0.00` (and manual/other balances remain visible even if offsetting).
+- Filtered requests return `totals` strictly for the **entire filtered dataset** (independent of `limit`/`offset`), and `reconciliation: null` so narrowed subtotals are never conflated with full control balances.
+- Parties with `total_outstanding == 0.00` **and** `unapplied_advance != 0.00` remain visible on unfiltered summaries so party advances sum exactly to `totals.unapplied_advance`.
+- `has_anomalies` flags `negative_balance_count > 0 OR unclassified_count > 0`.
+
+### 15.4. Permissions, Backfill, Readiness & Exports
+
+- **4 Admin-only permissions (`AGING_3D3C_PERMISSIONS`):**
+  - `finance:ar_aging:read`
+  - `finance:ar_aging:export`
+  - `finance:ap_aging:read`
+  - `finance:ap_aging:export`
+  - Zero default grants for `sales_manager`, `sales_rep`, `read_only`, or `member`.
+- **Backfill:** `backend/app/scripts/backfill_aging_3d3c.py` (`--catalog-only`, `--tenant-id`, `--all-orgs`), fail-closed `db_target_guard` validation before connecting.
+- **Readiness:** `/api/v1/health/ready` reports `aging_permissions` (`ok` / `unavailable`, returning HTTP `503` when missing).
+- **CSV exports:** Reuse `render_csv_rows` (formula escaping for `= + - @ \t \r`), `EXPORT_MAX_ROWS = 5000`, Redis rate limiting (`ratelimit:{ar,ap}_aging_export:{tenant_id}:{user_id}`), exact same filter predicates and ordering as `/details`, `record_audit_event(...)`, and explicit `await session.commit()` verified from a new DB session.
+
+### 15.5. SQL Aggregation & Single-Snapshot Concurrency Model
+
+- **No N+1, no Python aggregation, no join multiplication:** Pre-aggregate notes (`GROUP BY original_doc_id`) and net allocations (`GROUP BY doc_id`) in separate CTEs before `LEFT JOIN`ing onto base documents. Pre-aggregate advances (`GROUP BY party_id`) in a separate CTE before `FULL OUTER`/key-union join onto party summaries (portable SQLite/PostgreSQL syntax via `UNION` of party IDs + `LEFT JOIN`).
+- **Single-statement MVCC snapshot:** Summary (`rows` + `totals` + `reconciliation`) and details (`rows` + `totals`) each execute as a **single SQL query** anchored on a 1-row totals CTE `LEFT JOIN`ed to the bounded `LIMIT/OFFSET` page slice. Under PostgreSQL MVCC, concurrent payment posting or reversal cannot split totals from rows or GL balances, without needing `SET TRANSACTION` after auth queries or timing sleeps.
+- **Filters & deterministic ordering:**
+  - Summary: `as_of_date`, `customer_id`/`supplier_id`, `bucket`, `q`, `overdue_only`, `limit` (`1..200`, default `50`), `offset` (`>=0`). Ordered by `party_name ASC, party_id ASC`.
+  - Details: same filters (`limit` `1..200`, default `50`). Ordered by `due_date ASC NULLS LAST, doc_date ASC, doc_id ASC`.
+  - Export: same filters (all filtered rows up to `EXPORT_MAX_ROWS = 5000`).
+
+### 15.6. Test Matrix (B1–B10)
+
+- **B1/B2:** Exact `Decimal` arithmetic (no float), all bucket boundaries (`future`, `0`, `1`, `30`, `31`, `60`, `61`, `90`, `91`), leap year, month-end, FY boundary, `unclassified` missing-due-date defense-in-depth, explicit `negative_balance` handling, `1`-cent & awkward decimals, org timezone default `as_of_date`.
+- **B3/B4/B5:** Scenario A (AR full timeline `10000 -> 3000 -> 10000 -> 3000 -> 10000` re-queried after reversal), Scenario B (AP `9440 -> 4440 -> 4000`, reversal, exact `2100` tie-out), Scenario C (demo-equivalent fixture: AR `3275.00`, Adv `2100.00`, AP `4440.00`, Sup Adv `2000.00`, Inv `48000.00`, GRNI `0.00`), multiple notes/receipts/payments, same-day events, historical voids, manual GL variance exposed (never plugged), disabled-feature & zero-tx orgs, regression of existing AR/AP reconciliation.
+- **B6/B7/B8:** API filtering/pagination/totals independence, RBAC (Admin, aging read-only, export-only, denied), cross-tenant isolation & missing tenant context under live PG `app_runtime` FORCE RLS, CSV formula escaping, export audit persistence read from a NEW session, backfill run twice, readiness check, generic route-commit check, OpenAPI/TS contract sync.
+- **B9/B10:** Disposable PG benchmark (`>=100` customers, `>=100` suppliers, `>=1000` AR invoices, `>=1000` AP bills, notes/payments/allocations) with query counts, wall timings, and `EXPLAIN ANALYZE`; barrier-synchronized live concurrency tests during payment posting and reversal (no timing sleeps).
