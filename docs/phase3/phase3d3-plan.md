@@ -1,6 +1,6 @@
 # Phase 3D-3 | Receipts, supplier payments, aging and bank reconciliation
 
-**Status: Phase 3D-3a DONE** (Backend `6d070d7` [CI 51914358628](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/51914358628); backend closure A1–A7 `88c1d08`–`108261a` [CI 52332845683](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52332845683); frontend F1–F10 `387f2bc`–`43a90fb` [CI 52336351595](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52336351595); live browser QA & Step 8 fixes `b50d3de` / `20d547b` [CI 52345712707](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52345712707); [Phase 3D-3a Live QA Report](../qa/phase3d3a-live-qa-report.md)). Local DB backfills, supplier payments (`3D-3b`), aging (`3D-3c`), and bank reconciliation (`3D-3d`) remain NOT started. **Qualified CA review** and **Delivery/COGS** adoption gates remain mandatory before real business adoption.
+**Status: Phase 3D-3a DONE; Phase 3D-3b `BACKEND COMPLETE, FRONTEND PENDING`** (3D-3a live QA [CI 52345712707](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52345712707), [Phase 3D-3a Live QA Report](../qa/phase3d3a-live-qa-report.md); 3D-3b backend `0e76366`–`69437d5` [CI 52363069505](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52363069505) — 3/3 green, migration `20261228_0022_supplier_payments`, `1410 Supplier Advances`, 10 Admin-only `SUPPLIER_PAYMENTS_3D3B_PERMISSIONS`, 16 new `/api/v1/finance/*` supplier-payment endpoints, **320** deterministic B8 live PG lock races, `0.00` AP & advance variance, `GRNI 2150` untouched). Local DB backfills, `3D-3b` frontend & live browser QA, aging (`3D-3c`), and bank reconciliation (`3D-3d`) remain NOT started. **Qualified CA review** and **Delivery/COGS** adoption gates remain mandatory before real business adoption.
 
 ## 1. Baseline and constraints
 
@@ -221,4 +221,13 @@ Start from 0020 after rechecking the single head. Use additive Alembic revisions
 | Bank opening, CSV profile, retention and close | Approve first balance, secure file retention, exact matches and independent sign-off. Gaps invalidate subsequent closes |
 | Accounting and adoption | Obtain qualified CA validation of advances, tax implications and corrections. Maintain Delivery/COGS gate and unsupported RCM blocks |
 
-Defer FX, bank feeds, payment initiation, auto-clearing, cheque transit, cross-party netting, discounts, write-offs, tolerance adjustments, refunds, chargebacks, withholding, statutory filings, RCM, Delivery/COGS and unrelated AP draft line editing. No statutory assurance. Stop before implementation.
+Defer FX, bank feeds, payment initiation, auto-clearing, cheque transit, cross-party netting, discounts, write-offs, tolerance adjustments, refunds, chargebacks, withholding, statutory filings, RCM, Delivery/COGS and unrelated AP draft line editing. No statutory assurance.
+
+### `3D-3b` Deployment & Backfill Order
+
+1. `alembic upgrade head` (applies `20261228_0022_supplier_payments` as `db_migrator`).
+2. `python -m app.scripts.backfill_supplier_payments_3d3b --catalog-only` (upserts the 10 Admin-only `SUPPLIER_PAYMENTS_3D3B_PERMISSIONS`).
+3. `python -m app.scripts.backfill_supplier_payments_3d3b --all-orgs` *(or `--tenant-id <uuid>`)* (syncs Admin grants and adds missing `1410 Supplier Advances` leaf for GL-initialized orgs, reporting COA collisions without overwriting).
+4. Verify `/api/v1/health/ready` returns `supplier_payments_permissions: ok` and HTTP `200`. Activation remains opt-in (`supplier_payments_enabled=false` by default) and independent of `receipts_enabled`.
+
+Stop before `3D-3b` frontend, live browser QA, local database backfills, `3D-3c`, `3D-3d`, and Delivery/COGS.
