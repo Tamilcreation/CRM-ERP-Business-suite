@@ -271,6 +271,8 @@ const NAVIGATION_SECTIONS: NavSection[] = [
           "finance:ap_bills:read",
           "finance:ap_notes:read",
           "finance:ap_reconciliation:read",
+          "finance:ar_aging:read",
+          "finance:ap_aging:read",
         ],
         exact: true,
       },
@@ -351,6 +353,15 @@ const NAVIGATION_SECTIONS: NavSection[] = [
         href: "/finance/ap-notes",
         icon: FileMinus2,
         requiredPermission: "finance:ap_notes:read",
+      },
+      {
+        label: "Aging Reports",
+        href: "/finance/aging",
+        icon: ChartColumn,
+        requiredAnyPermissions: [
+          "finance:ar_aging:read",
+          "finance:ap_aging:read",
+        ],
       },
       {
         label: "Reconciliation",
