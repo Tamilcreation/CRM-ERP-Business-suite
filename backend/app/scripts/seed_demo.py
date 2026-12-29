@@ -430,6 +430,7 @@ async def _seed_apex_domain_data(
                 invoice_rounding_mode="rupee_nearest",
                 allow_self_issue_invoice=False,
                 ap_allow_self_issue_bill=False,
+                allow_negative_stock=False,
             ),
         )
 

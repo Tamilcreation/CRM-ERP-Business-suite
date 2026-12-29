@@ -84,6 +84,7 @@ def test_demo_seed_enforces_sod_and_idempotent_keys() -> None:
     )
     assert "allow_self_issue_invoice=False" in src
     assert "ap_allow_self_issue_bill=False" in src
+    assert "allow_negative_stock=False" in src
     assert "allow_self_post=False" in src
     assert "DEMO-UTR-RC-10000" in src
     assert "DEMO-UTR-SP-5000" in src
