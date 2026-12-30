@@ -289,7 +289,7 @@ Compared to the earlier draft summary in Section 8, the approved Phase 3D-3c bac
   - Zero default grants for `sales_manager`, `sales_rep`, `read_only`, or `member`.
 - **Backfill:** `backend/app/scripts/backfill_aging_3d3c.py` (`--catalog-only`, `--tenant-id`, `--all-orgs`), fail-closed `db_target_guard` validation before connecting.
 - **Readiness:** `/api/v1/health/ready` reports `aging_permissions` (`ok` / `unavailable`, returning HTTP `503` when missing).
-- **CSV exports:** Reuse `render_csv_rows` (formula escaping for `= + - @ \t \r`), `EXPORT_MAX_ROWS = 5000`, Redis rate limiting (`ratelimit:{ar,ap}_aging_export:{tenant_id}:{user_id}`), exact same filter predicates and ordering as `/details`, `record_audit_event(...)`, and explicit `await session.commit()` verified from a new DB session.
+- **CSV exports:** Reuse `render_csv_rows` (formula escaping for `= + - @ \t \r`), `EXPORT_MAX_ROWS = 5000` (raising `BadRequestError` HTTP `400` **before** `record_audit_event` on `> 5,000` rows — fixed in `8e2db8c`), Redis rate limiting (`ratelimit:{ar,ap}_aging_export:{tenant_id}:{user_id}`), exact same filter predicates and ordering as `/details`, `record_audit_event(...)`, and explicit `await session.commit()` verified from a new DB session.
 
 ### 15.5. SQL Aggregation & Single-Snapshot Concurrency Model
 
@@ -314,4 +314,10 @@ Compared to the earlier draft summary in Section 8, the approved Phase 3D-3c bac
 3. `python -m app.scripts.backfill_aging_3d3c --all-orgs` *(or `--tenant-id <uuid>`)* (syncs Admin-only grants per active organization; zero grants added to non-Admin roles).
 4. Verify `/api/v1/health/ready` returns `aging_permissions: ok` and HTTP `200`.
 
-*Local database backfills, Docker demo rebuild, `3D-3c` frontend, live browser QA, `3D-3d` bank reconciliation, Delivery/COGS, and qualified CA review remain pending.*
+### 15.8. Frontend Status & Route (`/finance/aging`)
+
+- **Status:** `BACKEND COMPLETE` (`37bee52`, Step 0 CSV fix `8e2db8c`) · `FRONTEND COMPLETE` (`ed593ea`–`2c5b755`, [CI 52601269622](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52601269622)) · `LIVE BROWSER QA PENDING`.
+- **Route & RBAC:** `/finance/aging` gated on `finance:ar_aging:read` or `finance:ap_aging:read`; CSV exports gated separately on `finance:{ar,ap}_aging:export`; drilldown links gated on `finance:invoices:read` / `finance:ap_bills:read`; optional party filter dropdowns gated on `crm:accounts:read` / `procurement:suppliers:read`.
+- **UI guarantees:** Server-driven `org_today` default `as_of_date`, shareable URL query params, dynamic ISO currency (never hardcoded `INR`/`₹`), exact signed `BigInt` minor-unit math, separate unapplied advances (`2410`/`1410`), independent reconciliation & anomaly panel (exact `"Clear filters to view full reconciliation."` when filtered; zero control variance never hides advance/manual/anomaly mismatches), and double-click-safe CSV exports surfacing HTTP `400` (`> 5,000` rows) & `429`.
+
+*Local database backfills, Docker demo rebuild, `3D-3c` live browser QA, `3D-3d` bank reconciliation, Delivery/COGS, and qualified CA review remain pending.*
