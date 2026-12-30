@@ -20,7 +20,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AppError, ConflictError, NotFoundError
+from app.core.exceptions import AppError, BadRequestError, ConflictError, NotFoundError
 from app.core.idempotency import begin_idempotency, complete_idempotency
 from app.modules.ar.common import require_idempotency_key
 from app.modules.ar.models import ArInvoice, InvoiceStatus
@@ -573,6 +573,10 @@ async def export_receipts_csv(
         limit=EXPORT_MAX_ROWS,
         offset=0,
     )
+    if data.total > EXPORT_MAX_ROWS:
+        raise BadRequestError(
+            f"Export exceeds the {EXPORT_MAX_ROWS}-row limit. Narrow filters."
+        )
     headers = [
         "payment_number",
         "fy_code",
