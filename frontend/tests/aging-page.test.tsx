@@ -371,6 +371,10 @@ describe("Phase 3D-3c /finance/aging page", () => {
     expect(screen.getAllByText(/Asia\/Kolkata/).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Prepaid Buyer Co").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Advance only").length).toBeGreaterThan(0);
+    // Mobile card buckets stack single-column so monospace money strings cannot widen 390px viewports
+    const mobileDls = Array.from(document.querySelectorAll("dl"));
+    expect(mobileDls.some((el) => el.className.includes("space-y-1.5"))).toBe(true);
+    expect(mobileDls.some((el) => el.className.includes("grid-cols-2"))).toBe(false);
     // Does NOT call CRM accounts lookup without crm:accounts:read
     expect(crmService.listAccounts).not.toHaveBeenCalled();
   });
@@ -462,6 +466,10 @@ describe("Phase 3D-3c /finance/aging page", () => {
     });
     expect(screen.getByRole("button", { name: /Unclassified/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Negative Balance/i })).toBeInTheDocument();
+    // Accessible sr-only table is contained so it cannot expand 390px mobile layout viewports
+    const srTable = document.querySelector("table.sr-only");
+    expect(srTable).not.toBeNull();
+    expect(srTable?.parentElement?.className).toContain("overflow-hidden");
     fireEvent.click(screen.getByRole("button", { name: /1–30 days overdue/i }));
     expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining("bucket=1_30"));
   });

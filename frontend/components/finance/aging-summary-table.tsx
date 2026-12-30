@@ -315,52 +315,52 @@ export function AgingSummaryTable({
                         {formatAgingMoney(row.total_outstanding, row.currency)}
                       </span>
                     </div>
-                    <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                      <div className="flex justify-between gap-2">
+                    <dl className="space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-3">
                         <dt className="text-muted-foreground">Current</dt>
-                        <dd className="font-mono tabular-nums">
+                        <dd className="whitespace-nowrap font-mono tabular-nums">
                           {formatAgingMoney(row.current_amount, row.currency)}
                         </dd>
                       </div>
-                      <div className="flex justify-between gap-2">
+                      <div className="flex items-center justify-between gap-3">
                         <dt className="text-muted-foreground">1–30d</dt>
-                        <dd className="font-mono tabular-nums">
+                        <dd className="whitespace-nowrap font-mono tabular-nums">
                           {formatAgingMoney(
                             row.bucket_1_30_amount,
                             row.currency
                           )}
                         </dd>
                       </div>
-                      <div className="flex justify-between gap-2">
+                      <div className="flex items-center justify-between gap-3">
                         <dt className="text-muted-foreground">31–60d</dt>
-                        <dd className="font-mono tabular-nums">
+                        <dd className="whitespace-nowrap font-mono tabular-nums">
                           {formatAgingMoney(
                             row.bucket_31_60_amount,
                             row.currency
                           )}
                         </dd>
                       </div>
-                      <div className="flex justify-between gap-2">
+                      <div className="flex items-center justify-between gap-3">
                         <dt className="text-muted-foreground">61–90d</dt>
-                        <dd className="font-mono tabular-nums">
+                        <dd className="whitespace-nowrap font-mono tabular-nums">
                           {formatAgingMoney(
                             row.bucket_61_90_amount,
                             row.currency
                           )}
                         </dd>
                       </div>
-                      <div className="flex justify-between gap-2">
+                      <div className="flex items-center justify-between gap-3">
                         <dt className="text-muted-foreground">91+d</dt>
-                        <dd className="font-mono tabular-nums">
+                        <dd className="whitespace-nowrap font-mono tabular-nums">
                           {formatAgingMoney(
                             row.bucket_91_plus_amount,
                             row.currency
                           )}
                         </dd>
                       </div>
-                      <div className="flex justify-between gap-2">
+                      <div className="flex items-center justify-between gap-3">
                         <dt className="text-muted-foreground">Advances</dt>
-                        <dd className="font-mono tabular-nums">
+                        <dd className="whitespace-nowrap font-mono tabular-nums">
                           {formatAgingMoney(
                             row.unapplied_advance,
                             row.currency

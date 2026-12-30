@@ -77,7 +77,7 @@ export function AgingDistributionChart({
           ) : null}
         </div>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="relative space-y-3 overflow-hidden">
         <div
           role="group"
           aria-label="Filter by aging bucket"
