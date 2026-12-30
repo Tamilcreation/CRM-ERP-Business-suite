@@ -1141,7 +1141,11 @@ async def test_b2_duplicate_normalization_fy_code_and_cross_period_drafts() -> N
                     supplier_id=sup.id,
                     supplier_invoice_number="  INV 99 / A  ",
                     supplier_invoice_date=inv_date_no_fy + timedelta(days=5),
-                    posting_date=today + timedelta(days=1),
+                    posting_date=(
+                        today - timedelta(days=1)
+                        if today.month == 12 and today.day == 31
+                        else today + timedelta(days=1)
+                    ),
                     due_date=today + timedelta(days=1),
                     lines=[
                         ApBillLineInput(

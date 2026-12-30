@@ -1061,6 +1061,7 @@ def test_inv03_smtp_backend_requires_host_in_production_and_sends(
 
     with pytest.raises(ValidationError, match="SMTP_HOST must be configured"):
         Settings(
+            _env_file=None,
             APP_ENV="production",
             DATABASE_URL="postgresql+asyncpg://user:pass@postgres:5432/business_suite",
             JWT_SECRET_KEY="a" * 64,
@@ -1094,6 +1095,7 @@ def test_inv03_smtp_backend_requires_host_in_production_and_sends(
 
     monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
     settings = Settings(
+        _env_file=None,
         APP_ENV="development",
         EMAIL_BACKEND="smtp",
         SMTP_HOST="smtp.example.com",

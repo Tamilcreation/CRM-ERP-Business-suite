@@ -429,6 +429,7 @@ async def test_grn_and_match_details_partial_billing_rts_void_and_security() -> 
         assert void_notes.total == 1 and void_notes.items[0].supplier_note_number == "CT-DN-VOID"
         q_notes = await list_ap_notes(db, principal=maker, q="dn-ok")
         assert q_notes.total == 1 and q_notes.items[0].supplier_note_number == "CT-DN-OK"
+    await env["engine"].dispose()
 
 
 @pytest.mark.asyncio
@@ -499,6 +500,7 @@ async def test_historical_mismatch_returns_null_not_zero() -> None:
         assert md.lines[0].availability_status == "historical_mismatch"
         assert md.lines[0].remaining_billable_qty is None
         assert md.lines[0].previously_billed_qty is None
+    await env["engine"].dispose()
 
 
 @pytest.mark.asyncio
@@ -601,3 +603,4 @@ async def test_pagination_over_100_csv_parity_http_contract_and_bounded_queries(
     finally:
         event.remove(sync_engine, "before_cursor_execute", _count_sql)
     app.dependency_overrides.clear()
+    await engine.dispose()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -23,9 +23,11 @@ from app.modules.finance.journals_service import (
     update_journal_entry,
 )
 from app.modules.finance.models import FinJournalEntry, FinJournalLine
+from app.modules.finance.periods_service import create_fiscal_year
 from app.modules.finance.posting_service import post_journal_entry, reverse_journal_entry
 from app.modules.finance.schemas import (
     FinanceInitializeRequest,
+    FiscalYearCreate,
     JournalEntryCreate,
     JournalEntryUpdate,
     JournalLineInput,
@@ -104,7 +106,7 @@ async def _make_env(
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
-    today = date.today()
+    today = datetime.now(UTC).date()
     async with factory.begin() as db:
         u = User(id=uuid.uuid4(), email="invgl@test.local", password_hash="$x")
         org = Organization(id=uuid.uuid4(), name="InvGL Org", slug=f"invgl-{uuid.uuid4().hex[:6]}")
@@ -199,7 +201,7 @@ async def _create_and_post_grn(
         principal=principal,
         payload=GoodsReceiptCreate(
             purchase_order_id=po.id,
-            received_date=received_date or date.today(),
+            received_date=received_date or datetime.now(UTC).date(),
             lines=[GoodsReceiptLineInput(po_line_id=po.lines[0].id, quantity_received=qty)],
         ),
         idempotency_key=str(uuid.uuid4()),
@@ -490,12 +492,20 @@ async def test_a4_blockers_and_future_dated_journals() -> None:
             ),
             idempotency_key=str(uuid.uuid4()),
         )
-        # Future-dated journal on 1300
+        # Future-dated journal on 1300 (ensure covering FY exists across Dec 30/31 rollover)
+        future_date = today_org + timedelta(days=2)
+        if future_date.year != today_org.year:
+            await create_fiscal_year(
+                db,
+                principal=p,
+                payload=FiscalYearCreate(start_year=future_date.year),
+                idempotency_key=f"fy-{future_date.year}-{org.id}",
+            )
         je_fut = await create_journal_entry(
             db,
             principal=p,
             payload=JournalEntryCreate(
-                posting_date=today_org + timedelta(days=2),
+                posting_date=future_date,
                 description="Future 1300",
                 lines=[
                     JournalLineInput(account_id=accts["1300"], debit_amount=Decimal("50.00")),
@@ -533,11 +543,25 @@ async def test_mixed_awkward_decimal_operations_tie_out_exact_zero_variance() ->
 
         # Awkward decimal receipt #1: 3.3333 @ 10.1111
         _, grn1 = await _create_and_post_grn(
-            db, p, sup, wh1, prod, qty=Decimal("3.3333"), unit_cost=Decimal("10.1111")
+            db,
+            p,
+            sup,
+            wh1,
+            prod,
+            qty=Decimal("3.3333"),
+            unit_cost=Decimal("10.1111"),
+            received_date=today_org,
         )
         # Awkward decimal receipt #2: 7.7777 @ 19.3337 (shifts WAC!)
         await _create_and_post_grn(
-            db, p, sup, wh1, prod, qty=Decimal("7.7777"), unit_cost=Decimal("19.3337")
+            db,
+            p,
+            sup,
+            wh1,
+            prod,
+            qty=Decimal("7.7777"),
+            unit_cost=Decimal("19.3337"),
+            received_date=today_org,
         )
         # Adjustment in: 1.1111 @ 14.5555
         await create_stock_adjustment(
@@ -1238,4 +1262,88 @@ async def test_controlled_accounts_inactive_allowed_and_active_reversal_blocked(
                     idempotency_key=str(uuid.uuid4()),
                 )
             assert exc_rev.value.code == "controlled_account_manual_posting_blocked"
+
+
+@pytest.mark.asyncio
+async def test_missing_fiscal_period_leaves_documents_journals_and_numbering_unchanged() -> None:
+    """Step 0.2: Missing fiscal period rejects with 409 and causes zero side effects."""
+    from sqlalchemy import func
+
+    factory, p, org, _settings, _wh1, _wh2, _prod, _sup, accts = await _make_env()
+    missing_date = date(2099, 1, 15)
+    async with factory.begin() as db:
+        before_jes = await db.scalar(
+            select(func.count()).select_from(FinJournalEntry).where(
+                FinJournalEntry.tenant_id == org.id
+            )
+        )
+        before_lines = await db.scalar(
+            select(func.count()).select_from(FinJournalLine).where(
+                FinJournalLine.tenant_id == org.id
+            )
+        )
+        with pytest.raises(AppError) as exc_info:
+            await create_journal_entry(
+                db,
+                principal=p,
+                payload=JournalEntryCreate(
+                    posting_date=missing_date,
+                    description="No FY 2099",
+                    lines=[
+                        JournalLineInput(account_id=accts["5200"], debit_amount=Decimal("25.00")),
+                        JournalLineInput(account_id=accts["1110"], credit_amount=Decimal("25.00")),
+                    ],
+                ),
+                idempotency_key=str(uuid.uuid4()),
+            )
+        assert exc_info.value.status_code == 409
+        assert exc_info.value.code == "fiscal_period_missing"
+        assert exc_info.value.message == "No fiscal period covers posting date 2099-01-15."
+        after_jes = await db.scalar(
+            select(func.count()).select_from(FinJournalEntry).where(
+                FinJournalEntry.tenant_id == org.id
+            )
+        )
+        after_lines = await db.scalar(
+            select(func.count()).select_from(FinJournalLine).where(
+                FinJournalLine.tenant_id == org.id
+            )
+        )
+        assert after_jes == before_jes == 0
+        assert after_lines == before_lines == 0
+
+
+def test_org_today_controlled_clock_year_and_leap_boundaries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Step 0.1/A4: Verify org_today for UTC and Asia/Kolkata on Dec 31, Jan 1, and leap Feb 29."""
+    from app.modules.inventory_gl import posting as gl_posting
+
+    class _FakeClock:
+        current = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
+
+        @classmethod
+        def now(cls, tz: object = None) -> datetime:
+            return cls.current if tz is None else cls.current.astimezone(tz)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(gl_posting, "datetime", _FakeClock)
+
+    utc_settings = OrganizationSetting(tenant_id=uuid.uuid4(), timezone="UTC")
+    ist_settings = OrganizationSetting(tenant_id=uuid.uuid4(), timezone="Asia/Kolkata")
+
+    # 2026-12-31 20:00Z -> UTC: 2026-12-31, IST (+05:30): 2027-01-01
+    _FakeClock.current = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
+    assert org_today(utc_settings) == date(2026, 12, 31)
+    assert org_today(ist_settings) == date(2027, 1, 1)
+
+    # 2027-01-01 00:00Z -> both 2027-01-01
+    _FakeClock.current = datetime(2027, 1, 1, 0, 0, tzinfo=UTC)
+    assert org_today(utc_settings) == date(2027, 1, 1)
+    assert org_today(ist_settings) == date(2027, 1, 1)
+
+    # Leap year: 2028-02-28 20:00Z -> UTC: 2028-02-28, IST: 2028-02-29
+    _FakeClock.current = datetime(2028, 2, 28, 20, 0, tzinfo=UTC)
+    assert org_today(utc_settings) == date(2028, 2, 28)
+    assert org_today(ist_settings) == date(2028, 2, 29)
+
 
