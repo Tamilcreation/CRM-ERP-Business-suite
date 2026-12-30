@@ -24,7 +24,7 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.idempotency import begin_idempotency, complete_idempotency
 from app.modules.ap.bills_service import (
     _consolidate_je_lines,
@@ -1499,12 +1499,16 @@ async def export_ap_notes_csv(
                 select(ApCreditDebitNote)
                 .where(*conds)  # type: ignore[arg-type]
                 .order_by(ApCreditDebitNote.posting_date.desc(), ApCreditDebitNote.id.desc())
-                .limit(EXPORT_MAX_ROWS)
+                .limit(EXPORT_MAX_ROWS + 1)
             )
         )
         .scalars()
         .all()
     )
+    if len(rows) > EXPORT_MAX_ROWS:
+        raise BadRequestError(
+            f"Export exceeds the {EXPORT_MAX_ROWS}-row limit. Narrow filters."
+        )
     header = [
         "note_number",
         "note_type",

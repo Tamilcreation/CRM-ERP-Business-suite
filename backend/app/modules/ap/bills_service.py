@@ -22,7 +22,7 @@ from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.idempotency import begin_idempotency, complete_idempotency
 from app.modules.ap.common import (
     ASSET_TYPES,
@@ -2571,12 +2571,16 @@ async def export_bills_csv(
                 select(ApBill)
                 .where(*conds)  # type: ignore[arg-type]
                 .order_by(ApBill.posting_date.desc(), ApBill.id.desc())
-                .limit(EXPORT_MAX_ROWS)
+                .limit(EXPORT_MAX_ROWS + 1)
             )
         )
         .scalars()
         .all()
     )
+    if len(rows) > EXPORT_MAX_ROWS:
+        raise BadRequestError(
+            f"Export exceeds the {EXPORT_MAX_ROWS}-row limit. Narrow filters."
+        )
     header = [
         "bill_number",
         "supplier_invoice_number",
