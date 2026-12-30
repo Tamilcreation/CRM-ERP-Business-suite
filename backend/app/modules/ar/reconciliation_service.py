@@ -9,6 +9,7 @@ from fastapi import Request
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import BadRequestError
 from app.modules.ar.common import (
     ASSET_TYPES,
     load_org_settings,
@@ -257,13 +258,17 @@ async def export_invoices_csv(
         (
             await session.execute(
                 stmt.order_by(ArInvoice.invoice_date.desc(), ArInvoice.created_at.desc()).limit(
-                    EXPORT_MAX_ROWS
+                    EXPORT_MAX_ROWS + 1
                 )
             )
         )
         .scalars()
         .all()
     )
+    if len(rows) > EXPORT_MAX_ROWS:
+        raise BadRequestError(
+            f"Export exceeds the {EXPORT_MAX_ROWS}-row limit. Narrow filters."
+        )
     headers = [
         "invoice_number",
         "status",
