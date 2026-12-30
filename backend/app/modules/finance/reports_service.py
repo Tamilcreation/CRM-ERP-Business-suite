@@ -9,7 +9,7 @@ from fastapi import Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.dependencies import TenantPrincipalContext
 from app.modules.authentication.rate_limit import _enforce_redis_window_limit
@@ -670,6 +670,10 @@ async def export_trial_balance_csv(
         "closing_debit",
         "closing_credit",
     ]
+    if len(report.rows) > EXPORT_MAX_ROWS:
+        raise BadRequestError(
+            f"Export exceeds the {EXPORT_MAX_ROWS}-row limit. Narrow filters."
+        )
     rows: list[list[object]] = [
         [
             r.account_code,
@@ -684,7 +688,7 @@ async def export_trial_balance_csv(
             str(r.closing_debit),
             str(r.closing_credit),
         ]
-        for r in report.rows[:EXPORT_MAX_ROWS]
+        for r in report.rows
     ]
     await record_audit_event(
         session,
@@ -735,12 +739,16 @@ async def export_journals_csv(
                 select(FinJournalEntry)
                 .where(*filters)
                 .order_by(FinJournalEntry.posting_date.asc(), FinJournalEntry.entry_number.asc())
-                .limit(EXPORT_MAX_ROWS)
+                .limit(EXPORT_MAX_ROWS + 1)
             )
         )
         .scalars()
         .all()
     )
+    if len(rows_db) > EXPORT_MAX_ROWS:
+        raise BadRequestError(
+            f"Export exceeds the {EXPORT_MAX_ROWS}-row limit. Narrow filters."
+        )
     headers = [
         "entry_number",
         "posting_date",
