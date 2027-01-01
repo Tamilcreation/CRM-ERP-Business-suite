@@ -1,6 +1,6 @@
 # Phase 3D-3 | Receipts, supplier payments, aging and bank reconciliation
 
-**Status: Phase 3D-3a DONE; Phase 3D-3b DONE (live Chromium QA PASS); Phase 3D-3c `BACKEND COMPLETE, FRONTEND PENDING, LIVE BROWSER QA PENDING`** (3D-3a live QA [CI 52345712707](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52345712707), [Phase 3D-3a Live QA Report](../qa/phase3d3a-live-qa-report.md); 3D-3b backend `0e76366`–`69437d5` [CI 52363069505](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52363069505), frontend `5ac9c22`–`daa7a27` [CI 52550433146](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52550433146), live QA [CI 52562022163](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52562022163), [Phase 3D-3b Live QA Report](../qa/phase3d3b-live-qa-report.md), banner closure `f6db87a` [CI 52565429487](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52565429487), migration `20261228_0022_supplier_payments`; 3D-3c backend `8cfca18`–`37bee52` [CI 52593589692](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52593589692) — 3/3 green, zero new migrations, 6 `/api/v1/finance/reports/{ar,ap}-aging*` endpoints, 4 Admin-only `AGING_3D3C_PERMISSIONS`). Bank reconciliation (`3D-3d`), `3D-3c` frontend, and `3D-3c` live browser QA remain NOT started. **Qualified CA review** and **Delivery/COGS** adoption gates remain mandatory before real business adoption; no production accounting compliance claim is made.
+**Status: Phase 3D-3a DONE; Phase 3D-3b DONE (live Chromium QA PASS); Phase 3D-3c `DONE` (live Chromium QA PASS, Step 1 closure underway for AP CSV Redis rate limits `5d3f8c1`, `aiosqlite` disposal + Jan 1 lookup `ea4d537`, and focused live org-switch/AP-timeline check); Phase 3D-3d Bank Reconciliation `PLANNING COMPLETE, APPROVAL PENDING` (Section 16 below — no code, migration, or frontend started).** (3D-3a live QA [CI 52345712707](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52345712707), [Phase 3D-3a Live QA Report](../qa/phase3d3a-live-qa-report.md); 3D-3b backend `0e76366`–`69437d5` [CI 52363069505](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52363069505), frontend `5ac9c22`–`daa7a27` [CI 52550433146](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52550433146), live QA [CI 52562022163](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52562022163), [Phase 3D-3b Live QA Report](../qa/phase3d3b-live-qa-report.md), banner closure `f6db87a` [CI 52565429487](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52565429487), migration `20261228_0022_supplier_payments`; 3D-3c backend `8cfca18`–`37bee52` [CI 52593589692](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52593589692), frontend `ed593ea`–`2c5b755` [CI 52601269622](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52601269622), live QA `000285c` / `0e64328` [CI 52780687283](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52780687283), [Phase 3D-3c Live QA Report](../qa/phase3d3c-live-qa-report.md)). **Qualified CA review** and **Delivery/COGS** adoption gates remain mandatory before real business adoption; no production accounting compliance claim is made.
 
 ## 1. Baseline and constraints
 
@@ -320,4 +320,257 @@ Compared to the earlier draft summary in Section 8, the approved Phase 3D-3c bac
 - **Route & RBAC:** `/finance/aging` gated on `finance:ar_aging:read` or `finance:ap_aging:read`; CSV exports gated separately on `finance:{ar,ap}_aging:export`; drilldown links gated on `finance:invoices:read` / `finance:ap_bills:read`; optional party filter dropdowns gated on `crm:accounts:read` / `procurement:suppliers:read`.
 - **UI guarantees:** Server-driven `org_today` default `as_of_date`, shareable URL query params, dynamic ISO currency (never hardcoded `INR`/`₹`), exact signed `BigInt` minor-unit math, separate unapplied advances (`2410`/`1410`), independent reconciliation & anomaly panel (exact `"Clear filters to view full reconciliation."` when filtered; zero control variance never hides advance/manual/anomaly mismatches), and double-click-safe CSV exports surfacing HTTP `400` (`> 5,000` rows) & `429`.
 
-*Local database backfills, Docker demo rebuild, `3D-3c` live browser QA, `3D-3d` bank reconciliation, Delivery/COGS, and qualified CA review remain pending.*
+*Local database backfills, Docker demo rebuild, `3D-3d` bank reconciliation implementation (Section 16 awaiting approval), Delivery/COGS, and qualified CA review remain pending.*
+
+## 16. Phase 3D-3d Detailed Implementation Plan — Bank Reconciliation
+
+**Status:** `PLANNING COMPLETE — APPROVAL PENDING` (no application code, migration `0023`, or frontend changes authorized yet).
+**Baseline:** `main` at `0e64328` (CI [52780687283](https://github.com/Tamilcreation/CRM-ERP-Business-suite/actions/runs/52780687283), 3/3 green), single Alembic head `20261228_0022`.
+
+### 16.1. Architecture Audit — Reusable Foundations vs. New Components
+
+Verified directly against `backend/app/modules/` at `0e64328`:
+
+| Existing Asset | Verified Detail | Reuse / Gap for `3D-3d` |
+|---|---|---|
+| `fin_payment_accounts` (`payments/models.py`) | Distinguishes `account_kind IN ('cash','bank')`, `UNIQUE(tenant_id, id)`, `UNIQUE(tenant_id, gl_account_id)`, single functional `currency`, `masked_label`, `method_allowlist`, `effective_from`/`effective_to`, `is_active`, `version`. | **Reuse directly** as the bank-account root (`WHERE account_kind = 'bank'`). Reject `'cash'` accounts in all reconciliation APIs. Note: `accounts_service.py` does not yet block remapping/deactivating an account with finalized statements — add guard check. |
+| `fin_bank_movements` (`payments/models.py`) | Permanent cross-direction `UNIQUE(tenant_id, physical_bank_account_id, canonical_transaction_id)` across receipts, supplier payments, and reversals. | **Reuse directly** as the optional hard identity link (`bank_movement_id`) on statement lines (`statement-first` or `payment-first` arrival). |
+| `fin_payments` & `fin_payment_events` | Immutable payment facts with `bank_movement_id` FK (`uq_fin_payments_tenant_bank_mvt`), `effective_date`, `method`, `raw_reference`, `normalized_reference`, `canonical_transaction_id`, `status`. | **Reuse read-only** for ERP candidate provenance & payment drilldown links (gated by `finance:{receipts,supplier_payments}:read`). |
+| `fin_journal_entries` & `fin_journal_lines` (`finance/models.py`) | `UNIQUE(tenant_id, id)` (`uq_fin_journal_lines_tenant_id_id`), `posting_date`, `source_module` (`manual`, `opening_balance`, `sales`, `inventory`, `procurement`, `ar`, `ap`, `payments`), `debit_amount`/`credit_amount` `NUMERIC(18,2)`, `status IN ('posted','reversed')`. | **Reuse directly** as the sole authoritative ERP transaction source for bank GL lines (composite FK `(tenant_id, journal_line_id)`). Includes manual bank JEs, opening balances, and payment reversals at original dates. |
+| `finance/posting_service.py` | `post_journal_entry`, `reverse_journal_entry`, and `post_system_journal_entry` all lock `organization_settings` `FOR SHARE` → `FY` → `period` → `accounts` `FOR SHARE` → entry. | **Minimal hook required:** acquire shared tenant bank-write fence after command claim (and validate prospective bank GL line `posting_date > finalized_through_date`). Same check on `journals_service.py` draft edits affecting posted lines is unnecessary because only posted/reversed JEs are frozen; backstop via PostgreSQL trigger. |
+| `fin_fiscal_years` / `fin_fiscal_periods` | `open` / `soft_closed` / `hard_closed`, `FY` locked before `period`. | **Keep independent** — bank finalization never replaces fiscal period close and fiscal open periods never override finalized bank cutoffs. |
+| CSV/Audit/Idempotency/Rate-Limit | `render_csv_rows`, `EXPORT_MAX_ROWS = 5000`, `record_audit_event`, `begin_idempotency`/`complete_idempotency`, `_enforce_redis_window_limit`. | **Reuse across all `3D-3d` routes** (note: `ap/bills_service.py` and `ap/notes_service.py` aligned to 10/300s Redis limiting in `5d3f8c1`, bringing existing exports to 20/20). |
+| `organizations` / `rbac/catalog.py` | Permission naming `<module>:<resource>:<action>`, Admin-only default grants for finance slices. | Add `BANK_RECON_3D3D_PERMISSIONS` + `backfill_bank_recon_3d3d.py` + `/health/ready` check. |
+
+**Conflict check:** Zero conflicts with `3D-1`–`3D-3c`. Existing `fin_payment_accounts` enforces `UNIQUE(tenant_id, gl_account_id)` — bank reconciliation therefore maps cleanly 1:1 to each bank GL leaf. Multiple historical bank statements link sequentially via `physical_bank_account_id` + `opening_balance` continuity.
+
+### 16.2. Scope (B1–B10)
+
+#### B1 — Bank Accounts & Currency
+- Reconcile **only** `fin_payment_accounts` with `account_kind = 'bank'`, `is_active = true`, `currency = organization_settings.gl_functional_currency` (single functional currency for initial release).
+- Cash accounts (`account_kind = 'cash'`) are explicitly rejected (`422 cash_account_not_reconcilable`).
+- Inactive bank accounts remain readable for historical finalized statements; new statement imports require an active bank account mapping.
+- First statement for a bank account requires explicit **opening reconciliation baseline** (opening statement balance, book balance as of `period_start - 1`, and enumerated prior uncleared ERP items if `statement_opening != book_opening`). Unexplained opening gaps block activation/finalization.
+
+#### B2 — Bank Statement CSV Import & Preview
+- **Synchronous bounded import** (no background worker required for initial release):
+  - Max file size: **2 MB** UTF-8 (reject invalid encoding, binary files, NUL bytes).
+  - Max rows per statement: **5,000** data rows (`EXPORT_MAX_ROWS`-consistent bound).
+  - Supported explicit column mapping: `booking_date`, optional `value_date`, `description`, optional `reference`, optional `bank_tx_id`, plus **either** single signed `amount` **or** separate `debit`/`credit` columns (never both populated on one row; reject ambiguous signs or both empty/zero).
+  - Explicit `date_format` parameter (`YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`); no ambiguous auto-guessing.
+  - Strict `Decimal` parsing to exact 2 decimal places (`NUMERIC(18,2)`); reject floats, scientific notation, >2 decimals, non-finite values, or `abs(amount) > 999999999999999.99`.
+  - Normalize perspective: **inflow (deposit) = `+`**, **outflow (withdrawal/charge) = `-`**.
+- **Preview endpoint** validates every row, returns row-level errors, computed signed movement sum, continuity check, duplicate warnings, and a preview digest without writing financial rows.
+- **Exact duplicate vs. legitimate duplicate-looking twins:**
+  - **Hard block (`409 duplicate_statement_file`):** identical raw file `SHA-256` digest for the same `(tenant_id, bank_account_id)` (ignoring cancelled/superseded drafts only if explicitly replaced via supersede link).
+  - **Hard block (`409 duplicate_bank_transaction_id`):** repeated non-null `canonical_transaction_id` on the same `(tenant_id, bank_account_id)` across **any** active (non-superseded) statement, even in reordered files.
+  - **Soft warning (`duplicate_warning = true`, review required):** identical `(booking_date, signed_amount, normalized_reference)` with null or distinct `bank_tx_id` (same-day twin payments/deposits). Stored with deterministic `occurrence_index` (`1, 2, ...`). Cannot finalize until an independent reviewer records `duplicate_review_status = 'accepted'` with reason/evidence (or removes/supersedes the draft import).
+- **Security:** Never store raw CSV bytes or bank account numbers in logs/audit payloads; mask account labels (`masked_label`). Retain file `SHA-256`, row count, and sanitized line fields only.
+
+#### B3 — Statement Balance Validation & Period Continuity
+- Require `period_start <= period_end <= org_today(settings_row)`.
+- Every line `booking_date` must satisfy `period_start <= booking_date <= period_end` (otherwise `422 line_date_out_of_period`).
+- **Exact balance identity (fail closed):** `opening_balance + SUM(signed_amount) == closing_balance`. Any mismatch (even `0.01`) rejects publication with `422 statement_balance_mismatch` showing expected vs. provided closing balance.
+- **No overlapping periods:** for the same `(tenant_id, bank_account_id)`, active non-superseded statements must have disjoint `[period_start, period_end]` ranges (`409 overlapping_statement_period`).
+- **Consecutive continuity:** if a prior finalized statement exists, require `new.period_start == prior.period_end + 1 day` (or warn/block gaps per approved decision — **default: hard-block gaps and opening mismatch**, `409 opening_balance_continuity_error`, unless explicitly approved via a documented opening baseline reset).
+- First statement baseline: `opening_balance == prior_book_balance + prior_uncleared_erp_credits - prior_uncleared_erp_debits` (if prior uncleared items exist, enumerate them; otherwise `opening_balance == book_balance(period_start - 1)`).
+
+#### B4 — ERP Transaction Discovery
+- Authoritative query reads `fin_journal_lines` JOIN `fin_journal_entries` WHERE:
+  - `tenant_id = :tenant_id`
+  - `account_id = :bank_gl_account_id`
+  - `currency = :functional_currency`
+  - `entry.deleted_at IS NULL`
+  - `entry.status IN ('posted', 'reversed')` *(reversed originals MUST stay visible at their original `posting_date`; their inverse entries appear independently at the inverse's `posting_date`)*
+  - `entry.posting_date <= statement.period_end`
+  - Not currently owned by an active `fin_bank_match_links` row (except links belonging to the statement currently being inspected).
+- Signed ERP amount: `debit_amount - credit_amount` (positive = book inflow, negative = book outflow).
+- Provenance badges: `payments` (with payment number + direction + counterparty — detail link gated on `finance:receipts:read` / `finance:supplier_payments:read`), `manual` / `opening_balance` (explicit `"Manual GL"` tag — never hidden!), or other `source_module`.
+- Includes prior-period unmatched ERP lines automatically (supports consecutive-month clearing).
+
+#### B5 — Matching Engine (Manual + Read-Only Suggestions)
+- **Never silently auto-confirm.** Suggestions are read-only ranked candidates returned by `GET .../candidates`:
+  1. **Tier 1 (Exact Bank ID):** `statement_line.bank_movement_id == payment.bank_movement_id` AND exact `signed_amount` AND same account (`score = 100`).
+  2. **Tier 2 (Exact Reference & Amount):** exact `normalized_reference` AND exact `signed_amount` AND `abs(booking_date - posting_date) <= 3 days` (`score = 80`).
+  3. **Tier 3 (Exact Amount & Window):** exact `signed_amount` AND `abs(booking_date - posting_date) <= 3 days` (`score = 50`, requires explicit reference/evidence note).
+- **Initial release matching modes (minimal, exact, zero tolerance):**
+  - `1:1` (one statement line ↔ one bank GL line).
+  - `1:N` (one bank deposit/payout ↔ multiple bank GL lines summing exactly to `signed_amount`).
+  - `N:1` (multiple bank lines ↔ one bank GL line summing exactly to `signed_amount`).
+  - *(Optional, pending approval — see §16.7 D4)* `erp_offset_pair`: strictly pairs an original `payments` `P` bank GL line with its exact reciprocal `R` bank GL line (`sum = 0.00`, zero statement lines) when a bounced/cancelled payment never appeared on the bank statement.
+- **Explicitly rejected in initial release:** tolerance/rounding plugs, partial line consumption, `M:N` arbitrary clusters, cross-account matching, cross-currency matching, cross-tenant matching.
+- **Exact sum invariant:** `SUM(statement_lines.signed_amount) == SUM(journal_lines.signed_amount)` (`422 match_sum_mismatch`).
+- **Double-match prevention:** partial unique indexes `uq_fin_bank_match_links_active_stmt_line` on `(tenant_id, statement_line_id) WHERE released_at IS NULL` and `uq_fin_bank_match_links_active_je_line` on `(tenant_id, journal_line_id) WHERE released_at IS NULL`.
+- **Match creates ZERO GL journal entries** and modifies zero bank, AR, AP, GRNI, inventory, or tax balances.
+
+#### B6 — Unmatched & Exception Classification
+- Every unmatched item falls into an explicit bucket on the reconciliation summary:
+  - **Unmatched ERP inflows (`deposits_in_transit`):** `je_signed > 0`, carried forward automatically to the next statement.
+  - **Unmatched ERP outflows (`outstanding_payments`):** `je_signed < 0`, carried forward automatically.
+  - **Unmatched bank inflows (`bank_credits_unrecorded`):** `stmt_signed > 0` (e.g., bank interest, unknown deposit) — **blocks finalize** until recorded in GL through an approved workflow and matched!
+  - **Unmatched bank outflows (`bank_debits_unrecorded`):** `stmt_signed < 0` (e.g., bank fee, NSF debit) — **blocks finalize** until recorded in GL through an approved workflow and matched!
+- Bank reconciliation **never auto-posts** bank charges, interest, or adjustment JEs.
+
+#### B7 — Signed Reconciliation Equation
+For cutoff `D = statement.period_end`:
+- `unmatched_erp_debit_total = SUM(je_signed) WHERE je_signed > 0 AND unmatched as of D` (`>= 0.00`)
+- `unmatched_erp_credit_total = SUM(-je_signed) WHERE je_signed < 0 AND unmatched as of D` (`>= 0.00`)
+- `unmatched_bank_inflow_total = SUM(stmt_signed) WHERE stmt_signed > 0 AND unmatched on active statements <= D` (`>= 0.00`)
+- `unmatched_bank_outflow_total = SUM(-stmt_signed) WHERE stmt_signed < 0 AND unmatched on active statements <= D` (`>= 0.00`)
+- `adjusted_statement_balance = statement.closing_balance + unmatched_erp_debit_total - unmatched_erp_credit_total`
+- `adjusted_book_balance = book_closing_balance(D) + unmatched_bank_inflow_total - unmatched_bank_outflow_total`
+- `unexplained_difference = adjusted_statement_balance - adjusted_book_balance`
+
+**Finalization gate:** Requires ALL of:
+1. `unexplained_difference == 0.00`
+2. `unmatched_bank_inflow_count == 0` AND `unmatched_bank_outflow_count == 0` (every bank line explained and matched)
+3. Zero unresolved `duplicate_warning` lines (`pending_duplicate_review_count == 0`)
+4. Opening continuity satisfied against prior finalized statement (or approved opening baseline)
+5. Independent approver (`importer/matcher != finalizer`, unless explicitly overridden by a separate org policy — **default: SoD strictly enforced with no Admin bypass!**).
+
+#### B8 — Lifecycle, SoD, Reopen & Finalized Cutoff GL Invariant
+- **States:** `staged` → `validated` → `in_review` → `finalized` (plus `cancelled` / `superseded` for unfinalized drafts after releasing any matches).
+- **Finalized snapshots:** append-only `fin_bank_statement_revisions` stores `revision_number`, `statement_opening`, `statement_closing`, `book_closing`, `adjusted_statement`, `adjusted_book`, `unexplained_difference`, full ordered line/match/outstanding JSONB snapshot, `snapshot_sha256`, `finalized_by_membership_id`, `finalized_at`, `supersedes_revision_id`. Original snapshots remain queryable byte-for-byte after reopen.
+- **Reopen rules:**
+  - **Latest-first only** (`409 reopen_not_latest` if a newer finalized statement exists for the same bank account).
+  - Requires `finance:bank_recon:reopen`, mandatory `reason` (min 10 chars), `expected_version`, `Idempotency-Key`, and **independent approver** (`reopener != original_finalizer`).
+  - Atomically records a reopen event, clears active finalized cutoff back to `prior.period_end` (or `NULL` if first statement), transitions statement back to `in_review` (retaining matches until explicitly released), and preserves the superseded revision row forever.
+- **Finalized cutoff GL invariant (§11.1 enforcement):**
+  - `fin_bank_account_guards` stores `(tenant_id, physical_bank_account_id, gl_account_id, finalized_through_date, version)`.
+  - Every potential GL writer (`finance/posting_service.py`: manual post, opening balance, generic reverse, `post_system_journal_entry` covering AR/AP/Inventory/Payments) acquires a **shared** tenant bank-write fence (`pg_advisory_xact_lock_shared(hashtext('bank_fence:' || tenant_id))`) immediately after command claim and before service locks, then rejects any new bank GL line where `posting_date <= guard.finalized_through_date` (`409 bank_period_finalized`).
+  - Finalize, reopen, and bank-account deactivation/remapping acquire the **exclusive** fence (`pg_advisory_xact_lock(...)`) first, lock `fin_bank_account_guards FOR UPDATE`, re-read committed lines & matches, and commit atomically.
+  - Non-bank `A`/`U` payment events do not touch `1120` and are unaffected. Later open-date reversals (`posting_date > finalized_through_date`) append a new line cleanly without mutating the finalized period!
+  - **PostgreSQL trigger backstop:** `BEFORE INSERT OR UPDATE OR DELETE` trigger on `fin_journal_lines` (scoped via `fin_bank_account_guards` for `posted`/`reversed` entries) rejects direct SQL tampering into finalized bank dates even outside the API!
+
+#### B9 — Permissions, Backfill, Readiness & Tenant Isolation
+7 new Admin-only permissions (`BANK_RECON_3D3D_PERMISSIONS`, zero default grants for `sales_manager`, `sales_rep`, `read_only`, `member`):
+- `finance:bank_recon:read` — view bank accounts (recon view), statements, lines, candidates, summary, immutable revisions
+- `finance:bank_recon:import` — preview, confirm CSV import, cancel/supersede draft statement, record opening baseline
+- `finance:bank_recon:match` — create match groups (`1:1`, `1:N`, `N:1`) and accept duplicate-warning reviews
+- `finance:bank_recon:unmatch` — release active match groups on unfinalized statements with reason
+- `finance:bank_recon:finalize` — submit to review & finalize statement (independent of importer/matcher)
+- `finance:bank_recon:reopen` — reopen latest finalized statement with reason (independent of finalizer)
+- `finance:bank_recon:export` — formula-safe CSV export of statement lines, matches & reconciliation summary (`5,000`-row cap, Redis 10/300s rate limit, durable audit commit)
+
+Every new table uses `tenant_id`, `UNIQUE(tenant_id, id)`, composite tenant-safe FKs, `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` (`USING` & `WITH CHECK tenant_id = current_app_tenant_id()`), and least-privilege `app_runtime` grants (`NO TRUNCATE`, `NO DELETE` on immutable revision/match history). Backfill: `backend/app/scripts/backfill_bank_recon_3d3d.py` (`--catalog-only`, `--tenant-id`, `--all-orgs`), fail-closed `db_target_guard`, readiness probe `bank_recon_permissions` on `/api/v1/health/ready`.
+
+#### B10 — Global Lock Order, Concurrency & Idempotency
+Global lock order extension (preserving §9.2):
+1. Claim idempotency (`begin_idempotency` / `fin_bank_recon_commands`).
+2. **Bank-write fence:** `SHARED` for GL writers; `EXCLUSIVE` for finalize, reopen, and bank account mapping updates.
+3. `organization_settings` `FOR SHARE`.
+4. `fin_bank_account_guards` `FOR UPDATE` (finalize/reopen/match) or `FOR SHARE` (GL writers), ordered by `physical_bank_account_id ASC`.
+5. `fin_bank_statements` `FOR UPDATE` (ordered by `id ASC`).
+6. `fin_bank_statement_lines` `FOR UPDATE` (ordered by `id ASC`).
+7. `fin_journal_lines` `FOR SHARE` (ordered by `id ASC`, checking active ownership & `posting_date`).
+8. `fin_bank_matches` / `fin_bank_match_links` `FOR UPDATE` (ordered by `id ASC`).
+
+Every mutating endpoint requires `Idempotency-Key` (and `expected_version` on updates/transitions). All 7 target concurrency races must be tested deterministically with barriers (no timing sleeps) × 2 orderings × 20 iterations:
+1. Duplicate statement file upload (same SHA-256) vs. concurrent upload.
+2. Two reviewers matching the same statement line simultaneously.
+3. Two reviewers matching the same ERP bank GL line simultaneously.
+4. Match vs. unmatch on the same statement line.
+5. Finalize vs. manual bank JE post dated `<= period_end`.
+6. Finalize vs. customer receipt / supplier payment post dated `<= period_end`.
+7. Reopen latest vs. concurrent finalize of next statement / reversal post.
+
+### 16.3. Accounting Acceptance Scenarios (14 Independent Proofs)
+
+Every scenario assumes single currency `INR`, bank GL `1120`, and **zero GL entries created by matching, finalizing, or reopening**:
+
+| # | Scenario | Opening (Stmt / Book) | Activity | Closing (Stmt / Book) | Bridge (`Adj Stmt` vs `Adj Book`) | Diff / Gate |
+|---|---|---|---|---|---|---|
+| 1 | Clean 1:1 receipt | `5000.00 / 5000.00` | Stmt `+1000.00`; ERP `Dr 1120 / Cr 2410 1000.00` | `6000.00 / 6000.00` | `6000.00 = 6000.00` | `0.00` · Finalize OK |
+| 2 | Clean 1:1 supplier payment | `6000.00 / 6000.00` | Stmt `-400.00`; ERP `Dr 1410 / Cr 1120 400.00` | `5600.00 / 5600.00` | `5600.00 = 5600.00` | `0.00` · Finalize OK |
+| 3 | `1:N` batch deposit | `0.00 / 0.00` | 1 stmt `+1500.00` ↔ 3 ERP `+500, +600, +400` | `1500.00 / 1500.00` | `1500.00 = 1500.00` | `0.00` (`+1499.99` rejected `422`) |
+| 4 | `N:1` split payout | `2000.00 / 2000.00` | 2 stmt `-700, -300` ↔ 1 ERP `-1000.00` | `1000.00 / 1000.00` | `1000.00 = 1000.00` | `0.00` · Finalize OK |
+| 5 | Deposit in transit | `1000.00 / 1000.00` | ERP `+250.00` only | `1000.00 / 1250.00` | `1000+250 = 1250` | `0.00` · Finalize OK (carries `+250`) |
+| 6 | Outstanding payment | `1000.00 / 1000.00` | ERP `-180.00` only | `1000.00 / 820.00` | `1000-180 = 820` | `0.00` · Finalize OK (carries `-180`) |
+| 7 | Unrecorded bank fee | `1000.00 / 1000.00` | Stmt `-25.00`; after JE `Dr 5xxx / Cr 1120 25.00` | `975.00 / 1000→975` | Before: `975 = 1000-25` | `0.00` · Blocked before JE; OK after match |
+| 8 | Unrecorded bank interest | `1000.00 / 1000.00` | Stmt `+40.00`; after JE `Dr 1120 / Cr 4xxx 40.00` | `1040.00 / 1000→1040` | Before: `1040 = 1000+40` | `0.00` · Blocked before JE; OK after match |
+| 9 | Same-day identical twins | `2000.00 / 2000.00` | 2 stmt `-500.00` (distinct IDs/occ `1,2`) ↔ 2 ERP `-500.00` | `1000.00 / 1000.00` | `1000.00 = 1000.00` | `0.00` · Requires duplicate review |
+| 10 | Duplicate file & ID block | Any | Re-upload same bytes or reused `bank_tx_id` | Unchanged | Unchanged | `409` · Zero rows inserted |
+| 11 | Payment reversal pair | `1000.00 / 1000.00` | ERP `P +900.00` & `R -900.00` (both visible) | `1000.00 / 1000.00` | `1000+900-900 = 1000` | `0.00` · Both retained in history |
+| 12 | Consecutive months | M1 end `1000 / 1250` | M2 stmt opens `1000`, line `+250` clears M1 ERP `+250` | `1250.00 / 1250.00` | `1250.00 = 1250.00` | `0.00` · M1 snapshot unchanged |
+| 13 | Finalized cutoff & late rev | M1 finalized `2026-12-31` | Post dated `2026-12-20` blocked; rev dated `2027-01-05` OK | M1 unchanged | M1 snapshot byte-exact | `409 bank_period_finalized` |
+| 14 | Reopen latest-first & gap | M1 & M2 finalized | Reopen M1 rejected; reopen M2 restores cutoff `2026-12-31`; gap rejected | M2 `in_review`, rev preserved | Continuity enforced | `409 reopen_not_latest` / `opening_balance_continuity_error` |
+
+**Subledger invariance proof:** Across all 14 scenarios, `1200 AR`, `2100 AP`, `2150 GRNI`, `1300/1310 Inventory`, `2410 Customer Advances`, `1410 Supplier Advances`, `ar_invoices`, `ap_bills`, and `fin_journal_entries` change by **exactly `0.00`** from any reconciliation endpoint.
+
+### 16.4. Proposed Migration `20270101_0023_bank_reconciliation` (NOT CREATED YET)
+
+Single additive revision descending from `20261228_0022`. Zero edits to migrations `0001`–`0022` or existing RLS policies.
+
+| Table | Key Columns & Constraints (`NUMERIC(18,2)` exact decimals, composite `(tenant_id, ...)` FKs) |
+|---|---|
+| `fin_bank_account_guards` | `id`, `tenant_id`, `physical_bank_account_id` (`FK fin_payment_accounts`), `gl_account_id` (`FK fin_accounts`), `opening_baseline_date`, `opening_statement_balance`, `opening_book_balance`, `finalized_through_date` (nullable), `version >= 1`. `UNIQUE(tenant_id, physical_bank_account_id)`, `UNIQUE(tenant_id, gl_account_id)`. |
+| `fin_bank_statements` | `id`, `tenant_id`, `physical_bank_account_id` (`FK fin_payment_accounts`), `period_start`, `period_end`, `currency`, `opening_balance`, `closing_balance`, `line_count`, `net_movement_amount`, `file_sha256` (`CHAR(64)`), `status IN ('staged','validated','in_review','finalized','cancelled','superseded')`, `supersedes_statement_id` (self-FK), `current_revision_id`, `importer_membership_id`, `finalized_by_membership_id`, `finalized_at`, `version >= 1`. `CHECK period_end >= period_start`, `CHECK opening_balance + net_movement_amount = closing_balance`, partial `UNIQUE(tenant_id, physical_bank_account_id, file_sha256) WHERE status NOT IN ('cancelled','superseded')`. |
+| `fin_bank_statement_lines` | `id`, `tenant_id`, `statement_id` (`FK fin_bank_statements`), `line_number >= 1`, `booking_date`, `value_date` (nullable), `signed_amount NUMERIC(18,2)` (`CHECK <> 0`), `description VARCHAR(500)`, `raw_reference VARCHAR(120)`, `normalized_reference VARCHAR(120)`, `canonical_transaction_id VARCHAR(120)` (nullable), `bank_movement_id` (nullable `FK fin_bank_movements`), `occurrence_index >= 1`, `duplicate_warning BOOLEAN`, `duplicate_review_status IN ('none','pending','accepted','rejected')`, `duplicate_reviewed_by_membership_id`, `duplicate_review_reason`. `UNIQUE(tenant_id, statement_id, line_number)`, partial `UNIQUE(tenant_id, bank_movement_id) WHERE bank_movement_id IS NOT NULL`, partial `UNIQUE(tenant_id, physical_bank_account_id, canonical_transaction_id)` *(store denormalized `physical_bank_account_id` bound via composite FK to `fin_bank_statements(tenant_id, id, physical_bank_account_id)` for fast active-row uniqueness!)*. |
+| `fin_bank_matches` | `id`, `tenant_id`, `statement_id` (`FK fin_bank_statements`), `match_kind IN ('one_to_one','one_to_many','many_to_one','erp_offset_pair')`, `matched_amount NUMERIC(18,2)`, `notes VARCHAR(500)`, `matched_by_membership_id`, `matched_at`, `released_by_membership_id` (nullable), `released_at` (nullable), `release_reason VARCHAR(500)`. `CHECK (released_at IS NULL) = (released_by_membership_id IS NULL)`. |
+| `fin_bank_match_links` | `id`, `tenant_id`, `match_id` (`FK fin_bank_matches`), `side IN ('statement','journal')`, `statement_line_id` (nullable `FK fin_bank_statement_lines`), `journal_line_id` (nullable `FK fin_journal_lines`), `signed_amount NUMERIC(18,2)` (`CHECK <> 0`), `released_at` (nullable). `CHECK` XOR between `statement_line_id` and `journal_line_id`. Partial unique indexes `uq_fin_bank_match_links_active_stmt_line` & `uq_fin_bank_match_links_active_je_line` `WHERE released_at IS NULL`. |
+| `fin_bank_statement_revisions` | Append-only immutable snapshots: `id`, `tenant_id`, `statement_id`, `revision_number >= 1`, `action IN ('finalized','reopened')`, `statement_opening`, `statement_closing`, `book_closing`, `adjusted_statement`, `adjusted_book`, `unexplained_difference`, `snapshot_json JSONB`, `snapshot_sha256 CHAR(64)`, `actor_membership_id`, `reason VARCHAR(500)`, `supersedes_revision_id`, `created_at`. `UNIQUE(tenant_id, statement_id, revision_number)`. Trigger rejects `UPDATE`/`DELETE`. |
+| `fin_bank_recon_commands` | Durable idempotent command log mirroring `fin_payment_commands`: `id`, `tenant_id`, `actor_user_id`, `operation`, `idempotency_key`, `request_digest`, `response_status`, `response_body JSONB`, `statement_id`, `created_at`. `UNIQUE(tenant_id, actor_user_id, operation, idempotency_key)`. |
+
+**Downgrade safety:** Fails closed if any of the 7 tables contain rows; drops triggers, RLS policies, and tables cleanly only on an empty schema.
+
+### 16.5. Proposed REST API Contracts (`/api/v1/finance/bank-recon/*`)
+
+All responses use exact decimal strings, ISO dates, `expected_version` optimistic concurrency, `Idempotency-Key` on mutations, `403` on missing permissions, `404` on cross-tenant IDs, `409` on conflicts/cutoffs/duplicates/stale versions, and `422` on validation/sum mismatches.
+
+| Method & Path | Permission | Purpose |
+|---|---|---|
+| `GET /bank-recon/accounts` | `finance:bank_recon:read` | List mapped bank accounts (`account_kind='bank'`), `finalized_through_date`, baseline status, latest statement |
+| `POST /bank-recon/accounts/{account_id}/baseline` | `finance:bank_recon:import` | Set explicit opening reconciliation baseline (first-statement preflight) |
+| `POST /bank-recon/statements/preview` | `finance:bank_recon:import` | Multipart CSV preview & validation (zero DB writes) |
+| `POST /bank-recon/statements` | `finance:bank_recon:import` | Confirm & persist staged/validated statement (`Idempotency-Key`) |
+| `GET /bank-recon/statements` | `finance:bank_recon:read` | Paginated statements list (filters: `account_id`, `status`, `period_from`, `period_to`) |
+| `GET /bank-recon/statements/{id}` | `finance:bank_recon:read` | Statement detail, signed summary bridge, counts, revision metadata |
+| `POST /bank-recon/statements/{id}/cancel` | `finance:bank_recon:import` | Cancel unfinalized statement draft (`expected_version`, `Idempotency-Key`) |
+| `GET /bank-recon/statements/{id}/lines` | `finance:bank_recon:read` | Paginated statement lines (filter: `match_status`, `duplicate_status`, `q`) |
+| `POST /bank-recon/statements/{id}/lines/{line_id}/duplicate-review` | `finance:bank_recon:match` | Accept/reject duplicate-warning line with reason/evidence |
+| `GET /bank-recon/statements/{id}/candidates` | `finance:bank_recon:read` | Ranked read-only ERP GL line suggestions + full unmatched ERP bank lines |
+| `POST /bank-recon/statements/{id}/matches` | `finance:bank_recon:match` | Create exact `1:1`, `1:N`, or `N:1` match group (`expected_version`, `Idempotency-Key`) |
+| `POST /bank-recon/statements/{id}/matches/{match_id}/unmatch` | `finance:bank_recon:unmatch` | Release active match group on unfinalized statement with reason |
+| `POST /bank-recon/statements/{id}/submit-review` | `finance:bank_recon:import` | Transition `validated → in_review` (requires zero hard errors) |
+| `POST /bank-recon/statements/{id}/finalize` | `finance:bank_recon:finalize` | Atomic finalize + snapshot + advance `finalized_through_date` (SoD enforced) |
+| `POST /bank-recon/statements/{id}/reopen` | `finance:bank_recon:reopen` | Latest-first reopen with reason + independent approver |
+| `GET /bank-recon/statements/{id}/revisions` | `finance:bank_recon:read` | Append-only finalized/reopened snapshot history |
+| `GET /bank-recon/statements/{id}/export` | `finance:bank_recon:export` | Formula-safe CSV export (`5,000`-row cap, Redis 10/300s, committed audit) |
+
+### 16.6. Frontend Design Plan Only (No Code Yet)
+
+- **Navigation:** Finance sidebar item `Bank Reconciliation` gated on `finance:bank_recon:read` (hidden without permission).
+- **Routes:**
+  - `/finance/bank-reconciliation` — bank accounts summary cards (`finalized_through_date`, currency, unmatched counts), statements list, `Import Statement` action.
+  - `/finance/bank-reconciliation/import` — guided 3-step CSV import (select bank account + explicit date format + column mapping → server preview with row-level errors & duplicate warnings → confirm with `Idempotency-Key`).
+  - `/finance/bank-reconciliation/[id]` — split reconciliation workspace: left pane statement lines, right pane unmatched/suggested ERP bank GL lines, sticky exact-sum selection bar (`BigInt` minor-unit math, never float), signed BRS bridge panel (`Adjusted Statement` vs `Adjusted Book` vs `Unexplained Difference`), duplicate-review drawer, revision history tab, `Submit for Review` / `Finalize` / `Reopen` typed-confirmation dialogs, CSV export.
+- **UI guarantees:** Reuse R1/R2 design-system tokens/components, Light & Dark modes, `>= 44 px` mobile controls at `390 px` (stacked card panes + tabbed switch instead of horizontal scroll), dynamic ISO currency, tenant-scoped query keys cleared on same-tab org switch, `409` reload banner preserving unsaved notes on business-rule errors, keyboard navigation + Escape focus return, zero client-side financial recalculation overwriting server totals.
+- **Linked-detail RBAC:** ERP GL line drilldowns show `Journal #` link only with `finance:journals:read` and payment link only with `finance:{receipts,supplier_payments}:read`.
+
+### 16.7. Test & Security Matrix (B1–B10) & Decisions Requiring Approval
+
+**Test Matrix:**
+- **Unit:** CSV parsing (`YYYY-MM-DD`/`DD/MM/YYYY`/`MM/DD/YYYY`, signed vs debit/credit, invalid scale/UTF-8/size/row-cap), balance identity, bridge signs, all 14 scenarios, `duplicate_warning` occurrence numbering, `snapshot_sha256` determinism.
+- **API & Contract:** All 17 endpoints, exact RBAC matrix for all 7 permissions (Admin + custom roles + denied viewer), SoD (`importer != finalizer`, `matcher != finalizer`, `finalizer != reopener`), `Idempotency-Key` replay/conflict, `expected_version` `409`, CSV formula escaping + `4999/5000/5001` + Redis `429`, OpenAPI/TS strict contract diff.
+- **Live PostgreSQL (`app_runtime` `NOBYPASSRLS` + `FORCE RLS`):** Upgrade `0022 → 0023`, empty downgrade & re-upgrade, populated downgrade fail-closed, missing tenant context, cross-tenant FK & direct SQL denial, DB trigger backstop rejecting direct tampered inserts/updates/deletes into finalized bank dates, all **7 deterministic barrier races × 2 orderings × 20 iterations** (280 runs, zero sleeps).
+- **Frontend & Live Chromium:** Light/Dark `1920/1440/1280/390`, `0` overflow, `>= 44 px` mobile controls, same-tab org switch cache reset, double-click safety, Scenarios 1–14 UI tie-out.
+
+**Decisions Requiring Explicit User Approval Before Implementing `3D-3d`:**
+
+| # | Decision | Recommended Default | Alternative / Risk |
+|---|---|---|---|
+| D1 | **First-statement opening baseline** | Require explicit `POST .../baseline` when `opening_balance != book_balance(period_start - 1)` with enumerated prior uncleared items | Allowing unexplained opening differences masks historical misstatements |
+| D2 | **Statement period gaps** | Hard-block gaps between consecutive statements (`next.period_start == prior.period_end + 1 day`) | Allowing gaps breaks continuous balance proof across months |
+| D3 | **Finalize SoD for small orgs** | Strictly enforce `importer/matcher != finalizer` and `finalizer != reopener` (no Admin override in initial release) | Adding an opt-in `allow_self_finalize` org setting increases fraud/error risk |
+| D4 | **Internal reversal pair (`erp_offset_pair`)** | Include explicit reviewed `P <-> R` same-payment offset pairing (zero bank lines) to cleanly resolve bounced/voided entries that never hit the bank statement | Leaving unmatched offsets forever clutters carry-forward queues |
+| D5 | **CSV import storage & size cap** | Synchronous import, `2 MB` / `5,000` rows max, store `file_sha256` + parsed lines only (discard raw CSV bytes after commit) | Retaining raw CSV requires encrypted object storage & retention policy |
+| D6 | **Single functional currency & deferred scope** | Defer multi-currency bank accounts, live bank feeds/Plaid/AA, auto-posting bank fees/interest, payment initiation, cheque transit states, partial matching, tolerance plugs, and AI fuzzy matching | Keeps initial `3D-3d` auditable, exact, and low-risk |
+
+**Retained Adoption Gates:** **Qualified CA review** and **Delivery/COGS** remain mandatory before real business adoption. No statutory compliance claim is made.
+
+### 16.8. Deployment Order (When Approved & Implemented)
+
+1. `alembic upgrade head` (applies `20270101_0023_bank_reconciliation` as `db_migrator`).
+2. `python -m app.scripts.backfill_bank_recon_3d3d --catalog-only` (upserts the 7 Admin-only `BANK_RECON_3D3D_PERMISSIONS`).
+3. `python -m app.scripts.backfill_bank_recon_3d3d --all-orgs` *(or `--tenant-id <uuid>`)* (syncs Admin grants only; zero non-Admin grants; initializes `fin_bank_account_guards` for existing bank payment accounts).
+4. Verify `/api/v1/health/ready` reports `bank_recon_permissions: ok` and HTTP `200`.
