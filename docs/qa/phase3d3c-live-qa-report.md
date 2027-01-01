@@ -45,8 +45,8 @@ All 20 routes use `GET`, `EXPORT_MAX_ROWS = 5000`, `render_csv_rows` formula esc
 | 11 | `/api/v1/procurement/receipts/export` | `procurement:receipts:export` | 5000 | `.limit(5001)` → 400 | Yes | Pre-existing OK |
 | 12 | `/api/v1/finance/reports/ar-aging/export` | `finance:ar_aging:export` | 5000 | `>5000` → 400 | Redis | Fixed `8e2db8c` |
 | 13 | `/api/v1/finance/reports/ap-aging/export` | `finance:ap_aging:export` | 5000 | `>5000` → 400 | Redis | Fixed `8e2db8c` |
-| 14 | `/api/v1/finance/bills/export` | `finance:ap_bills:export` | 5000 | `.limit(5001)` → 400 | **Missing** | Fixed `d245f12` |
-| 15 | `/api/v1/finance/ap-notes/export` | `finance:ap_notes:export` | 5000 | `.limit(5001)` → 400 | **Missing** | Fixed `d245f12` |
+| 14 | `/api/v1/finance/bills/export` | `finance:ap_bills:export` | 5000 | `.limit(5001)` → 400 | Redis 10/5m (`5d3f8c1`) | Fixed `d245f12`, RL `5d3f8c1` |
+| 15 | `/api/v1/finance/ap-notes/export` | `finance:ap_notes:export` | 5000 | `.limit(5001)` → 400 | Redis 10/5m (`5d3f8c1`) | Fixed `d245f12`, RL `5d3f8c1` |
 | 16 | `/api/v1/finance/invoices/export` | `finance:invoices:export` | 5000 | `.limit(5001)` → 400 | Redis | Fixed `bb2ad39` |
 | 17 | `/api/v1/finance/journals/export` | `finance:journals:export` | 5000 | `.limit(5001)` → 400 | Redis | Fixed `10f98cd` |
 | 18 | `/api/v1/finance/reports/trial-balance/export` | `finance:reports:export` | 5000 | `>5000` → 400 | Redis | Fixed `10f98cd` |
@@ -119,8 +119,9 @@ Dataset on `qa-org-bench`: 100 customers, 100 suppliers, 1,000 AR invoices, 1,00
 9. `09-org-c-uninitialized-light-1440.png`
 10. `10-bulk-5001-export-error-1440.png`
 
-## 9. Retained Notes & Gates
-- `ap/bills_service.py` and `ap/notes_service.py` CSV exports do not currently enforce Redis window rate limiting (documented in §2.3).
-- `aiosqlite` `Event loop is closed` warnings persist in CI from an unlocated backend test module outside `test_ap_3d2b_contracts.py`.
-- **Not executed:** Live org-switch within a single browser tab (verified in Jest `aging-page.test.tsx`); AP/AR CSV `5000`-row boundary was verified in pytest (`test_csv_export_limits.py`), while live Chromium tested `5001` rejection.
+## 9. Retained Notes, Step 1 Closure Addendum & Gates
+- **Step 1.1 (`5d3f8c1`):** Added Redis window rate limiting (`10 / 300s`) to `ap/bills_service.py:export_bills_csv` (`ratelimit:ap_bills_export:{tenant}:{user}`) and `ap/notes_service.py:export_ap_notes_csv` (`ratelimit:ap_notes_export:{tenant}:{user}`), verified by `tests/test_ap_3d2b_csv_rate_limit.py` (403 before RL, tenant/user isolation, HTTP `429`, zero audit rows on rejected 403/429). **All 20/20 registered CSV export routes now enforce Redis window rate limiting.**
+- **Step 1.3 (`ea4d537`, `3ffa39c`):** Added `autouse` `engine.dispose()` cleanup fixtures in `tests/test_ap_3d2b.py` and `tests/test_inventory_gl_3d2a.py` — **eliminating all `aiosqlite` `Event loop is closed` `PytestUnhandledThreadExceptionWarning` warnings** (verified with `-W error::pytest.PytestUnhandledThreadExceptionWarning`; CI Backend warnings dropped from `33` to `32` Starlette-only deprecation warnings). Running on **`2027-01-01`** also caught and fixed three real January-1 date-rollover test bugs (`test_ap_3d2b.py`, `test_supplier_payments_3d3b.py`, `test_aging_3d3c_live.py`) plus missing `close_redis_client()` teardown in `test_ap_3d2b_live_rls.py` after adding Redis rate limiting to AP exports.
+- **Step 1.2 (Live Chromium follow-up — environment note):** Local Docker Desktop WSL daemon (`docker-desktop`) was `Stopped` and could not be started from the non-interactive shell, so fresh disposable `qa3d3c2-*` PG 16 / Redis containers were not launched. Same-tab org switching and AP historical timeline (`9440 → 4440 → 4000 → 9000`) remain verified in automated tests (`frontend/tests/aging-page.test.tsx` and `backend/tests/test_aging_3d3c.py::test_scenario_b_ap_historical_timeline_notes_and_reversal`); live Chromium re-run of those two items remains pending Docker Desktop startup.
+- **Earlier note preserved:** AP/AR CSV `5000`-row boundary was verified in pytest (`test_csv_export_limits.py`), while live Chromium tested `5001` rejection.
 - **Mandatory adoption gates retained:** **Qualified CA review** and **Delivery/COGS** remain required before real business adoption.
