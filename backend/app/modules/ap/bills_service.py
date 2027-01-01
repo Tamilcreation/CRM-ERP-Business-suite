@@ -92,6 +92,7 @@ from app.modules.ar.money import (
 )
 from app.modules.audit.service import record_audit_event
 from app.modules.authentication.dependencies import TenantPrincipalContext
+from app.modules.authentication.rate_limit import _enforce_redis_window_limit
 from app.modules.crm.common import EXPORT_MAX_ROWS, escape_like_pattern, render_csv_rows
 from app.modules.finance.models import (
     FinJournalLine,
@@ -2557,6 +2558,12 @@ async def export_bills_csv(
 ) -> str:
     require_ap_permission(principal, "finance:ap_bills:export")
     tenant_id = principal.active_organization_id
+    await _enforce_redis_window_limit(
+        key=f"ratelimit:ap_bills_export:{tenant_id}:{principal.user_id}",
+        max_attempts=10,
+        window_sec=300,
+        message="Too many supplier bill exports. Try again shortly.",
+    )
     conds = _bill_filter_conds(
         tenant_id=tenant_id,
         status=status,
