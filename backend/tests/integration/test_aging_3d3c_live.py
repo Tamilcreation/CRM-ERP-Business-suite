@@ -62,9 +62,11 @@ from app.modules.finance.models import (
     FinJournalLine,
     JournalSourceModule,
 )
+from app.modules.finance.periods_service import create_fiscal_year
 from app.modules.finance.posting_service import post_system_journal_entry
 from app.modules.finance.schemas import (
     FinanceInitializeRequest,
+    FiscalYearCreate,
     JournalLineInput,
 )
 from app.modules.organizations.models import Organization, OrganizationSetting
@@ -190,15 +192,22 @@ async def _bootstrap_org(
             membership_id=m2.id,
             permissions=perms,
         )
+        cur_year = datetime.now(UTC).date().year
         await initialize_finance(
             db,
             principal=p1,
             payload=FinanceInitializeRequest(
                 functional_currency="INR",
                 fiscal_year_start_month=1,
-                initial_fiscal_year_start_year=datetime.now(UTC).date().year,
+                initial_fiscal_year_start_year=cur_year - 1,
             ),
             idempotency_key=f"init-{org_id}",
+        )
+        await create_fiscal_year(
+            db,
+            principal=p1,
+            payload=FiscalYearCreate(start_year=cur_year),
+            idempotency_key=f"fy-{org_id}",
         )
         accts = {a.code: a.id for a in (await list_accounts(db, principal=p1, limit=100)).items}
         cust = CrmAccount(tenant_id=org_id, name=f"Cust {tag}")

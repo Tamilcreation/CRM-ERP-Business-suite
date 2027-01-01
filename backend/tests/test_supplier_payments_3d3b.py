@@ -30,11 +30,17 @@ from app.modules.authentication.dependencies import TenantPrincipalContext
 from app.modules.crm.models import CrmAccount
 from app.modules.finance.coa_service import initialize_finance, list_accounts
 from app.modules.finance.models import FinAccount, FinJournalEntry, FinJournalLine
-from app.modules.finance.periods_service import hard_close_period, list_periods, soft_close_period
+from app.modules.finance.periods_service import (
+    create_fiscal_year,
+    hard_close_period,
+    list_periods,
+    soft_close_period,
+)
 from app.modules.finance.posting_service import post_journal_entry
 from app.modules.finance.reports_service import generate_trial_balance
 from app.modules.finance.schemas import (
     FinanceInitializeRequest,
+    FiscalYearCreate,
     JournalEntryCreate,
     JournalLineInput,
     JournalPostRequest,
@@ -113,7 +119,7 @@ async def _make_env(
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
     today = datetime.now(UTC).date()
-    fy_start_year = today.year
+    fy_start_year = today.year - 1
 
     async with factory.begin() as db:
         u1 = User(id=uuid.uuid4(), email="maker@sp.com", password_hash="$x")
@@ -181,6 +187,12 @@ async def _make_env(
                 initial_fiscal_year_start_year=fy_start_year,
             ),
             idempotency_key=f"init-{uuid.uuid4().hex}",
+        )
+        await create_fiscal_year(
+            db,
+            principal=maker,
+            payload=FiscalYearCreate(start_year=today.year),
+            idempotency_key=f"fy-{uuid.uuid4().hex}",
         )
         await db.commit()
 
@@ -458,9 +470,9 @@ async def test_b5_exact_accounting_lifecycle_and_reconciliation() -> None:
     today: date = env["today"]  # type: ignore[assignment]
     org_id: uuid.UUID = env["org_id"]  # type: ignore[assignment]
 
-    d0 = today - timedelta(days=3) if (today - timedelta(days=3)).year == today.year else today
-    d1 = today - timedelta(days=2) if (today - timedelta(days=2)).year == today.year else today
-    d2 = today - timedelta(days=1) if (today - timedelta(days=1)).year == today.year else today
+    d0 = today - timedelta(days=3)
+    d1 = today - timedelta(days=2)
+    d2 = today - timedelta(days=1)
     d3 = today
 
     try:
