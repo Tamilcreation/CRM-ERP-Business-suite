@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+import pytest_asyncio
 from app.common.models import Base
 from app.core.db_target_guard import DatabaseTargetGuardError
 from app.core.exceptions import AppError, ForbiddenError
@@ -112,7 +114,12 @@ from app.modules.sales.models import ProductType, SalesProduct
 from app.modules.users.models import OrganizationMembership, User
 from app.scripts.backfill_ap_3d2b import backfill_ap_coa_accounts, run_backfill
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 
 def _valid_gstin(state_code: str, pan_middle: str = "AABCU9603R") -> str:
@@ -144,6 +151,20 @@ async def _dump_je(
     return out
 
 
+_CREATED_ENGINES: list[AsyncEngine] = []
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _dispose_ap_test_engines() -> AsyncIterator[None]:
+    """Dispose every SQLite async engine created in this test so aiosqlite threads exit cleanly."""
+    try:
+        yield
+    finally:
+        while _CREATED_ENGINES:
+            eng = _CREATED_ENGINES.pop()
+            await eng.dispose()
+
+
 async def _make_ap_env(
     *,
     activate_inv_gl: bool = True,
@@ -158,6 +179,7 @@ async def _make_ap_env(
     init_gl: bool = True,
 ) -> dict[str, object]:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    _CREATED_ENGINES.append(engine)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
@@ -1709,10 +1731,15 @@ async def test_b8_sod_period_system_je_immutability_and_12_manual_ap_je() -> Non
         assert rec.variance == Decimal("-25.00")
         assert rec.is_reconciled is False
 
-        # Void outside original period blocked: create/post bill in Jan, attempt void in Dec.
+        # Void outside original period blocked (works on any month, including Jan 1).
         periods = await list_periods(db, principal=checker)
         cur_period = next(p for p in periods if p.start_date <= today <= p.end_date)
-        earlier_period = next(p for p in periods if p.end_date < today)
+        earlier_period = next((p for p in periods if p.end_date < today), None)
+        if earlier_period is not None:
+            other_bill_date, other_void_date = earlier_period.start_date, today
+        else:
+            later_period = next(p for p in periods if p.start_date > today)
+            other_bill_date, other_void_date = today, later_period.start_date
         jan_bill = await create_bill(
             db,
             principal=maker,
@@ -1721,9 +1748,9 @@ async def test_b8_sod_period_system_je_immutability_and_12_manual_ap_je() -> Non
                 standalone_classification=ApStandaloneClassification.EXPENSE,
                 supplier_id=sup.id,
                 supplier_invoice_number="B8-JAN",
-                supplier_invoice_date=earlier_period.start_date,
-                posting_date=earlier_period.start_date,
-                due_date=earlier_period.start_date,
+                supplier_invoice_date=other_bill_date,
+                posting_date=other_bill_date,
+                due_date=other_bill_date,
                 lines=[
                     ApBillLineInput(
                         debit_account_id=acct_by_code["5200"],
@@ -1749,7 +1776,7 @@ async def test_b8_sod_period_system_je_immutability_and_12_manual_ap_je() -> Non
                 bill_id=jan_bill.id,
                 payload=ApVoidRequest(
                     expected_version=jan_bill.version,
-                    void_date=today,
+                    void_date=other_void_date,
                     reason="Wrong period",
                 ),
                 idempotency_key="b8-void-wrong-period",
